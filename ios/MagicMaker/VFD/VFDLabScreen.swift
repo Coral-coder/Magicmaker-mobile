@@ -1504,17 +1504,16 @@ extension VFDLabScreen {
     fileprivate static func bandPreview(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int,
                                         _ hex: String) -> Int {
         let model: BandEffectModel = BandEffectModel.from(hex)
-        let selection: BandFaceSequence.Selection = BandFaceSequence.select(hex)
         let face: Int = VFDLabGeo.face
         let tx: Int = c + face + 8
         let tw: Int = c + w - tx
-        let lines: [VFDLabLine] = previewLines(model, selection, tw, ctx.time)
+        let lines: [VFDLabLine] = previewLines(model, tw, ctx.time)
         let textH: Int = (lines.count - 1) * VFDW.line + 7
         let top: Int = y + 1
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
-        bandFace(fb, c, faceTop, selection.frames, ctx.time)
-        if selection.animates || model.buzz > 0 {
+        bandFace(fb, c, faceTop, model, ctx.time)
+        if animates(model) {
             fb.wantsAnimation = true
         }
         var r: Int = textTop
@@ -1532,13 +1531,10 @@ extension VFDLabScreen {
         return div
     }
 
-    /// The band face's text column: the effect family the packet implies, the real MAP slot the
-    /// face is actually playing (it is representative — the band picks its own for a broadcast),
-    /// timing, buzz and the colour legend.
-    fileprivate static func previewLines(_ model: BandEffectModel, _ selection: BandFaceSequence.Selection,
-                                         _ tw: Int, _ time: Double) -> [VFDLabLine] {
+    /// BandPreviewView's text column (non-compact) plus the colour legend.
+    fileprivate static func previewLines(_ model: BandEffectModel, _ tw: Int, _ time: Double) -> [VFDLabLine] {
         var out: [VFDLabLine] = []
-        out.append(VFDLabLine(text: "BAND FACE", color: VFDInk.dim, legend: [], isLegend: false))
+        out.append(VFDLabLine(text: "BAND PREVIEW", color: VFDInk.dim, legend: [], isLegend: false))
         let none: Bool = model.kind == BandEffectModel.Kind.none
         if none {
             out.append(VFDLabLine(text: "NO EFFECT", color: VFDInk.dim, legend: [], isLegend: false))
@@ -1546,11 +1542,11 @@ extension VFDLabScreen {
             let kind: String = BandLedAnimation.kindName(model.kind)
             out.append(VFDLabLine(text: kind, color: VFDInk.highlight, legend: [], isLegend: false))
         }
-        let slotLine: String = "SLOT " + String(selection.slot) + " · " + VFDW.upper(selection.name)
-        out.append(VFDLabLine(text: slotLine, color: VFDInk.text, legend: [], isLegend: false))
-        let noteText: String = "REAL BAND SEQUENCE · BAND PICKS ITS OWN FOR A BROADCAST"
+        let suffix: String = model.approximate ? " · APPROX." : ""
+        let noteText: String = VFDW.upper(model.note) + suffix
+        let noteColor: UInt8 = model.approximate ? VFDInk.text : VFDInk.dim
         for ln in VFDLabText.wrapLines(noteText, tw, maxLines: 2) {
-            out.append(VFDLabLine(text: ln, color: VFDInk.text, legend: [], isLegend: false))
+            out.append(VFDLabLine(text: ln, color: noteColor, legend: [], isLegend: false))
         }
         if model.durationMs > 0 || model.alwaysOn {
             var dur: String = "ALWAYS ON"
@@ -1581,11 +1577,24 @@ extension VFDLabScreen {
         return out
     }
 
-    /// The band's square face (dim, rounded corners) with its five round LED zones showing the
-    /// current `animagictotl` frame at `time` in true colour at full brightness (RENDER_SPEC §3);
-    /// an off LED is a dotted dim ring. Step playback, no cross-fade (BandFaceSequence).
-    fileprivate static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int,
-                                     _ frames: [AnimagictotlFrame], _ time: Double) {
+    /// Whether the preview changes over time (BandLedAnimation moves the LEDs, or BUZZ blinks).
+    fileprivate static func animates(_ model: BandEffectModel) -> Bool {
+        if model.buzz > 0 { return true }
+        switch model.kind {
+        case .none, .ping, .dual:
+            return false
+        case .rainbow:
+            let full: Bool = model.perLed.allSatisfy({ (v: Int?) -> Bool in v != nil })
+            return model.note.contains("cycle") && full
+        default:
+            return true
+        }
+    }
+
+    /// The band's square face (dim, rounded corners) with its five round LED zones in their true
+    /// colour at `time`; an off zone is a dotted dim ring.
+    fileprivate static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ model: BandEffectModel,
+                                     _ time: Double) {
         let face: Int = VFDLabGeo.face
         let e: Int = face - 1
         fb.hline(x + 4, y, face - 8, VFDInk.dim)
@@ -1601,15 +1610,13 @@ extension VFDLabScreen {
             fb.set(x + dx, y + e - dy, VFDInk.dim)
             fb.set(x + e - dx, y + e - dy, VFDInk.dim)
         }
-        let leds: [RGB8] = BandFaceSequence.leds(frames, atSeconds: time)
         let size: Int = VFDLabGeo.led
         var z: Int = 0
         for spot in VFDLabGeo.zoneSpot {
             let lx: Int = x + VFDLabGeo.ledAt[spot.c]
             let ly: Int = y + VFDLabGeo.ledAt[spot.r]
-            let c: RGB8 = z < leds.count ? leds[z] : RGB8(r: 0, g: 0, b: 0)
-            if c.r != 0 || c.g != 0 || c.b != 0 {
-                VFDW.led(fb, lx, ly, 0, size: size, fill: VFDRGB(r: c.r, g: c.g, b: c.b))
+            if let rgb = VFDColors.bandLED(model, zone: z, time: time) {
+                VFDW.led(fb, lx, ly, 0, size: size, fill: rgb)
             } else {
                 VFDW.led(fb, lx, ly, nil, size: size)
             }
@@ -1788,38 +1795,9 @@ extension VFDLabScreen {
     /// Everything in the Lab's ScrollView. Returns the next free row.
     fileprivate static func body(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                  _ c: Int, _ y: Int, _ w: Int) -> Int {
-        var r: Int = pipelineSection(fb, L, m, c, y, w)
-        r = builderGroup(ctx, fb, L, m, c, r, w)
+        var r: Int = builderGroup(ctx, fb, L, m, c, y, w)
         r = editGroup(ctx, fb, L, m, c, r, w)
         return extrasGroup(ctx, fb, L, m, c, r, w)
-    }
-
-    /// HOW THE BAND READS THIS: the real firmware receive path (ReceivePipeline / receive.md) stage
-    /// by stage. A lit square marks a stage this packet reaches; each line carries its confidence
-    /// (PROVEN = from the firmware, INFERRED = broadcast-side payload reading). Returns the next row.
-    fileprivate static func pipelineSection(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
-                                            _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = VFDW.section(fb, L, c, top, w, "HOW THE BAND READS THIS")
-        y = note(fb, c, y, w, "The real firmware receive path, stage by stage. A lit dot is a stage this packet reaches.")
-        let stages: [ReceivePipeline.Stage] = ReceivePipeline.stages(m.built)
-        let tx: Int = c + 8
-        let tw: Int = c + w - tx
-        for stage in stages {
-            if stage.active {
-                fb.fill(c, y + 1, 4, 4, VFDInk.highlight)
-            } else {
-                fb.box(c, y + 1, 4, 4, VFDInk.dim)
-            }
-            let titleInk: UInt8 = stage.active ? VFDInk.text : VFDInk.dim
-            let head: String = VFDW.upper(stage.title) + " · " + VFDW.upper(stage.confidence.rawValue)
-            y = linesBlock(fb, tx, y, VFDLabText.wrap(head, tw), titleInk)
-            y = linesBlock(fb, tx, y - VFDW.gap, VFDLabText.wrap(stage.detail, tw), VFDInk.dim)
-            if !stage.source.isEmpty {
-                y = linesBlock(fb, tx, y - VFDW.gap, VFDLabText.wrap(stage.source, tw), VFDInk.dim)
-            }
-            y += 1
-        }
-        return hairline(fb, c, y, w)
     }
 }
 

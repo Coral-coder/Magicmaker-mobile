@@ -194,13 +194,13 @@ enum LabSegmentEditor {
     }
 
     private static let companyWhat = "Disney's Bluetooth company ID 0x0183, sent low byte first (83 01). It's the envelope Bluetooth puts around manufacturer data, not one of Disney's commands."
-    private static let companyDoes = "The band runs no hardware scan filter — it parses every advert in software and checks this id (firmware parse_adv 0x5c344 does movw r2,#0x183; cmp); a mismatch is dropped before any record is read. It can't be changed — use the actions to add framing after it."
+    private static let companyDoes = "Bands and wands only listen to packets that start with it. It can't be changed — use the actions to add framing after it."
     private static let channelWhat = "A zero-length record (type E1, E2 or E3, length 00) sent just before the effect."
-    private static let channelDoes = "Firmware-proven handling: the band latches this channel into its experience context and arms a 5 s timeout timer; a repeat of the same channel inside 5 s is de-duplicated and ignored (parse_adv @0x5c3b4, (type&0xFC)==0xE0). What it selects — zone, group, priority — is still unknown. E1 in 44 park captures, E2 in 10, E3 once; the esp32 presets work without it."
+    private static let channelDoes = "Every effect captured in the park has one: E1 in 44, E2 in 10, E3 once (otherwise identical to an E1 packet). What it selects — zone, group, priority — is unknown. The esp32 presets work without it."
     private static let pingWhat = "Interaction ping: type CC, length 03, three value bytes."
-    private static let pingDoes = "Firmware dispatches CC to the colour/timing handler (0x5c608 → 0x5c750 → 0x57c5c), which reads duration/hold/channel/repeat from fixed tables and arms the InPark experience timers. In the band's restricted mode CC is the only record dispatched. 000100 is the wake ping captured show packets start with; 000000 is the beacon ping; 234100/203000 were heard during shows. A ping alone never lights a band."
+    private static let pingDoes = "000100 wakes nearby bands so they hear the next command (captured show packets start with it). 000000 is the beacon ping; 234100 and 203000 were heard during shows. A ping alone never lights a band."
     private static let effectWhat = "Type E9 = band effect. The next byte is how many body bytes follow — and that length picks the effect's shape (E905 single colour, E906 dual, E909 five zones…)."
-    private static let effectDoes = "Firmware-proven: E9 passes an RSSI/priority gate (threshold exp2_ctx+0x6d, default 0xA6) and, if it wins, its payload drives the InPark experience state machine and is reported upstream (0x5c716 → 0x55e98). The band then renders its own stored light sequence for that experience — the colour/shape fields below are our broadcast-side reading (PROTOCOL.md), not confirmed in this firmware. Picking another shape swaps in that shape's template; colours and buzz carry over where the new shape has them; the length byte must match the body."
+    private static let effectDoes = "Picking another shape swaps in that shape's template; colours and buzz carry over where the new shape has them. The length byte must always match the body."
     private static let headerWhat = "The first three body bytes of every effect: sub-code, timing, flags."
     private static let headerDoes = "Timing sets how long the band holds the effect and whether it fades. Sub-code and flags aren't understood; changing them is an experiment."
     private static let colorWhat = "One colour byte: low 5 bits = palette colour (00–1F), high 3 bits = a flag."
@@ -213,8 +213,8 @@ enum LabSegmentEditor {
     private static let wandDoes = "Sets the colour a wand receiver shows (last byte, low 5 bits). The serial names the wand; any serial replays. CF9B is this app's old Starlight template: it declares 155 bytes and can't fit an advertisement, while the body is the same 11 bytes CF0B declares."
     private static let telemetryWhat = "Broadcast by guests' MagicBands with a rolling payload — 91% of park traffic."
     private static let telemetryDoes = "Nothing to other bands; never an effect. 0F 11 is also the MBLE Lightning Lane tap-beacon layout: 2-byte id, 14-byte token, 1-byte power."
-    private static let beaconWhat = "A park infrastructure / proximity record (EA, EF, E4, E5…) from fixed devices."
-    private static let beaconDoes = "Firmware routes E4/E5 to the proximity-beacon handlers (0x5c608 → 0x553f8 / 0x55418): it builds two 24-bit IDs from the value and feeds the calibration-RSSI / SendDBeacon path — proximity, not an LED effect. The exact payload meaning is not decoded; EF 05 01 A6 xx <colour> looks like a colour cue."
+    private static let beaconWhat = "A park infrastructure record (EA, EF, E4, E5…) from fixed devices."
+    private static let beaconDoes = "Not decoded. EF 05 01 A6 xx <colour> is a colour cue."
     private static let errorDoes = "Receivers may drop the whole packet. Use a repair action, or fix it in HEX OUTPUT."
 
     private static let subCodeAbout = "Body byte 0. 00 in every effect captured in the park; the esp32 circle template uses 0B. Meaning unknown."
