@@ -90,7 +90,7 @@ jobs:
           if ! swiftc -O -swift-version 5 -o /tmp/parity \
             ios/MagicMaker/Core/Animagictotl.swift \
             ios/MagicMaker/Core/BandEffectModel.swift \
-            ios/MagicMaker/Core/BandEffectModel+Parse.swift \
+            ios/MagicMaker/Core/BandEffectModelDecode.swift \
             ios/MagicMaker/Core/BandFaceSequence.swift \
             ios/MagicMaker/Core/DisneyTlv.swift \
             ios/MagicMaker/Core/MagicBandSamples.swift \

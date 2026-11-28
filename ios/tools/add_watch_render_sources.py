@@ -7,11 +7,11 @@ resulting BandEffectModel; the watch only needs the pure value type and the rend
 shared into the WATCH target are deliberately minimal:
 
   shared, reusing the existing iPhone fileRef (added to the watch Sources phase only):
-    Core/BandEffectModel.swift          (pure value type; the parser lives in BandEffectModel+Parse.swift)
+    Core/BandEffectModel.swift          (pure value type; the parser lives in BandEffectModelDecode.swift)
   new files added to BOTH targets (Views group):
     Views/BandLedAnimation.swift, Views/StarlightPalette.swift
   new file added to the iPhone target only (Core group):
-    Core/BandEffectModel+Parse.swift    (the decoder; kept OFF the watch)
+    Core/BandEffectModelDecode.swift    (the decoder; kept OFF the watch)
 
 It also removes the two files the old stored-slot emulator used (deleted from disk):
     MagicMakerWatch/Animagictotl.swift, MagicMakerWatch/MagicBandSamples.swift
@@ -37,7 +37,7 @@ SHARED_EXISTING = ["BandEffectModel.swift"]
 # New files compiled into BOTH targets (live in the Views group).
 NEW_SHARED = ["BandLedAnimation.swift", "StarlightPalette.swift"]
 # New file compiled into the iPhone target ONLY (lives in the Core group).
-NEW_IOS_ONLY = ["BandEffectModel+Parse.swift"]
+NEW_IOS_ONLY = ["BandEffectModelDecode.swift"]
 # Watch-only files the old stored-slot emulator used; now deleted.
 REMOVE_WATCH = ["Animagictotl.swift", "MagicBandSamples.swift"]
 # Anchors whose group the new files join.

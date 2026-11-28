@@ -1,7 +1,7 @@
 import Foundation
 
 /// What we expect a packet to do on a MagicBand+, derived from the bytes themselves via
-/// `DisneyTlv` (see `BandEffectModel.from` in BandEffectModel+Parse.swift). Mirrors Android
+/// `DisneyTlv` (see `BandEffectModel.from` in BandEffectModelDecode.swift). Mirrors Android
 /// `BandEffectModel.kt` and drives the Lab's pinned band preview.
 ///
 /// The band has five LEDs — one at each corner of its square face and one in the centre. Zones

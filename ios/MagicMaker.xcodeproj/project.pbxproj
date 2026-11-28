@@ -120,7 +120,7 @@
 		B94F81720007D35D1C004A91 /* BandLedAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */; };
 		42C57C759033CDBEB96FA346 /* StarlightPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */; };
 		A3D973F0D4E9C06D51ECBF4B /* StarlightPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */; };
-		F5B400145760321F6FD3AEDF /* BandEffectModel+Parse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44B390ED226039DD7F86FDD7 /* BandEffectModel+Parse.swift */; };
+		F5B400145760321F6FD3AEDF /* BandEffectModelDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -259,7 +259,7 @@
 		29A8E8578F064480110EDA68 /* MagicMakerWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MagicMakerWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandLedAnimation.swift; sourceTree = "<group>"; };
 		AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlightPalette.swift; sourceTree = "<group>"; };
-		44B390ED226039DD7F86FDD7 /* BandEffectModel+Parse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEffectModel+Parse.swift; sourceTree = "<group>"; };
+		44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEffectModelDecode.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -361,7 +361,7 @@
 				AABB0066CCDD2233EEFF4455 /* MdeThemeCatalog.swift */,
 				1DE2091CB8C5ACAEC915DF23 /* PresetCatalog.swift */,
 				C365CE46A5482E7EB62D3AA6 /* StarlightSerial.swift */,
-				44B390ED226039DD7F86FDD7 /* BandEffectModel+Parse.swift */,
+				44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -690,7 +690,7 @@
 				65C737D3563E91F83CA4F215 /* VFDWatchSection.swift in Sources */,
 				56B9FD34D980019CEA063F6E /* BandLedAnimation.swift in Sources */,
 				42C57C759033CDBEB96FA346 /* StarlightPalette.swift in Sources */,
-				F5B400145760321F6FD3AEDF /* BandEffectModel+Parse.swift in Sources */,
+				F5B400145760321F6FD3AEDF /* BandEffectModelDecode.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
