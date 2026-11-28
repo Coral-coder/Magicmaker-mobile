@@ -120,7 +120,10 @@ enum ReceivePipeline {
                 active: false, confidence: .inferred, source: "dispatch_record jump table 0x5c62c"
             )
         default:
-            let known: Bool = (r.type >= 0xC1 && r.type <= 0xCA) || r.type == 0xE6
+            // Jump-table cases that reach a real sub-handler: C1..CA except C4 (0xC4 is in the
+            // table but routed to the ignore stub 0x5c7e8, and the normal-mode selector admits only
+            // C1..C3 and C5..CA), plus E6. receive.md §5 / FIRMWARE_ANALYSIS.
+            let known: Bool = (r.type >= 0xC1 && r.type <= 0xCA && r.type != 0xC4) || r.type == 0xE6
             if known {
                 return Stage(
                     title: "\(r.typeHex()) → sub-handler",
