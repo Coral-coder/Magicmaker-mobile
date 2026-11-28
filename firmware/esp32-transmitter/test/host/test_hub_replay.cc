@@ -903,6 +903,8 @@ int main(int argc, char** argv) {
   check(paths.size() >= 6, "transcripts found in " + dir + "/transcripts");
   const int hubs = replayAll(paths);
   check(hubs >= 5, "transcripts with a hub node: " + std::to_string(hubs));
+  const uint32_t seeds = argc > 2 ? (uint32_t)std::strtoul(argv[2], nullptr, 10) : 200;
+  if (seeds) loopbackAll(seeds);
   std::printf("test_hub_replay: %d checks, %d failures\n", g_checks, g_failures);
   return g_failures ? 1 : 0;
 }
