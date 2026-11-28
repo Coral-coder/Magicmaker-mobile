@@ -25,14 +25,33 @@ BUILD := $(HERE)build
 HEADERS := $(wildcard $(HERE)../../sync_*.h)
 RELAY_HEADERS := $(HERE)../../relay_proto.h $(HERE)../../relay_engine.h $(HERE)../../btsleep_guard.h
 
-.PHONY: all test relay clean
+include $(HERE)hub_db.mk
+include $(HERE)hub_node.mk
 
-all: $(BUILD)/test_sync $(BUILD)/cxx11_smoke $(BUILD)/test_relay
+.PHONY: all test relay hubdb hubnode clean
+
+all: $(BUILD)/test_sync $(BUILD)/cxx11_smoke $(BUILD)/test_relay \
+     $(BUILD)/test_hub_db $(BUILD)/hub_db_smoke11 \
+     $(BUILD)/test_hub_node $(BUILD)/test_hub_replay $(BUILD)/hub_node_smoke11
 
 test: all
 	$(BUILD)/cxx11_smoke
 	$(BUILD)/test_sync $(SYNC_DIR)
 	$(BUILD)/test_relay
+	$(BUILD)/hub_db_smoke11
+	$(BUILD)/test_hub_db
+	$(BUILD)/hub_node_smoke11
+	$(BUILD)/test_hub_node
+	$(BUILD)/test_hub_replay $(SYNC_DIR)
+
+hubdb: $(BUILD)/test_hub_db $(BUILD)/hub_db_smoke11
+	$(BUILD)/hub_db_smoke11
+	$(BUILD)/test_hub_db
+
+hubnode: $(BUILD)/test_hub_node $(BUILD)/test_hub_replay $(BUILD)/hub_node_smoke11
+	$(BUILD)/hub_node_smoke11
+	$(BUILD)/test_hub_node
+	$(BUILD)/test_hub_replay $(SYNC_DIR)
 
 relay: $(BUILD)/test_relay
 	$(BUILD)/test_relay

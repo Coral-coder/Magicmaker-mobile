@@ -253,6 +253,7 @@ class HubNode : public HubSync {
         const bool paced = timed && L.sentAny && (now - L.lastFrameMs) < HUB_TIMED_FRAME_GAP_MS;
         if (!blocked && !paced) return 0;
       }
+      if (L.discSent) continue;  // a torn-down link: pageStep / releaseHeldPulls do nothing for it
       if (L.pageActive && light && !ota && L.outbox.hasRoomFor(OC_PAGE, HUB_PAGE_REC_ROOM)) return 0;
       if (L.heldLen && !ota && db_->canTakePage(heldMaxBytes(L), now)) return 0;
     }
@@ -709,6 +710,8 @@ class HubNode : public HubSync {
     if (!L.used || L.discSent) return;
     L.discSent = true;
     L.closing = true;
+    L.pageActive = false;  // a torn-down link is served nothing more (no page scan, no held PULL)
+    L.heldLen = 0;
     radio_->disconnect(L.conn, HUB_HCI_REMOTE_USER);
   }
 
@@ -1022,7 +1025,7 @@ class HubNode : public HubSync {
     if (gate_->otaBusy()) return;
     for (uint8_t s = 0; s < HUB_MAX_LINKS; s++) {
       HubLink& L = links_[s];
-      if (!L.used || !L.subscribed || !L.heldLen) continue;
+      if (!L.used || !L.subscribed || L.discSent || !L.heldLen) continue;
       if (!db_->canTakePage(heldMaxBytes(L), now)) continue;
       const uint8_t n = L.heldLen;
       L.heldLen = 0;
