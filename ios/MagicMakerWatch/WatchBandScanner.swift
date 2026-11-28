@@ -1,0 +1,127 @@
+import Combine
+import CoreBluetooth
+import Foundation
+
+// The watch's own Bluetooth receiver for the MAGICBAND+ page: it scans for BLE advertisements the
+// way a MagicBand+ does, pulls Disney's 0x0183 effect packets straight off the air, decodes them
+// on-device (the shared HexUtils + DisneyTlv + BandEffectModel, identical to the iPhone), and
+// publishes the last effect that lights the band so the page can play it on the five LEDs.
+//
+// watchOS only scans while the app is in the foreground, and scanning with no service filter (the
+// only way to receive manufacturer-data-only adverts) is a foreground-only API — so this runs while
+// the MAGICBAND+ page is open and stops when it leaves. Needs NSBluetoothAlwaysUsageDescription.
+@MainActor
+final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelegate {
+    /// The last received effect that lights the band, or nil (nothing received, or it timed out).
+    @Published private(set) var received: BandEffectModel?
+    /// A short human status: "SCANNING…", "TURN ON BLUETOOTH", "ALLOW BLUETOOTH", "BLUETOOTH OFF".
+    @Published private(set) var stateText: String = "STARTING…"
+    /// True once the radio is powered on and a scan is running.
+    @Published private(set) var scanning: Bool = false
+
+    private var central: CBCentralManager?
+    private var wantScan: Bool = false
+    /// Clears `received` when no lighting packet has been heard for this long (the band goes dark
+    /// after an effect stops being broadcast). Broadcasts repeat far faster than this while active.
+    private static let holdSeconds: UInt64 = 10
+    private var clearTask: Task<Void, Never>?
+
+    /// Called when the MAGICBAND+ page appears.
+    func start() {
+        wantScan = true
+        if central == nil {
+            // Created on demand so opening the page is what first prompts for Bluetooth.
+            central = CBCentralManager(delegate: self, queue: .main, options: nil)
+        } else {
+            beginScanIfReady()
+        }
+    }
+
+    /// Called when the page disappears: stop the radio work (watchOS won't scan in the background).
+    func stop() {
+        wantScan = false
+        central?.stopScan()
+        scanning = false
+        clearTask?.cancel()
+        clearTask = nil
+    }
+
+    private func beginScanIfReady() {
+        guard wantScan, let central, central.state == .poweredOn, !scanning else { return }
+        // No service filter: Disney effect packets are manufacturer data with no service UUID, so
+        // they only arrive from an unfiltered (foreground) scan. Duplicates on, so a repeating
+        // broadcast keeps re-triggering the face.
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        scanning = true
+        stateText = "SCANNING…"
+    }
+
+    // MARK: - CBCentralManagerDelegate (main queue)
+
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        Task { @MainActor in
+            switch central.state {
+            case .poweredOn:
+                self.beginScanIfReady()
+            case .poweredOff:
+                self.scanning = false
+                self.stateText = "TURN ON BLUETOOTH"
+            case .unauthorized:
+                self.scanning = false
+                self.stateText = "ALLOW BLUETOOTH"
+            case .unsupported:
+                self.scanning = false
+                self.stateText = "NO BLUETOOTH"
+            default:
+                self.scanning = false
+                self.stateText = "BLUETOOTH…"
+            }
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                                    advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard let hex = Self.extractHex(from: advertisementData) else { return }
+        // Decode exactly as the iPhone does; only packets that light the band drive the face.
+        let effect = BandEffectModel.from(hex)
+        guard effect.lightsBand else { return }
+        Task { @MainActor in
+            self.received = effect
+            self.armClear()
+        }
+    }
+
+    /// Hold the current effect, then go dark if nothing new is heard (like the band after an effect).
+    private func armClear() {
+        clearTask?.cancel()
+        clearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: WatchBandScanner.holdSeconds * 1_000_000_000)
+            if Task.isCancelled { return }
+            self?.received = nil
+        }
+    }
+
+    /// The best Disney payload in one advertisement, as canonical hex — the same extraction the
+    /// iPhone's BleCentral uses (HexUtils), so the watch decodes identically.
+    private static func extractHex(from advertisementData: [String: Any]) -> String? {
+        var manufacturer: [UInt8]? = nil
+        if let mfg = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
+            manufacturer = [UInt8](mfg)
+        }
+        var serviceData: [[UInt8]] = []
+        if let entries = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] {
+            for key in entries.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
+                if let value = entries[key] { serviceData.append([UInt8](value)) }
+            }
+        }
+        var serviceUUIDs: [[UInt8]] = []
+        if let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] {
+            for uuid in uuids { serviceUUIDs.append([UInt8](uuid.data)) }
+        }
+        let candidates = HexUtils.extractDisneyCandidates(
+            manufacturerData: manufacturer, serviceData: serviceData,
+            serviceUUIDBytes: serviceUUIDs, localName: nil)
+        if candidates.isEmpty { return nil }
+        return HexUtils.bestDisneyHex(candidates: candidates)
+    }
+}

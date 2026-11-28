@@ -69,10 +69,20 @@ targets:
           - Info.plist
       # The iPhone <-> watch protocol, compiled into both targets.
       - path: MagicMaker/Watch/WatchProtocol.swift
-      # The MAGICBAND+ page animates the iPhone's last-sent packet. The iPhone decodes it (the
-      # BandEffectModel+Parse decoder stays iPhone-only); the watch compiles just the pure value
-      # type and the renderer, so the decoder's HexUtils/DisneyTlv/Starlight* cascade stays off it.
+      # The MAGICBAND+ page scans Disney effect broadcasts on the watch's own radio and decodes them
+      # on-device (WatchBandScanner), so the full decoder closure of BandEffectModel.from compiles
+      # into the watch alongside the renderer. (The closure was computed from the Core graph; the
+      # Lab/map/log Core files and the dead stored-slot files stay off the watch.)
       - path: MagicMaker/Core/BandEffectModel.swift
+      - path: MagicMaker/Core/BandEffectModelDecode.swift
+      - path: MagicMaker/Core/HexUtils.swift
+      - path: MagicMaker/Core/DisneyTlv.swift
+      - path: MagicMaker/Core/MagicClassifier.swift
+      - path: MagicMaker/Core/MagicModels.swift
+      - path: MagicMaker/Core/PacketBuilder.swift
+      - path: MagicMaker/Core/PresetCatalog.swift
+      - path: MagicMaker/Core/StarlightColors.swift
+      - path: MagicMaker/Core/StarlightSerial.swift
       - path: MagicMaker/Views/BandLedAnimation.swift
       - path: MagicMaker/Views/StarlightPalette.swift
     settings:

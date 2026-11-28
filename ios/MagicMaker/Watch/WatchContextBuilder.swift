@@ -177,8 +177,6 @@ enum WatchContextBuilder {
         if tx.replayActive {
             programs.append("REPLAY \(tx.replayProgress)/\(tx.replayTotal)")
         }
-        let sentEffect: BandEffectModel? = tx.lastTransmitHex.isEmpty ? nil : BandEffectModel.from(tx.lastTransmitHex)
-        let sentLabel: String? = tx.lastTransmitLabel.isEmpty ? nil : tx.lastTransmitLabel
         return WatchPhoneStatus(
             batteryPct: battery,
             charging: charging,
@@ -190,9 +188,7 @@ enum WatchContextBuilder {
             lastHeardAt: heardAt,
             txStatus: tx.status.uppercased(),
             transmitting: tx.isTransmitting,
-            programs: programs,
-            lastSentEffect: sentEffect,
-            lastSentLabel: sentLabel
+            programs: programs
         )
     }
 

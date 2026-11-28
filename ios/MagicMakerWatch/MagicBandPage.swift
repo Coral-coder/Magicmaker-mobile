@@ -1,37 +1,23 @@
 import SwiftUI
 
-// MAGICBAND+ (docs/WATCH_APP.md 5): a full-screen view of a MagicBand+ face that plays EXACTLY what
-// the iPhone last sent to the band. The iPhone decodes its last transmitted packet with the real
-// decoder (BandEffectModel.from on TxEngine.lastTransmitHex) and ships the resulting BandEffectModel
-// in the watch status; this page animates it with the very same BandLedAnimation the iPhone's
-// BandPreviewView uses, so the five LEDs (four corners + the centre core) move identically to the
-// band. No stored slots, nothing random: when nothing has been sent, the face is dark.
+// MAGICBAND+ (docs/WATCH_APP.md 5): the watch acting as a MagicBand+. Its own Bluetooth radio scans
+// for Disney's 0x0183 effect broadcasts on the air (WatchBandScanner), decodes each on-device with
+// the same HexUtils + DisneyTlv + BandEffectModel the iPhone uses, and this page plays the result
+// full-screen on the five LEDs (four corners + the centre core), animated by the shared
+// BandLedAnimation — exactly as the band would light. watchOS only scans in the foreground, so it
+// listens while this page is open and goes dark when nothing is being broadcast nearby.
 
 struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var reduced: Bool
-
-    /// The decoded effect of the last packet the iPhone transmitted, or nil when none yet.
-    private var sentEffect: BandEffectModel? {
-        model.status?.phone.lastSentEffect
-    }
-
-    private var sentLabel: String {
-        model.status?.phone.lastSentLabel ?? ""
-    }
-
-    /// On air right now: the iPhone is reachable AND reports it is transmitting. Gated on
-    /// reachability so a cached status from an earlier session never claims a stale "ON AIR".
-    private var onAir: Bool {
-        model.reachable && (model.status?.phone.transmitting ?? false)
-    }
+    @StateObject private var scanner = WatchBandScanner()
 
     var body: some View {
         let ink = WatchInk(model.theme, reduced: reduced)
         GeometryReader { (geo: GeometryProxy) in
             ZStack {
                 Color.black
-                if let m = sentEffect {
+                if let m = scanner.received {
                     liveFace(model: m, size: geo.size, ink: ink)
                 } else {
                     idleFace(size: geo.size, ink: ink)
@@ -40,19 +26,21 @@ struct MagicBandPage: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
+        .onAppear { scanner.start() }
+        .onDisappear { scanner.stop() }
     }
 
     // MARK: - Live face
 
     /// The whole screen as the band's face: a rounded body filling the watch, the five LEDs lit in
-    /// the decoded packet's colours, animating on the shared 2.4 s loop (BandLedAnimation).
+    /// the received packet's colours, animating on the shared 2.4 s loop (BandLedAnimation).
     private func liveFace(model m: BandEffectModel, size: CGSize, ink: WatchInk) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
             let t: Double = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
             ZStack {
                 face(model: m, size: size, phase: t)
                     .opacity(reduced ? 0.55 : 1.0)   // dim in always-on, like the rest of the watch app
-                caption(model: m, size: size, ink: ink)
+                caption(model: m, ink: ink)
             }
         }
     }
@@ -69,7 +57,6 @@ struct MagicBandPage: View {
             let ledR: CGFloat = s * 0.15
             let inset: CGFloat = s * 0.19
 
-            // The band body: a rounded rect filling the screen, matching the watch's own corners.
             let body = Path(roundedRect: rect, cornerRadius: s * 0.26)
             ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
             ctx.stroke(body, with: .color(Color(red: 0.12, green: 0.22, blue: 0.37)), lineWidth: s * 0.01)
@@ -95,20 +82,16 @@ struct MagicBandPage: View {
         }
     }
 
-    /// A compact bottom caption: what was sent and whether it is on air. Kept small so the face fills
-    /// the screen; a scrim keeps it readable over lit LEDs.
-    private func caption(model m: BandEffectModel, size: CGSize, ink: WatchInk) -> some View {
-        let name: String = sentLabel.isEmpty
-            ? (m.kind == .none ? "NO EFFECT" : BandLedAnimation.kindName(m.kind))
-            : sentLabel
-        return VStack {
+    /// A compact bottom caption: the received effect, live off the air. A scrim keeps it readable.
+    private func caption(model m: BandEffectModel, ink: WatchInk) -> some View {
+        VStack {
             Spacer(minLength: 0)
             VStack(spacing: 0) {
-                Text(name.uppercased())
+                Text(BandLedAnimation.kindName(m.kind))
                     .font(WatchFont.smallBold)
                     .watchTone(.highlight, ink)
                     .watchLine()
-                Text(onAir ? "ON AIR · \(viaText)" : "LAST SENT · \(viaText)")
+                Text("RECEIVED · ON AIR")
                     .font(WatchFont.small)
                     .watchTone(.dim, ink)
                     .watchLine()
@@ -123,14 +106,10 @@ struct MagicBandPage: View {
         }
     }
 
-    private var viaText: String {
-        let v: String = model.status?.selected ?? ""
-        return v.isEmpty ? "IPHONE" : v
-    }
-
     // MARK: - Idle face
 
-    /// Nothing sent this run: a dark face with a prompt. Never a stored or random slot.
+    /// Nothing being broadcast nearby (or Bluetooth is off/denied): a dark band face and the radio
+    /// status. Never a stored or random slot.
     private func idleFace(size: CGSize, ink: WatchInk) -> some View {
         let s: CGFloat = min(size.width, size.height)
         return ZStack {
@@ -140,7 +119,6 @@ struct MagicBandPage: View {
                 ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
                 ctx.stroke(body, with: .color(Color(red: 0.10, green: 0.18, blue: 0.30)),
                            lineWidth: min(canvas.width, canvas.height) * 0.01)
-                // The five unlit LED positions, so the band face still reads as a band.
                 let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
                 let ledR: CGFloat = s * 0.15
                 let inset: CGFloat = s * 0.19
@@ -159,11 +137,11 @@ struct MagicBandPage: View {
                 Text("MAGICBAND+")
                     .font(WatchFont.smallBold)
                     .watchTone(.dim, ink)
-                Text("NOTHING SENT YET")
+                Text(scanner.stateText)
                     .font(WatchFont.body)
                     .watchTone(.text, ink)
                     .watchLine()
-                Text("SEND FROM IPHONE")
+                Text(scanner.scanning ? "LISTENING FOR A BAND BROADCAST" : "")
                     .font(WatchFont.small)
                     .watchTone(.dim, ink)
                     .watchLine()
