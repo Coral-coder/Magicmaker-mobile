@@ -11,8 +11,12 @@
 //
 // What lives where:
 //   lib.log  HEADER{dbId, formatEpochS}, then RECORDs in strictly ascending seq (after a compaction
-//            also one END, then later appends). Only the valid, synced prefix [0, logBytes) is ever
-//            read. Entries above durableHigh live in the dirty queue (RAM) until the next flush.
+//            also one END{count, maxSeq}, then later appends, all with seq > maxSeq). Only the
+//            valid, synced prefix [0, logBytes) is ever read. Entries above durableHigh live in
+//            the dirty queue (RAM) until the next flush. END.maxSeq is the feed's durableHigh when
+//            the compaction ran (>= every RECORD it copied): superseded / evicted top entries are
+//            dropped, yet a boot resumes at max(highest RECORD, END.maxSeq), so no seq a peer may
+//            hold a watermark for is ever reused.
 //   lib.new  compaction output; promoted over lib.log by one rename.
 //   NVS      db, grp, peers, full, live (namespace "mmsync").
 //
@@ -398,7 +402,9 @@ class HubDbImpl : public HubDb {
       // A new key: an index slot (a dead slot of the same hash, a pending slot, or a merge now).
       if (!e && pendN_ >= HUB_PENDING_INSERTS && !hubLightWorkAllowed(*gate_)) return busy(&r, live);
       if (fsFree() < HUB_FS_REFUSE_FREE) {
-        compactWanted_ = true;  // refuse new keys and compact (spec §4.8)
+        // Refuse new keys (spec §4.8); compact now only when that can free bytes, so a phone
+        // that keeps offering new keys cannot cause back-to-back full rewrites.
+        if (compactGain()) compactWanted_ = true;
         return fullResult(&r);
       }
       if (records_ >= cap_ || liveBytes_ + esz > liveMax_) {
@@ -478,6 +484,11 @@ class HubDbImpl : public HubDb {
   uint32_t dirtyBytes() const override { return dirtyLen_; }
 
   uint8_t flush(uint32_t now, bool force) override {
+    if (force && state_ == DB_RESETTING) {
+      // Power-off / restart with a sync_reset still waiting for the gate: run it now, ungated.
+      doReset(now);
+      return DB_FLUSH_NONE;
+    }
     if (state_ != DB_READY) return DB_FLUSH_NONE;
     if (!force) {
       if (dirtyLen_ == 0) return DB_FLUSH_NONE;
@@ -490,9 +501,10 @@ class HubDbImpl : public HubDb {
     if (dirtyLen_ > 0) {
       if (appendHold_) {
         // The file ends in a torn tail: appending now would turn it into mid-log corruption.
+        // The dirty entries were never durable (never served), so dropping them is safe.
         r = DB_FLUSH_DEFERRED;
       } else {
-        if (cPhase_ != C_IDLE) abortCompaction();
+        if (cPhase_ != C_IDLE) abortCompaction(now);
         r = doFlush(now);
       }
     }
@@ -850,7 +862,7 @@ class HubDbImpl : public HubDb {
   uint32_t cRd_, cEnd_, cNewBytes_, cRecs_, cMax_;
   Id8 cHeaderId_;
   bool recoveryCompact_, compactWanted_, compactBackoff_, newStale_;
-  uint32_t compactRetryAt_;
+  uint32_t compactRetryAt_, staleRetryAt_;
   uint32_t lastTraffic_;
   bool hadTraffic_;
 
@@ -926,7 +938,7 @@ class HubDbImpl : public HubDb {
     cRd_ = cEnd_ = cNewBytes_ = cRecs_ = cMax_ = 0;
     cHeaderId_ = zeroId8();
     recoveryCompact_ = compactWanted_ = compactBackoff_ = newStale_ = false;
-    compactRetryAt_ = 0;
+    compactRetryAt_ = staleRetryAt_ = 0;
     lastTraffic_ = 0;
     hadTraffic_ = false;
     resetId_ = zeroId8();
@@ -939,8 +951,12 @@ class HubDbImpl : public HubDb {
   }
 
   // ---- gates ---------------------------------------------------------------------------------
+  // Elapsed-time checks use the unsigned difference: correct for any age below 49.7 days (a signed
+  // compare would read "in the future" after 24.8 days without the event).
+  static bool elapsed(uint32_t now, uint32_t since, uint32_t ms) { return (uint32_t)(now - since) >= ms; }
+
   bool starved(uint32_t now) const {
-    return dirtyLen_ > 0 && (int32_t)(now - dirtySince_) >= (int32_t)HUB_DIRTY_STARVED_MS;
+    return dirtyLen_ > 0 && elapsed(now, dirtySince_, HUB_DIRTY_STARVED_MS);
   }
   bool flashOk(uint32_t now) { return gate_ && hubFlashWorkAllowed(*gate_, now, starved(now)); }
   bool lightOk() { return gate_ && hubLightWorkAllowed(*gate_); }
@@ -1239,7 +1255,8 @@ class HubDbImpl : public HubDb {
     p = winGet(pos, size, HUBDB_WIN_FEED, scanSize_);
     if (!p || hubLogCheck(p, size, h) != size) return false;
     if (h->type == HUB_LOG_HEADER) return false;  // offset 0 is handled by resolve()
-    if (h->type == HUB_LOG_RECORD && h->seq <= scanMax_) return false;
+    // RECORDs ascend strictly, and records appended after a compaction's END exceed its maxSeq.
+    if (h->type == HUB_LOG_RECORD && (h->seq <= scanMax_ || h->seq <= endMax_)) return false;
     return true;
   }
 
@@ -1247,9 +1264,11 @@ class HubDbImpl : public HubDb {
     if (pendN_) mergePending();
     logBytes_ = scanSize_;
     if (promoted_ && (scanTorn_ || scanCorrupt_ || lastType_ != HUB_LOG_END ||
-                      endCount_ != recsInFile_ || endMax_ != scanMax_))
+                      endCount_ != recsInFile_ || endMax_ < scanMax_))
       scanCorrupt_ = true;  // a promoted lib.new must end with its END
     if (!headerOk_) scanCorrupt_ = true;
+    // The feed position: the highest RECORD, or the END's maxSeq when that is higher (plan §4.2).
+    const uint32_t top = scanMax_ > endMax_ ? scanMax_ : endMax_;
     if (scanTorn_) {
       bootFlags_ |= DB_BOOT_TORN_TAIL;
       appendHold_ = true;
@@ -1261,11 +1280,11 @@ class HubDbImpl : public HubDb {
       appendHold_ = true;
       recoveryCompact_ = true;
     }
-    if (nvsLive_ > scanMax_) {
+    if (nvsLive_ > top) {
       bootFlags_ |= DB_BOOT_LIVE_LOST;
       newIdentity(true);
     }
-    lastSeq_ = durableHigh_ = scanMax_;
+    lastSeq_ = durableHigh_ = top;
     finishBuild(now);
   }
 
@@ -1309,10 +1328,11 @@ class HubDbImpl : public HubDb {
       return true;
     }
     if (!flashOk(now)) return did;
-    if (newStale_) {
+    if (newStale_ && (int32_t)(now - staleRetryAt_) >= 0) {
       if (!run) return true;
       st_->close(HUB_FILE_NEW);
       if (st_->remove(HUB_FILE_NEW)) newStale_ = false;
+      else staleRetryAt_ = now + HUBDB_NVS_RETRY_MS;  // never spin on a failing remove
       return true;
     }
     if (nvsDue(now)) {
@@ -1765,7 +1785,7 @@ class HubDbImpl : public HubDb {
 
   bool peerEligible(const Peer& p, uint32_t now) const {
     return p.used && p.due &&
-           (!p.written || p.ended || (int32_t)(now - p.lastWriteMs) >= (int32_t)HUB_PEER_PERSIST_MS);
+           (!p.written || p.ended || elapsed(now, p.lastWriteMs, HUB_PEER_PERSIST_MS));
   }
 
   bool peersDue(uint32_t now) const {
@@ -1891,18 +1911,19 @@ class HubDbImpl : public HubDb {
     const uint64_t twice = 2ull * liveBytes_;
     const uint64_t lim = twice > HUB_COMPACT_MIN_LOG ? twice : (uint64_t)HUB_COMPACT_MIN_LOG;
     if (logBytes_ > lim) return true;
-    const bool gain = logBytes_ > firstOff_ + liveBytes_ + 4096u;  // something to drop
-    if (gain && fsTotal_ && fsFree() < HUB_COMPACT_FREE_MIN) return true;
+    if (compactGain() && fsTotal_ && fsFree() < HUB_COMPACT_FREE_MIN) return true;
     return false;
   }
+
+  // lib.log holds at least one block of superseded / evicted entries a rewrite would drop.
+  bool compactGain() const { return logBytes_ > firstOff_ + liveBytes_ + 4096u; }
 
   bool compactDue(uint32_t now) const {
     if (cPhase_ != C_IDLE) return true;
     if (!compactNeeded()) return false;
     if (compactBackoff_ && (int32_t)(now - compactRetryAt_) < 0) return false;
     const bool urgent = recoveryCompact_ || compactWanted_ || appendHold_;
-    if (!urgent && hadTraffic_ && (int32_t)(now - lastTraffic_) < (int32_t)HUB_COMPACT_QUIET_MS)
-      return false;
+    if (!urgent && hadTraffic_ && !elapsed(now, lastTraffic_, HUB_COMPACT_QUIET_MS)) return false;
     return true;
   }
 
@@ -1984,7 +2005,11 @@ class HubDbImpl : public HubDb {
         break;
       }
       case C_FINISH: {
-        const size_t n = hubLogEncodeEnd(io_, outCap_, cRecs_, cMax_);
+        // END.maxSeq = the feed's durableHigh (constant while flushes are held), not just the
+        // highest RECORD copied: the top entries may be superseded by dirty ones or evicted, and
+        // a boot must never take a seq below one peers already hold (no seq reuse).
+        const uint32_t endMax = cMax_ > durableHigh_ ? cMax_ : durableHigh_;
+        const size_t n = hubLogEncodeEnd(io_, outCap_, cRecs_, endMax);
         if (!st_->append(HUB_FILE_NEW, io_, (uint32_t)n) || !st_->sync(HUB_FILE_NEW)) {
           compactFail(now);
           break;
@@ -1998,7 +2023,7 @@ class HubDbImpl : public HubDb {
         st_->close(HUB_FILE_LOG);
         if (!st_->promoteNew()) {
           if (st_->exists(HUB_FILE_LOG) && st_->open(HUB_FILE_LOG, false)) {
-            newStale_ = true;  // the rename failed cleanly: lib.log is intact
+            markNewStale(now);  // the rename failed cleanly: lib.log is intact
             cPhase_ = C_IDLE;
             compactBackoff_ = true;
             compactRetryAt_ = now + HUB_COMPACT_QUIET_MS;
@@ -2051,7 +2076,7 @@ class HubDbImpl : public HubDb {
 
   void compactFail(uint32_t now) {
     st_->close(HUB_FILE_NEW);
-    newStale_ = true;
+    markNewStale(now);
     cPhase_ = C_IDLE;
     compactBackoff_ = true;
     compactRetryAt_ = now + HUB_COMPACT_QUIET_MS;
@@ -2060,10 +2085,15 @@ class HubDbImpl : public HubDb {
 
   // flush(force) while compacting: lib.log is still the log; lib.new is dropped (removed at the
   // next flash-gated step or at boot).
-  void abortCompaction() {
+  void abortCompaction(uint32_t now) {
     st_->close(HUB_FILE_NEW);
-    newStale_ = true;
+    markNewStale(now);
     cPhase_ = C_IDLE;
+  }
+
+  void markNewStale(uint32_t now) {
+    newStale_ = true;
+    staleRetryAt_ = now;
   }
 
   // ---- sync_reset wipe (flash gate) ------------------------------------------------------------
@@ -2096,7 +2126,9 @@ class HubDbImpl : public HubDb {
     nvsDbDirty_ = true;
     nvsLive_ = 0;
     nvsLive0Dirty_ = true;
-    if (full_ || repull_) repullNeeded_ = true;
+    // The peer table is empty and every session closes (db_reset): nothing to re-pull, and no
+    // takeRepullNeeded() after a reset (as FakeHubDb, plan §4.10).
+    repullNeeded_ = false;
     full_ = repull_ = false;
     nvsFlagsDirty_ = true;
     refreshUsage();

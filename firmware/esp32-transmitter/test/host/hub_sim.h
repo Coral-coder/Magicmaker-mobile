@@ -223,10 +223,14 @@ class Sim {
   std::vector<std::string> errors;
   uint32_t framesDropped = 0;
   uint32_t framesRefused = 0;
+  // false: no step log (long randomised loopback runs); the transcript replay needs it
+  bool keepSteps = true;
   // every message a node queues on a link (loopback invariants)
   std::function<void(const SimLink&, const SimNode* from, const SimNode* to, const Bytes&)> onMsg;
   // every scenario or node link_down (auto-relink in loopback)
   std::function<void(const std::string& lid, const std::string& reason)> onLinkDown;
+  // every frame the hub hands to the radio (loopback pacing invariants); refused ones included
+  std::function<void(const SimLink&, const uint8_t* frame, size_t len, bool accepted)> onHubFrame;
 
   void setNet(const NetParams& p) {
     net = p;
@@ -267,6 +271,7 @@ class Sim {
     return o;
   }
   size_t log(Value v) {
+    if (!keepSteps) return steps.size();
     steps.push_back(std::move(v));
     return steps.size() - 1;
   }
@@ -351,11 +356,13 @@ class Sim {
     std::vector<Bytes> frames;
     fr.fragment(data.data(), data.size(), L.mtu,
                 [&frames](const uint8_t* f, size_t k) { frames.push_back(Bytes(f, f + k)); });
-    Value s = msgStep(L, from, to, data);
-    Value fv = Value::arr();
-    for (auto& f : frames) fv.push(vS(hexOf(f)));
-    s.set("frames", fv);
-    log(s);
+    if (keepSteps) {
+      Value s = msgStep(L, from, to, data);
+      Value fv = Value::arr();
+      for (auto& f : frames) fv.push(vS(hexOf(f)));
+      s.set("frames", fv);
+      log(s);
+    }
     if (onMsg) onMsg(L, from, to, data);
     const int gen = L.gen;
     const std::string toName = to->name;
@@ -411,15 +418,20 @@ class Sim {
   void hubSent(const std::string& lid, SimNode* hub, const uint8_t* msg, size_t len) {
     auto it = links.find(lid);
     if (it == links.end() || !it->second.up) {
-      error("hub queued a message on link " + lid + " that is down");
+      // loopback: the link dropped and the hub has not taken the DISCONNECT event yet (a race the
+      // real radio has too: the notify is refused). The transcript model never races.
+      if (!net.loopback) error("hub queued a message on link " + lid + " that is down");
       return;
     }
     SimLink& L = it->second;
     SimNode* to = other(L, hub);
     const Bytes data(msg, msg + len);
-    Value s = msgStep(L, hub, to, data);
-    s.set("frames", Value::arr());
-    const size_t idx = log(s);
+    size_t idx = steps.size();
+    if (keepSteps) {
+      Value s = msgStep(L, hub, to, data);
+      s.set("frames", Value::arr());
+      idx = log(s);
+    }
     if (onMsg) onMsg(L, hub, to, data);
     if (net.loopback) return;  // frames travel one by one (hubFrameOut)
     const uint64_t pid = ++pendingIds;
@@ -438,8 +450,8 @@ class Sim {
   bool hubFrameOut(const std::string& lid, SimNode* hub, const uint8_t* f, size_t len) {
     auto it = links.find(lid);
     if (it == links.end() || !it->second.up) {
-      error("hub sent a frame on link " + lid + " that is down");
-      return true;
+      if (!net.loopback) error("hub sent a frame on link " + lid + " that is down");
+      return true;  // lost with the link
     }
     SimLink& L = it->second;
     const std::string toName = other(L, hub)->name;
@@ -447,8 +459,10 @@ class Sim {
     if (net.loopback) {
       if (chance(net.refusePerMille)) {
         framesRefused++;
+        if (onHubFrame) onHubFrame(L, f, len, false);
         return false;
       }
+      if (onHubFrame) onHubFrame(L, f, len, true);
       scheduleFrame(L, toName, frame);
       return true;
     }
@@ -506,6 +520,7 @@ class Sim {
 
   // ---- step helpers -------------------------------------------------------------------------------
   void logState(const std::string& node, const std::string& lid, uint8_t st) {
+    if (!keepSteps) return;
     Value s = step("state");
     s.set("node", vS(node));
     s.set("link", vS(lid));
@@ -514,6 +529,7 @@ class Sim {
   }
   void logDisconnect(const std::string& node, const std::string& lid, const std::string& reason, bool hasRetry,
                      uint32_t retry) {
+    if (!keepSteps) return;
     Value s = step("disconnect");
     s.set("node", vS(node));
     s.set("link", vS(lid));
@@ -522,12 +538,14 @@ class Sim {
     log(s);
   }
   void logSimple(const char* ev, const std::string& node, const std::string& lid) {
+    if (!keepSteps) return;
     Value s = step(ev);
     s.set("node", vS(node));
     s.set("link", vS(lid));
     log(s);
   }
   void logTimer(const std::string& node, const std::string& lid, uint8_t id) {
+    if (!keepSteps) return;
     Value s = step("timer");
     s.set("node", vS(node));
     s.set("link", vS(lid));
@@ -535,6 +553,7 @@ class Sim {
     log(s);
   }
   void logApply(const std::string& node, const std::string& lid, const Key* key, const char* status, bool live) {
+    if (!keepSteps) return;
     Value s = step("apply");
     s.set("node", vS(node));
     s.set("link", vS(lid));
@@ -544,12 +563,14 @@ class Sim {
     log(s);
   }
   void logDurable(const std::string& node, uint32_t dh) {
+    if (!keepSteps) return;
     Value s = step("durable");
     s.set("node", vS(node));
     s.set("durableHigh", vN(dh));
     log(s);
   }
   void logGroup(const std::string& node, const std::string& lid, const Id8& gid, bool rekey) {
+    if (!keepSteps) return;
     Value s = step("group");
     s.set("node", vS(node));
     s.set("link", vS(lid));
@@ -628,6 +649,9 @@ class Phone : public SimNode, public SessionNode {
   Bytes rxRaw;
   // loopback bookkeeping
   uint32_t ingestAccepted = 0;
+  uint32_t ingestDuplicates = 0;
+  uint32_t evtDoubleAccept = 0;  // an (origin, epoch, seq) accepted twice: must stay 0
+  std::set<std::tuple<std::string, uint32_t, uint32_t>> evtAccepted;
 
   Phone(const std::string& nm, uint8_t k, const Id8& devId) {
     name = nm;
@@ -1201,7 +1225,12 @@ class Phone : public SimNode, public SessionNode {
     uint32_t lost = 0;
     const EvtResult res = dedupe.receive(m.origin, m.epoch, m.seq, &lost);
     noteOrigin(m.origin);
-    if (res == EVT_ACCEPT) ingestAccepted++;
+    if (res == EVT_ACCEPT) {
+      ingestAccepted++;
+      if (!evtAccepted.insert(std::make_tuple(hexOf(m.origin), m.epoch, m.seq)).second) evtDoubleAccept++;
+    } else {
+      ingestDuplicates++;
+    }
     Value s = sim->step("ingest");
     s.set("node", vS(name));
     s.set("link", vS(lid));
@@ -1581,6 +1610,8 @@ class SimHub : public SimNode {
     linkConn.clear();
     lastReason.clear();
     table.clear();
+    wallClock.reset();
+    tclock.known = false;
     bootIdV = (uint16_t)(bootIdV + 1);
     node.~HubNode();
     new (&node) HubNode();

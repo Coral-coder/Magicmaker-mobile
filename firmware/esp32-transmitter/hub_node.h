@@ -281,6 +281,11 @@ class HubNode : public HubSync {
     db_->requestReset(makeId8(b), now);
     tracedDurable_ = 0;
     pageAccepted_ = false;
+    // the wiped DB has nothing dirty: a pending flush timer becomes a no-op
+    flushPending_ = false;
+    flushWanted_ = false;
+    dirtySinceSet_ = false;
+    ++flushGen_;
     uint8_t ord[HUB_MAX_LINKS];
     const uint8_t n = sessionOrder(ord, false);
     for (uint8_t i = 0; i < n; i++) {
@@ -1032,6 +1037,10 @@ class HubNode : public HubSync {
     const bool isMem = st == ST_AUTHED || st == ST_SYNCING || st == ST_SYNCED;
     const bool syncedEdge = (st == ST_SYNCED) != (L.lastState == ST_SYNCED);
     L.lastState = st;
+    if (wasMember && !isMem) {  // restart (rekey / group change), FOREIGN, CLOSED: no page, no PULL
+      L.pageActive = false;
+      L.heldLen = 0;
+    }
     if (st == ST_AUTHED) {
       const Hello& h = L.session.peerHello();
       if (h.clockMs > 0) clock_->observe(h.deviceId, h.clockMs, now);
