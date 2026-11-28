@@ -1,29 +1,29 @@
 import SwiftUI
 
 // MAGICBAND+ (docs/WATCH_APP.md 5): a full-screen view of a MagicBand+ face that plays EXACTLY what
-// the iPhone last sent to the band. The iPhone reports the canonical hex of its last transmitted
-// packet (TxEngine.lastTransmitHex) in the watch status; this page decodes it on the watch with the
-// very same BandEffectModel + BandLedAnimation the iPhone's BandPreviewView uses, so the five LEDs
-// (four corners + the centre core) animate identically to the band. No stored slots, nothing random:
-// when nothing has been sent this run, the face is dark.
+// the iPhone last sent to the band. The iPhone decodes its last transmitted packet with the real
+// decoder (BandEffectModel.from on TxEngine.lastTransmitHex) and ships the resulting BandEffectModel
+// in the watch status; this page animates it with the very same BandLedAnimation the iPhone's
+// BandPreviewView uses, so the five LEDs (four corners + the centre core) move identically to the
+// band. No stored slots, nothing random: when nothing has been sent, the face is dark.
 
 struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var reduced: Bool
 
-    /// The canonical hex of the last packet the iPhone transmitted, or nil when none yet.
-    private var sentHex: String? {
-        guard let hex = model.status?.phone.lastSentHex, !hex.isEmpty else { return nil }
-        return hex
+    /// The decoded effect of the last packet the iPhone transmitted, or nil when none yet.
+    private var sentEffect: BandEffectModel? {
+        model.status?.phone.lastSentEffect
     }
 
     private var sentLabel: String {
         model.status?.phone.lastSentLabel ?? ""
     }
 
-    /// The iPhone is actively transmitting right now (so this packet is on air, not just the last one).
+    /// On air right now: the iPhone is reachable AND reports it is transmitting. Gated on
+    /// reachability so a cached status from an earlier session never claims a stale "ON AIR".
     private var onAir: Bool {
-        model.status?.phone.transmitting ?? false
+        model.reachable && (model.status?.phone.transmitting ?? false)
     }
 
     var body: some View {
@@ -31,8 +31,8 @@ struct MagicBandPage: View {
         GeometryReader { (geo: GeometryProxy) in
             ZStack {
                 Color.black
-                if let hex = sentHex {
-                    liveFace(hex: hex, size: geo.size, ink: ink)
+                if let m = sentEffect {
+                    liveFace(model: m, size: geo.size, ink: ink)
                 } else {
                     idleFace(size: geo.size, ink: ink)
                 }
@@ -46,10 +46,8 @@ struct MagicBandPage: View {
 
     /// The whole screen as the band's face: a rounded body filling the watch, the five LEDs lit in
     /// the decoded packet's colours, animating on the shared 2.4 s loop (BandLedAnimation).
-    private func liveFace(hex: String, size: CGSize, ink: WatchInk) -> some View {
-        // Parsed once per hex change (not per frame).
-        let m: BandEffectModel = BandEffectModel.from(hex)
-        return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
+    private func liveFace(model m: BandEffectModel, size: CGSize, ink: WatchInk) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
             let t: Double = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
             ZStack {
                 face(model: m, size: size, phase: t)
