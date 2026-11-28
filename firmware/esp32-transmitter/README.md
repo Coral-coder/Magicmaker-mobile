@@ -396,6 +396,32 @@ when it looks like the cause (`btsleep.h`; the rules are in `btsleep_guard.h`, h
 - Images without the wrap (Arduino IDE builds) or built with `-DMM_BT_MODEM_SLEEP=0` have no
   setting: they never read or write these keys, and `set_radio_sleep` answers `"unsupported"`.
 
+## Sync library hub
+
+Firmware 2.0 turns the board into the **library hub** for a group of phones. It stores the shared
+library in its own flash, serves up to **two phones at once** over the SYNC characteristic
+(`A7830006`), and relays live edits, heard-packet events and heartbeats between them. Transmit
+timing always comes first: flash work only happens in the gaps the protocol allows, never during a
+burst, and **the board still never scans**. A phone that does not speak SYNC keeps transmitting
+through the board exactly as on 1.5.
+
+- **It needs a grouped phone to sync.** Grouping comes with the iPhone sync app (phase P4). Until a
+  phone has grouped it, the hub shows **`SYN NO GROUP`** on the screen and just transmits — nothing
+  else changes. A grouped hub serves its group members only.
+- **The library survives updates.** It lives on the stock `spiffs` data partition (LittleFS), which
+  `flash.sh` / `flash.ps1` / `flash.bat` and over-the-air updates leave untouched, so an update
+  keeps the library. **Downgrading to 1.5 keeps it too** (1.5 ignores the partition); upgrading
+  again finds it. **The web flasher and Arduino IDE's "Erase All Flash" wipe it** — that is fine,
+  the phones refill the hub within a minute.
+- **Heltec screen.** The page order is **STATUS → DEVICES → LAST PACKET → DEVICE → LOW BATTERY →
+  POWER**. STATUS's last line is a `SYN …` summary (`LOADING`, `FS ERROR`, `NO GROUP`, `NO PHONES`,
+  or e.g. `2PH 1234 REC`). The **DEVICES** page lists the linked phones, their battery and sync
+  state, the record count and the group. Hold **PRG for 5 s on the DEVICES page to leave the
+  group**. (Classic board, no screen: hold **BOOT** for 5 s.)
+- **Reset.** `sync_reset` (from a grouped phone) clears the hub's **copy** of the library only — it
+  adds no tombstones and never touches the phones' libraries, so the phones refill the hub. There is
+  no delete-all for the library.
+
 ## Power (backpack use)
 
 The board sits idle between transmissions and does what it can to save battery. Each measure,
@@ -514,6 +540,7 @@ advertising, LED, screen).
 | Command | `A7830003-…` | write | `{"action":…}` JSON (below) |
 | Status | `A7830004-…` | read | one JSON object: the last command's reply + the chip's state |
 | Catalog | `A7830005-…` | read | `{"ok":true,"items":[]}` (empty; library lives on the phone) |
+| SYNC | `A7830006-…` | write, write without response, notify | sync-hub framing (firmware 2.0); see **Sync library hub** and `docs/SYNC_PROTOCOL.md` |
 | OTA | `A7830007-…` | write, write without response, notify | firmware update over Bluetooth (1.2+); see **Updating** and `ota.h` |
 
 **TX characteristic.** Split at the last `|`; invalid hex → the write is ignored. Hex: non-hex
@@ -548,24 +575,36 @@ STATUS read: `ok`, plus `error` when it failed.
 | `power_off` (`poweroff`, `shutdown`) | `confirm` must be `true` | firmware 1.5, both boards: the power-off sequence (STATUS still readable for ~0.75 s, 1 s with the screen lit, then a disconnect with reason 0x15 and deep sleep until RST / EN); `"confirm required"` without it, `"busy"` while a Bluetooth update is being received |
 | `set_low_cutoff` (`low_cutoff`, `set_cutoff`) | `mv` | firmware 1.5, Heltec V3: the cutoff level. `0` = off, `3200` / `3300` / `3400`; 3000–3600 snaps (< 3250 → 3200, < 3350 → 3300, else 3400); anything else (missing, not a number, out of range) → `"bad mv"`; a classic ESP32 → `"unsupported"`. Kept in NVS |
 | `set_radio_sleep` (`radio_sleep`, `set_bt_sleep`) | `enabled` (a bool, required) | firmware 1.5, Heltec V3 images linked with the modem-sleep wrap: BLE modem sleep on / off, kept in NVS and applied at boot, so when it differs from what the radio runs now the board restarts ~1 s later (after the app's STATUS read, and not while a Bluetooth update runs; the phone sees reason 0x13 and relinks; a running program stops); a choice the radio already runs restarts nothing and cancels a pending restart. `"bad enabled"` without a bool, `"busy"` while a Bluetooth update is being received, `"unsupported"` on a classic ESP32 or an image without the wrap |
+| `sync_status` | — | firmware 2.0: ok now; this connection's **next STATUS read within 3 s** returns the sync-hub status object instead of the normal STATUS (below) |
+| `sync_reset` | — | firmware 2.0: clears the hub's **copy** of the library (new feed id, no tombstones; the phones refill it). Accepted only from an **AUTHED member connection**, else `"not a member"`; the sessions close ~0.75 s later so the app can read the reply |
 | anything else | — | `"unknown action"` |
 
 Errors: `bad json`, `bad hex`, `packet too long`, `no packet`, `bad token`, `unsupported`,
 `unknown action`, `busy` (command queue full, or `power_off` / `set_radio_sleep` during an
-update), `confirm required`, `bad mv`, `bad enabled`, `powering off` (every command once a
-power-off began). Programs: at most one runs; turning one on turns
+update), `confirm required`, `bad mv`, `bad enabled`, `not a member` (`sync_reset` from a
+non-member), `powering off` (every command once a power-off began). Programs: at most one runs; turning one on turns
 the others off (a loop burst on air finishes first; a keep-awake stream stops at once). A user
 send or MBLE tap preempts anything; a preempted loop burst re-arms one interval after the job
 that replaced it. Disconnects change nothing; nothing but the cutoff level, the radio-sleep
 setting (and the capacity picked on the screen) is stored in flash.
 
-**STATUS** (one object, ≤ 508 bytes, keys in this order; protocol 3 from firmware 1.5):
+**Sync-hub status** (after `sync_status`, firmware 2.0): the next STATUS read within 3 s on that
+connection returns `{"ok":true,"sync":{…}}` with the record count, index `cap`, tombstones, log and
+file-system KB, live bytes, the dbId prefix, `seq` / `dur` (durableHigh), the group suffix, `rdy`,
+the heap figures and a `ph` array (one row per phone: kind, id suffix, state, MTU, watermark, HB age,
+battery). It stays ≤ 508 bytes (the `live` pair is dropped first, then `ph` rows from the end).
+
+**Pre-connection capability (heartbeat).** The firmware-2.0 battery heartbeat sets **flag bit4
+(`0x10`) = this board serves SYNC** (version byte stays 1, so 1.4/1.5 parsers ignore it). The
+Android app uses it to decide whether to probe a board for the SYNC service at all.
+
+**STATUS** (one object, ≤ 508 bytes, keys in this order; protocol 4 from firmware 2.0):
 
 | Key | When | Meaning |
 |---|---|---|
 | `ok`, `error` | always / on failure | the last command's reply (reset to ok on connect) |
 | `running` | always (`true`) | marks a real status (firmware before 1.2 sent a bare `{"ok":true}`) |
-| `proto`, `fw`, `board` | always | `3` (1.5; `2` before), `MM_FW_VERSION` (`"1.5"`), `"HELTEC V3"` / `"ESP32"` |
+| `proto`, `fw`, `board` | always | `4` (2.0; `3` on 1.5, `2` before), `MM_FW_VERSION` (`"2.0"`), `"HELTEC V3"` / `"ESP32"` |
 | `keepAwake` | always | KEEP AWAKE runs |
 | `txLoopEnabled`, `txLoopIntervalMs` | TX LOOP runs | |
 | `starlightLoopEnabled`, `starlightIntervalMs` | WAND LOOP runs | |
