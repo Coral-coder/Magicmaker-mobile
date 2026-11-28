@@ -34,9 +34,10 @@ struct LabScreen: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                // Pinned: the top sixth of the screen, always visible, animating the Lab's packet.
-                // The Lab scrolls independently beneath it.
-                BandPreviewView(hex: previewHex)
+                // Pinned: the top sixth of the screen, always visible, animating the Lab's packet
+                // on an accurate MagicBand+ face (real animagictotl frames, full brightness). The
+                // Lab scrolls independently beneath it.
+                BandFaceAnimatorView(hex: previewHex)
                     .frame(height: geo.size.height / 6)
                 LabScreenDivider()
                 if loaded {
@@ -60,6 +61,7 @@ struct LabScreen: View {
     private var labScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                pipelineGroup
                 builderGroup
                 editGroup
                 extrasGroup
@@ -71,6 +73,14 @@ struct LabScreen: View {
     }
 
     // MARK: - Groups
+
+    /// The real receive pipeline, pinned to the top of the scroll so the Lab reads the way the band
+    /// actually processes the packet: company-id envelope, TLV walk, channel latch, per-type dispatch.
+    private var pipelineGroup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabReceivePipelineView(hex: previewHex)
+        }
+    }
 
     private var builderGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
