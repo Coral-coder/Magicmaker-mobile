@@ -218,6 +218,10 @@ static bool otaBusy() { return gOtaState == OTA_ST_RECEIVING; }
 // boot partition, so it starts at the next RST).
 static void otaCancelRestart() { gOtaRebootAt = 0; }
 
+// Run just before the post-update ESP.restart() (the sketch sets it to flush the sync hub's state
+// to flash, plan §8.2). nullptr: nothing to do.
+static void (*gOtaBeforeRestart)() = nullptr;
+
 // loop()'s sleep: wake for a pending restart.
 static uint32_t otaNextDueMs(uint32_t now) {
   if (gOtaRebootAt == 0) return 0xFFFFFFFFu;
@@ -242,6 +246,7 @@ static void otaLoop() {
     }
   }
   if (gOtaRebootAt != 0 && (int32_t)(now - gOtaRebootAt) >= 0) {
+    if (gOtaBeforeRestart) gOtaBeforeRestart();  // flush the sync hub's state (plan §8.2)
     delay(50);
     ESP.restart();
   }

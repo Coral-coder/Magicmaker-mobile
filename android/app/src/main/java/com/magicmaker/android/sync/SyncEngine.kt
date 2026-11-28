@@ -428,12 +428,14 @@ class SyncEngine(
     }
 
     /** A relay advert from the scanner (name MM_ESP… for the hub; MM_AND relays are not reported). */
-    fun hubSeen(address: String, name: String?, rssi: Int) {
+    fun hubSeen(address: String, name: String?, rssi: Int, sync: Boolean?) {
         if (!HubLinkMachine.isHubName(name)) return
-        if (!throttle("seen:$address", 1000)) return
+        // Only throttle beacon/no-heartbeat reports; a heartbeat carrying the SYNC flag always
+        // reaches the machine so the capability state is not lost to the 1 s throttle.
+        if (sync == null && !throttle("seen:$address", 1000)) return
         post("hubSeen") {
             hubAdvertAt = sched.now()
-            hubClient?.hubSeen(address, name, rssi)
+            hubClient?.hubSeen(address, name, rssi, sync)
         }
     }
 

@@ -7,7 +7,8 @@ package com.magicmaker.android.ble
  *   'M' 'B' <version 1> <battery % or 0xFF> <flags> <runtime minutes, u16 LE, or 0xFFFF>
  * flags: bit0 charging, bit1 on USB power, bit2 a battery reading is present, bit3 low battery
  * (firmware 1.5+: below the board's low-battery cutoff + 0.10 V; never set while charging or on
- * USB). The version byte stays 1: older parsers ignore the new bit.
+ * USB), bit4 the board is a SYNC library hub (firmware 2.0+, storage mounted). The version byte
+ * stays 1: older parsers ignore the new bits.
  */
 data class Esp32Heartbeat(
     /** 0..100, or -1 when the board has no battery reading (classic ESP32, no battery). */
@@ -22,6 +23,12 @@ data class Esp32Heartbeat(
     val runtimeMinutes: Int,
     /** Firmware 1.5+: the board warns of a low battery (it turns itself off at its cutoff). */
     val low: Boolean = false,
+    /**
+     * Firmware 2.0+: the board serves the SYNC library-hub characteristic (its flash store is
+     * mounted). A 1.4/1.5 board never sets this, so it gates whether this phone probes a candidate
+     * for the SYNC service at all (plan §8.7).
+     */
+    val syncHub: Boolean = false,
 ) {
     /**
      * "ESP32:68% ~9H 40M", "ESP32:8% LOW ~25M" while the board warns of a low battery (as the
@@ -61,6 +68,7 @@ data class Esp32Heartbeat(
                 hasBattery = flags and 0x04 != 0,
                 runtimeMinutes = if (run == 0xFFFF) -1 else run,
                 low = flags and 0x08 != 0,
+                syncHub = flags and 0x10 != 0,
             )
         }
 

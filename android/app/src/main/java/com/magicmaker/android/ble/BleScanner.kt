@@ -21,7 +21,7 @@ class BleScanner(
     private val onEsp32Heartbeat: ((Esp32Heartbeat, String) -> Unit)? = null,
     /** A connectable ESP32 relay advert (name MM_ESP… / MagicMaker-ESP32…) for the sync hub link:
      *  address, name, rssi. Another Android relay (service data tag MM_AND) is never reported. */
-    private val onRelayAdvert: ((address: String, name: String?, rssi: Int) -> Unit)? = null,
+    private val onRelayAdvert: ((address: String, name: String?, rssi: Int, sync: Boolean?) -> Unit)? = null,
     /** True while no sync hub is known: screen-off scans also match the relay service. */
     private val hubDiscovery: () -> Boolean = { false },
 ) {
@@ -96,7 +96,11 @@ class BleScanner(
         } catch (_: SecurityException) {
             ""
         }
-        if (address.isNotEmpty()) cb(address, name, result.rssi)
+        // The SYNC capability flag (bit4), when this record also carries the battery heartbeat.
+        // null = no heartbeat here (e.g. a beacon scan response): leave the known state untouched.
+        val sync: Boolean? =
+            Esp32Heartbeat.parse(record.getManufacturerSpecificData(Esp32Heartbeat.COMPANY_ID))?.syncHub
+        if (address.isNotEmpty()) cb(address, name, result.rssi, sync)
     }
 
     fun markStarted() { scanning = true }

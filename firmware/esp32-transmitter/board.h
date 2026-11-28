@@ -21,11 +21,12 @@
 #endif
 
 // Shown on the OLED's DEVICE page and in STATUS ("fw"). Bump it when the firmware's behaviour changes.
-#define MM_FW_VERSION "1.5"
+#define MM_FW_VERSION "2.0"
 // Relay protocol version in STATUS ("proto"). 2: chip-side keep-awake / loops / settings, full
 // STATUS object (the app treats a STATUS without "running" as firmware before 1.2).
 // 3: power_off, set_low_cutoff, cutMv / batLow, conn / btSleep diagnostics.
-#define MM_RELAY_PROTO 3
+// 4: SYNC characteristic A7830006, sync_status / sync_reset, heartbeat flags bit4.
+#define MM_RELAY_PROTO 4
 
 // Build-time switches (-DNAME=0 / 1 on the compiler command line; the defaults are the release).
 //   MM_USB_SENSE      Heltec V3: read "on USB" from the CP2102's TXD (GPIO44, see power.h). 0 if
@@ -45,6 +46,14 @@
 #endif
 #ifndef MM_DEBUG_TIMING
 #define MM_DEBUG_TIMING 0
+#endif
+
+// The board name in the SYNC HELLO / heartbeat version string (the OTA marker's names, so
+// "2.0 heltec-v3" / "2.0 esp32"). MM_BOARD_LABEL is the human-readable STATUS / screen label.
+#if MM_HELTEC_V3
+#define MM_SYNC_BOARD "heltec-v3"
+#else
+#define MM_SYNC_BOARD "esp32"
 #endif
 
 #if !MM_HELTEC_V3

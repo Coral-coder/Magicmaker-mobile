@@ -63,6 +63,28 @@ class Esp32HeartbeatTest {
         assertNull(Esp32Heartbeat.parse(null))
     }
 
+    @Test fun syncHubBit4() {
+        // Firmware 2.0 Heltec at 68 %, SYNC hub (bit4) + battery present: flags 0x14.
+        val hub = Esp32Heartbeat.parse(bytes('M'.code, 'B'.code, 1, 68, 0x14, 0x2C, 0x01))!!
+        assertTrue(hub.syncHub)
+        assertEquals(68, hub.percent)
+        assertEquals(300, hub.runtimeMinutes)
+        assertEquals("ESP32:68% ~5H 0M", hub.telemetryToken())
+        // Classic 2.0, no battery reading: FF 10 FF FF -> SYNC hub, nothing else.
+        val classic = Esp32Heartbeat.parse(bytes('M'.code, 'B'.code, 1, 0xFF, 0x10, 0xFF, 0xFF))!!
+        assertTrue(classic.syncHub)
+        assertFalse(classic.hasBattery)
+        assertNull(classic.telemetryToken())
+        // Version byte stays 1, and the low bit alongside bit4 still parses.
+        val both = Esp32Heartbeat.parse(bytes('M'.code, 'B'.code, 1, 8, 0x1C, 25, 0x00))!!
+        assertTrue(both.syncHub && both.low && both.hasBattery)
+        // Firmware 1.4/1.5 (bits 0..3 only): never a SYNC hub.
+        for (flags in 0..15) {
+            val hb = Esp32Heartbeat.parse(bytes('M'.code, 'B'.code, 1, 50, flags, 0x10, 0x00))!!
+            assertFalse("flags $flags", hb.syncHub)
+        }
+    }
+
     @Test fun runtimeText() {
         assertEquals("~45M", Esp32Heartbeat.runtimeText(45))
         assertEquals("~1H 0M", Esp32Heartbeat.runtimeText(60))

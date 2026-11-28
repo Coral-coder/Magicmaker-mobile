@@ -23,7 +23,8 @@ HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 SYNC_DIR ?= $(abspath $(HERE)/../../../../tools/sync)
 BUILD := $(HERE)build
 HEADERS := $(wildcard $(HERE)../../sync_*.h)
-RELAY_HEADERS := $(HERE)../../relay_proto.h $(HERE)../../relay_engine.h $(HERE)../../btsleep_guard.h
+RELAY_HEADERS := $(HERE)../../relay_proto.h $(HERE)../../relay_engine.h $(HERE)../../btsleep_guard.h \
+                 $(HERE)../../hub_ports.h $(HEADERS)
 
 include $(HERE)hub_db.mk
 include $(HERE)hub_node.mk

@@ -52,6 +52,19 @@
 #endif
 #include "shutdown.h"  // power-off: deep sleep until RST
 
+// Sync hub (firmware 2.0, docs/SYNC_P2_FIRMWARE_PLAN.md): the library store on LittleFS, the hub
+// node over the SYNC characteristic A7830006, and the thin Arduino back-ends.
+#include <esp_heap_caps.h>
+#include <esp_random.h>
+#include "hub_ports.h"
+#include "hub_db.h"
+#include "hub_node.h"
+#include "hub_clock.h"
+#include "hub_tasks.h"
+#include "storage_littlefs.h"
+#include "kv_nvs.h"
+#include "hub_nimble.h"
+
 // ---- RelayProtocol contract (must match the app) -------------------------------------
 static const char* SERVICE_UUID  = "A7830001-0000-1000-8000-00805F9B34FB";
 static const char* TRANSMIT_UUID = "A7830002-0000-1000-8000-00805F9B34FB";
@@ -159,6 +172,7 @@ struct AdvState {
   uint8_t kind;      // AdvKind
   bool    slow;      // idle: the slow interval
   bool    scanResp;  // beacon: answer scan requests with the name + service UUID (no phone linked)
+  bool    connFilter;  // beacon: refuse connections (timed job on air, or 2 connections) (plan §8.3)
   uint8_t power;     // beacon power level 0..3
   uint8_t hb[HEARTBEAT_LEN];  // idle / heartbeat: the battery heartbeat bytes
   uint8_t len;
@@ -222,6 +236,99 @@ static void wakeLoop() {
   if (gLoopTask) xTaskNotifyGive(gLoopTask);
 }
 
+// ---- Sync hub ports (firmware 2.0) --------------------------------------------------------
+using namespace mmsync;
+
+// Flash-work gate over the relay engine, the command queue and OTA (hub_ports.h TxGate).
+class SketchGate : public TxGate {
+ public:
+  bool timedJob() override { return gEngine.timedJob(); }
+  uint32_t msUntilDue(uint32_t now) override { return gEngine.msUntilDue(now); }
+  bool cmdQueueEmpty() override { return uxQueueMessagesWaiting(gCmdQueue) == 0; }
+  bool otaBusy() override { return ::otaBusy(); }
+};
+
+// The hub's own heartbeat fields: battery from power.h (Heltec; classic is all -1) and the running
+// program's state bits (hub_ports.h SelfInfo). No extra battery read (power.h reads once a minute).
+class SketchSelf : public SelfInfo {
+ public:
+  void read(HubSelf* out) override {
+    memset(out, 0, sizeof(*out));
+    out->battPct = -1;
+    out->battMv = -1;
+    out->charging = -1;
+    out->runtimeMin = -1;
+#if MM_HELTEC_V3
+    const int32_t mv = powerBatteryMv();
+    out->battMv = (int16_t)mv;
+    if (mv >= 0) {
+      out->battPct = (int8_t)powerBatteryPct();
+      out->charging = (powerCharging() || powerOnUsb()) ? 1 : 0;
+      out->runtimeMin = (int16_t)powerRuntimeMin();
+    }
+#endif
+    uint16_t state = 0;
+    if (gEngine.program == RELAY_PROG_KEEP_AWAKE) state |= HB_STATE_KEEP_AWAKE;
+    else if (gEngine.program == RELAY_PROG_TX_LOOP) state |= HB_STATE_TX_LOOP;
+    else if (gEngine.program == RELAY_PROG_WAND_LOOP) state |= HB_STATE_WAND_LOOP;
+#if MM_HELTEC_V3
+    if (powerBatteryLow()) state |= HB_STATE_LOW_POWER;
+#endif
+    if (gEngine.timedJob()) state |= HB_STATE_TX_BUSY;
+    out->state = state;
+    out->uptimeS = (uint32_t)(esp_timer_get_time() / 1000000LL);
+  }
+};
+
+// esp_random() (used only after NimBLEDevice::init, when the RF RNG is live).
+class EspRng : public Rng {
+ public:
+  void random(uint8_t* out, size_t n) override {
+    for (size_t i = 0; i < n; i++) out[i] = (uint8_t)esp_random();
+  }
+  void nonce(uint16_t conn, uint8_t out[8]) override {
+    (void)conn;
+    for (int i = 0; i < 8; i++) out[i] = (uint8_t)esp_random();
+  }
+};
+
+static LittleFsStorage gStorage;
+static NvsKv           gKv;
+static SketchGate      gGate;
+static SketchSelf      gSelf;
+static EspRng          gRng;
+static HubWallClock    gClock;
+static TaskTable       gSched;
+static NimbleRadio     gRadio;
+static HubDbImpl       gDb;
+static HubNode         gHub;
+static bool            gHubStarted = false;   // gHub.begin() ran (the node runs even if DB_FAILED)
+
+// DB buffers: the index is heap_caps_malloc'd in setup(); the rest are static .bss.
+static uint8_t  gDirtyMem[MM_HELTEC_V3 ? HUB_DIRTY_BYTES_S3 : HUB_DIRTY_BYTES_CLASSIC];
+static uint32_t gCkptMem[HUB_CKPT_BYTES / 4];
+static uint8_t  gIoMem[HUB_DB_IO_BYTES];
+static uint32_t* gIndexMem = nullptr;
+static uint32_t  gIndexBytes = 0;
+
+// sync_status (proto 4): the CMD connection that asked reads the sync object on its next STATUS
+// read, within 3 s. sync_reset: only an AUTHED member connection, checked against the published
+// member-conn shadow. Both set under gSnapMux by loop() / the CMD callback.
+static HubStatus         gSyncSnap;            // written by loop()
+static bool              gSyncSnapValid = false;
+static uint16_t          gSyncStatusConn = HUB_CONN_NONE;
+static uint32_t          gSyncStatusUntil = 0;
+static const uint32_t    SYNC_STATUS_WINDOW_MS = 3000;
+
+// True when conn is one of the published AUTHED member connections (CMD callback, under gSnapMux).
+static bool syncConnIsMember(uint16_t conn) {
+  if (!gSyncSnapValid) return false;
+  for (uint8_t i = 0; i < gSyncSnap.nMemberConns && i < HUB_MAX_LINKS; i++) {
+    if (gSyncSnap.memberConns[i] == conn) return true;
+  }
+  return false;
+}
+
 // A characteristic value from a C string, without its NUL. (NimBLE's setValue(T) template would
 // store a const char*'s pointer bytes, or a literal's trailing NUL.)
 static void setText(NimBLECharacteristic* c, const char* text) {
@@ -261,6 +368,9 @@ static void heartbeatBytes(uint8_t out[HEARTBEAT_LEN]) {
     gHbRunMin = -1;
   }
 #endif
+  // bit4: this board serves the SYNC library hub (firmware 2.0+, storage mounted). The version
+  // byte stays 1, so 1.4/1.5 parsers ignore it (plan §8.7).
+  if (gHubStarted && gDb.state() != DB_FAILED) flags |= HUB_ADV_FLAG_SYNC;
   out[0] = 0xFF; out[1] = 0xFF; out[2] = 'M'; out[3] = 'B'; out[4] = 1;
   out[5] = pct; out[6] = flags;
   out[7] = (uint8_t)(runMin & 0xFF); out[8] = (uint8_t)(runMin >> 8);
@@ -271,7 +381,8 @@ static bool advSame(const AdvState& a, const AdvState& b) {
   if (a.kind == ADV_IDLE) return a.slow == b.slow && memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_HEARTBEAT) return memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_BEACON) {
-    return a.scanResp == b.scanResp && a.power == b.power && a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
+    return a.scanResp == b.scanResp && a.connFilter == b.connFilter && a.power == b.power &&
+           a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
   }
   return true;
 }
@@ -328,6 +439,10 @@ static void advApplyNow(const AdvState& want) {
     gAdv->setMinInterval(BEACON_ADV_MIN);
     gAdv->setMaxInterval(BEACON_ADV_MAX);
   }
+  // The beacon refuses connections (empty whitelist) while a timed job is on air or two phones are
+  // linked, so no connect lands mid-burst and no third member sneaks in (plan §8.3). Every other
+  // advert accepts connections.
+  gAdv->setScanFilter(false, want.kind == ADV_BEACON && want.connFilter);
   gAdv->start();
 }
 
@@ -352,16 +467,19 @@ static void advManage(uint32_t now, int linked) {
   const uint8_t* bytes = gEngine.airBytes(&len);
   if (bytes) {
     want.kind = ADV_BEACON;
-    want.scanResp = linked == 0;
+    want.scanResp = linked < 2;  // the name + UUID until two phones are linked (plan §8.3)
+    want.connFilter = linked >= 2 || gEngine.timedJob();  // no connect mid-burst / past two phones
     want.power = gEngine.set.powerLevel;
     want.len = len;
     memcpy(want.bytes, bytes, len);
-  } else if (linked == 0) {
+  } else if (linked < 2) {
+    // 0 or 1 phone linked, nothing on air: connectable idle advert, so a second phone can join the
+    // hub. (1.5 went non-connectable with one phone; the hub stays reachable, plan §8.3.)
     want.kind = ADV_IDLE;
     want.slow = now - gIdleSince >= IDLE_FAST_WINDOW_MS;
     heartbeatBytes(want.hb);
   } else {
-    want.kind = ADV_HEARTBEAT;  // linked, nothing on air: the battery heartbeat
+    want.kind = ADV_HEARTBEAT;  // two phones linked, nothing on air: the non-connectable heartbeat
     heartbeatBytes(want.hb);
   }
   if (advSame(want, gAdvNow) && (want.kind == ADV_OFF || gAdv->isAdvertising())) return;
@@ -444,6 +562,11 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     // purpose (docs/POWER_V3.md C2): iOS may run its own parameters, and a request it accepts
     // could add latency to the first tap after idle. STATUS "conn" shows what was negotiated.
     s->updateConnParams(desc->conn_handle, 24, 40, 2, 400);  // 30–50 ms, latency 2, 4 s sup.
+    gRadio.pushEvent(HUB_EV_CONNECT, desc->conn_handle, 23, nullptr, 0);  // MTU 23 until exchanged
+    wakeLoop();
+  }
+  void onMTUChange(uint16_t MTU, ble_gap_conn_desc* desc) override {
+    gRadio.pushEvent(HUB_EV_MTU, desc->conn_handle, MTU, nullptr, 0);
     wakeLoop();
   }
   void onDisconnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
@@ -460,6 +583,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     portEXIT_CRITICAL(&gSnapMux);
     if (gLinked > 0) gLinked = gLinked - 1;
     gDisconnects = gDisconnects + 1;
+    gRadio.pushEvent(HUB_EV_DISCONNECT, desc->conn_handle, 0, nullptr, 0);  // 1.4.3 gives no reason
     otaOnDisconnect();                    // an interrupted firmware update is dropped
     wakeLoop();
   }
@@ -477,15 +601,21 @@ class TransmitCallbacks : public NimBLECharacteristicCallbacks {
 };
 
 class CommandCallbacks : public NimBLECharacteristicCallbacks {
-  void onWrite(NimBLECharacteristic* c) override {
+  void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* desc) override {
     // Parsed and answered here, before the write response goes out, so the app's STATUS read
     // right after sees this command's ok/error. loop() does the work.
     const NimBLEAttValue v = c->getValue();
+    const uint16_t conn = desc ? desc->conn_handle : HUB_CONN_NONE;
     ChipCmd cmd;
     RelayReply reply;
+    // sync_reset is accepted only from an AUTHED member connection (plan §8.5): tell the parser.
+    portENTER_CRITICAL(&gSnapMux);
+    gShadow.syncMember = syncConnIsMember(conn);
+    portEXIT_CRITICAL(&gSnapMux);
     if (gOffPending) {
       relayReplyError(reply, "powering off");  // the board is turning off: nothing is queued
     } else if (relayParseCommand((const char*)v.data(), v.length(), gShadow, cmd, reply)) {
+      cmd.conn = conn;
       if ((cmd.type == RELAY_CMD_POWER_OFF || cmd.type == RELAY_CMD_SET_RADIO_SLEEP) && otaBusy()) {
         relayReplyError(reply, "busy");  // an update is being received: finish (or abort) it first
       } else if (xQueueSend(gCmdQueue, &cmd, 0) == pdTRUE) {
@@ -498,6 +628,13 @@ class CommandCallbacks : public NimBLECharacteristicCallbacks {
       } else {
         relayReplyError(reply, "busy");
       }
+    } else if (cmd.type == RELAY_CMD_SYNC_STATUS) {
+      // No loop() work: arm the reply window so this connection's next STATUS read returns the
+      // sync object (plan §8.5).
+      portENTER_CRITICAL(&gSnapMux);
+      gSyncStatusConn = conn;
+      gSyncStatusUntil = millis() + SYNC_STATUS_WINDOW_MS;
+      portEXIT_CRITICAL(&gSnapMux);
     }
     portENTER_CRITICAL(&gSnapMux);
     gReply = reply;
@@ -513,10 +650,25 @@ class StatusCallbacks : public NimBLECharacteristicCallbacks {
     static char buf[512];
     RelaySnapshot s;
     RelayReply r;
+    const uint16_t conn = desc ? desc->conn_handle : HUB_CONN_NONE;
+    bool wantSync = false;
     portENTER_CRITICAL(&gSnapMux);
     s = gSnap;
     r = gReply;
+    if (gSyncSnapValid && conn != HUB_CONN_NONE && conn == gSyncStatusConn &&
+        (int32_t)(gSyncStatusUntil - millis()) > 0) {
+      wantSync = true;
+      gSyncStatusConn = HUB_CONN_NONE;  // once
+    }
+    HubStatus hs;
+    if (wantSync) hs = gSyncSnap;
     portEXIT_CRITICAL(&gSnapMux);
+    if (wantSync) {
+      // sync_status was asked on this connection within the last 3 s: return the sync object.
+      const size_t n = relayFormatSyncStatus(hs, buf, sizeof(buf));
+      c->setValue((const uint8_t*)buf, n);
+      return;
+    }
     RelayLinkInfo link;
     memset(&link, 0, sizeof(link));
     if (desc && desc->conn_itvl != 0) {
@@ -614,6 +766,7 @@ static bool offService(uint32_t now) {
       break;
   }
   if (gOffStage == OFF_SLEEP) {
+    if (gHubStarted) gHub.flushNow(millis());  // the hub's dirty records + due NVS, before deep sleep
 #if MM_HELTEC_V3
     powerFlushSaves();     // a capacity / cutoff picked in the last seconds
 #endif
@@ -635,6 +788,7 @@ static void restartNow() {
   for (uint8_t i = 0; i < n; i++) gServer->disconnect(handles[i], BLE_ERR_REM_USER_CONN_TERM);
   const uint32_t start = millis();
   while (gLinked > 0 && millis() - start < RESTART_LINK_WAIT_MS) delay(10);
+  if (gHubStarted) gHub.flushNow(millis());  // the hub's state, before the radio restart
 #if MM_HELTEC_V3
   powerFlushSaves();
 #endif
@@ -698,6 +852,12 @@ void setup() {
   gShadow.hasBattery = MM_HELTEC_V3;      // set_low_cutoff: Heltec V3 only
   gCmdQueue = xQueueCreate(CMD_QUEUE_DEPTH, sizeof(ChipCmd));
 
+  // Mount the sync library store (LittleFS on the stock 'spiffs' partition, amendment A1). This
+  // formats the partition once on the first boot after the 1.x upgrade, before NimBLE starts, so
+  // no link or burst is affected. A failed mount leaves the DB DB_FAILED: transmit is unaffected.
+  const bool fsOk = gStorage.begin();
+  gKv.begin();
+
   NimBLEDevice::init(DEVICE_NAME);
   NimBLEDevice::setMTU(247);              // larger packets for firmware updates from the app
   NimBLEDevice::setPower(LINK_POWER);     // default (the link); advertising power is set per advert
@@ -721,14 +881,73 @@ void setup() {
   NimBLECharacteristic* catalog = svc->createCharacteristic(CATALOG_UUID, NIMBLE_PROPERTY::READ);
   catalog->setCallbacks(new CatalogCallbacks());
   setText(catalog, EMPTY_CATALOG);
+  hubNimbleSetup(svc, &gRadio);           // SYNC characteristic (A7830006), before svc->start()
+  gRadio.begin(wakeLoop);                 // the RX MessageBuffer (4 KB heap, once)
+  gRadio.setServer(gServer);
   otaSetup(svc);                          // OTA characteristic (A7830007)
 
   svc->start();
 
   gAdv = NimBLEDevice::getAdvertising();
   memset(&gAdvNow, 0, sizeof(gAdvNow));
+
+  // ---- Sync hub: library store + node (NimBLE is up, so the RF RNG and the MAC are available) ----
+  // The index is sized from the largest free heap block after every other buffer (spec §4.4) and
+  // allocated last; on failure it halves down to the floor, then the DB starts DB_FAILED.
+  const uint32_t capMax = MM_HELTEC_V3 ? HUB_CAP_MAX_S3 : HUB_CAP_MAX_CLASSIC;
+  uint32_t cap = hubIndexCap(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), capMax);
+  gIndexMem = nullptr;
+  while (cap >= HUB_CAP_MIN) {
+    gIndexMem = (uint32_t*)heap_caps_malloc(cap * HUB_INDEX_ENTRY_BYTES, MALLOC_CAP_8BIT);
+    if (gIndexMem) break;
+    cap /= 2;
+  }
+  gIndexBytes = gIndexMem ? cap * HUB_INDEX_ENTRY_BYTES : 0;
+
+  HubDbConfig dbc;
+  memset(&dbc, 0, sizeof(dbc));
+  dbc.storage = &gStorage;
+  dbc.kv = &gKv;
+  dbc.gate = &gGate;
+  dbc.rng = &gRng;
+  dbc.indexMem = gIndexMem;
+  dbc.indexBytes = gIndexBytes;
+  dbc.dirtyMem = gDirtyMem;
+  dbc.dirtyBytes = sizeof(gDirtyMem);
+  dbc.ckptMem = gCkptMem;
+  dbc.ckptBytes = sizeof(gCkptMem);
+  dbc.ioMem = gIoMem;
+  dbc.ioBytes = sizeof(gIoMem);
+  dbc.fsTotalBytes = fsOk ? gStorage.totalBytes() : 0;
+  dbc.liveMaxBytes = 0;  // hubLiveMaxBytes(fsTotalBytes)
+  dbc.keyHash = nullptr;
+  dbc.policy = HUB_POLICY_PRODUCTION;
+  gDb.begin(dbc, millis());
+
+  HubConfig hc;
+  uint8_t mac[6];
+  memcpy(mac, NimBLEDevice::getAddress().getNative(), 6);
+  hc.deviceId = hubDeviceId(mac, true);   // getNative() is least-significant first
+  hc.bootId = (uint16_t)esp_random();
+  hc.version = MM_FW_VERSION " " MM_SYNC_BOARD;
+  hc.name = DEVICE_NAME;
+  hc.policy = HUB_POLICY_PRODUCTION;
+  HubPorts hp;
+  memset(&hp, 0, sizeof(hp));
+  hp.db = &gDb;
+  hp.radio = &gRadio;
+  hp.gate = &gGate;
+  hp.clock = &gClock;
+  hp.rng = &gRng;
+  hp.self = &gSelf;
+  hp.sched = &gSched;
+  hp.trace = nullptr;
+  gHub.begin(hc, hp, millis());
+  gHubStarted = true;
+  gOtaBeforeRestart = []() { gHub.flushNow(millis()); };  // flush before the post-update restart
+
   gIdleSince = millis();
-  advManage(gIdleSince, 0);  // idle, fast
+  advManage(gIdleSince, 0);  // idle, fast (now the heartbeat can carry the SYNC flag)
 }
 
 void loop() {
@@ -769,6 +988,10 @@ void loop() {
       }
       continue;
     }
+    if (cmd.type == RELAY_CMD_SYNC_RESET) {  // an AUTHED member asked to reset the library copy
+      gHub.syncReset(cmd.conn, millis());
+      continue;
+    }
     gEngine.apply(cmd, millis());
   }
   gEngine.service(millis());
@@ -785,6 +1008,7 @@ void loop() {
 #endif
   }
   advManage(now, linked);
+  gHub.service(now);  // sync work within its budgets (callbacks only enqueued; flash only through the gate)
   ledService(now, linked);
 
 #if MM_HELTEC_V3
@@ -817,6 +1041,33 @@ void loop() {
 
   publishSnapshot();
 
+  // The sync-status shadow (STATUS reads and the screen): the node's status plus the sketch's heap
+  // figures, copied under the lock so the NimBLE task can read it (plan §8.2 step 7).
+  {
+    HubStatus hs;
+    gHub.status(&hs, now);
+    hs.heapFree = ESP.getFreeHeap();
+    hs.heapMin = ESP.getMinFreeHeap();
+    portENTER_CRITICAL(&gSnapMux);
+    gSyncSnap = hs;
+    gSyncSnapValid = true;
+    portEXIT_CRITICAL(&gSnapMux);
+  }
+
+  // On-change heartbeat: the hub sends one when its own battery %, charging or state bits move
+  // (plan §8.2 step 8). A compact signature of what the heartbeat carries drives it.
+  {
+    static uint32_t lastSelfSig = 0xFFFFFFFFu;
+    HubSelf self;
+    gSelf.read(&self);
+    const uint32_t sig = ((uint32_t)(uint8_t)self.battPct) | ((uint32_t)(uint8_t)(self.charging + 1) << 8) |
+                         ((uint32_t)(self.state & 0x3F) << 16);
+    if (sig != lastSelfSig) {
+      lastSelfSig = sig;
+      gHub.selfChanged(now);
+    }
+  }
+
   // Sleep until the next deadline; a command, a connect/disconnect or PRG wakes us sooner.
   const uint32_t after = millis();
   uint32_t waitMs = LOOP_MAX_SLEEP_MS;
@@ -836,6 +1087,8 @@ void loop() {
 #endif
   const uint32_t otaMs = otaNextDueMs(after);
   if (otaMs < waitMs) waitMs = otaMs;
+  const uint32_t syncMs = gHub.nextDueMs(after);  // 0 = more sync work now; else the next task
+  if (syncMs < waitMs) waitMs = syncMs;
   if (gRestartAt != 0) {
     const int32_t restartMs = (int32_t)(gRestartAt - after);
     const uint32_t r = restartMs > 0 ? (uint32_t)restartMs : (restartHeld() ? RESTART_HELD_POLL_MS : 1);

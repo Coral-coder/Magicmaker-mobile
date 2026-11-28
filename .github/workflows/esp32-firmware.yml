@@ -29,6 +29,8 @@ on:
       - "firmware/esp32-transmitter/flash.ps1"
       - "tools/firmware_manifest.py"
       - "firmware/esp32-transmitter/test/host/**"
+      # The sync protocol reference, vectors and golden transcripts the host tests replay.
+      - "tools/sync/**"
       - ".github/workflows/esp32-firmware.yml"
 
 permissions:
@@ -71,9 +73,13 @@ jobs:
           arduino-cli lib install "U8g2@${U8G2_VER}"
           python3 -m pip install --quiet "esptool==${ESPTOOL_VER}"
 
-      # CMD parsing (power_off, set_low_cutoff, ...) and the STATUS object, on the host (g++).
-      - name: Relay protocol host test
-        run: make -C firmware/esp32-transmitter/test/host relay
+      # Every host test (g++, ASan + UBSan): the SYNC v1 codec vectors and transcripts, the relay
+      # protocol (+ sync_status / sync_reset), the hub library store, the hub node, and the
+      # transcript replay. mmap_rnd_bits is lowered for ASan on GitHub's kernel (as sync-vectors.yml).
+      - name: Host tests
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          make -C firmware/esp32-transmitter/test/host test
 
       - name: Compile (classic ESP32)
         run: |
@@ -100,6 +106,67 @@ jobs:
           "$NM" "$ELF" | grep -E "__wrap_esp_bt_controller_init|[^_]esp_bt_controller_init$"
           "$NM" "$ELF" | grep -qE " [TtWw] __wrap_esp_bt_controller_init$"
           "$NM" "$ELF" | grep -qE " [TtWw] esp_bt_controller_init$"
+
+      # Firmware 2.0 adds the sync hub and the library-store code; the app image must still fit the
+      # stock app slot with room to spare. Gate both boards at 0x130000 (the classic slot 0x140000
+      # minus 64 KB), and print each image against its slot (classic 0x140000, Heltec 0x330000).
+      - name: Check image sizes vs the stock app slot
+        run: |
+          python3 - <<'EOF'
+          import glob, sys
+          GATE = 0x130000
+          slots = {"esp32": 0x140000, "heltec-v3": 0x330000}
+          bad = False
+          for board, slot in slots.items():
+              paths = glob.glob(f"build-{board}/*.ino.bin")
+              if not paths:
+                  print(f"{board}: no .ino.bin found"); bad = True; continue
+              n = len(open(paths[0], "rb").read())
+              over = n > GATE
+              print(f"{board}: {n} bytes ({n/1024:.0f} KB) / gate {GATE} / slot {slot} "
+                    f"({100*n/slot:.0f}% of slot): {'TOO BIG' if over else 'OK'}")
+              bad = bad or over
+          sys.exit(1 if bad else 0)
+          EOF
+
+      # The sync library store mounts LittleFS on the stock 'spiffs' data partition (amendment A1):
+      # no custom partitions.csv, so an OTA update can never change the partition table. Decode the
+      # built partition tables and assert the stock app0 / spiffs layout for each board.
+      - name: Check the partition tables (LittleFS on spiffs)
+        run: |
+          GEN=$(find "$HOME/.arduino15/packages/esp32/hardware/esp32/${ESP32_CORE}/tools" \
+            -name gen_esp32part.py -type f | head -1)
+          echo "gen=$GEN"
+          python3 - "$GEN" <<'EOF'
+          import subprocess, glob, sys
+          gen = sys.argv[1]
+          # board -> required "name,type,subtype,offset,size" rows (as gen_esp32part.py prints them).
+          want = {
+              "esp32": [("app0", "0x140000"), ("spiffs", "0x290000", "0x160000")],
+              "heltec-v3": [("app0", "0x330000"), ("spiffs", "0x670000", "0x180000")],
+          }
+          bad = False
+          for board, rows in want.items():
+              part = glob.glob(f"build-{board}/*.partitions.bin")
+              if not part:
+                  print(f"{board}: no .partitions.bin"); bad = True; continue
+              csv = subprocess.check_output([sys.executable, gen, part[0]]).decode()
+              print(f"--- {board} partitions ---\n{csv}")
+              lines = [[c.strip() for c in ln.split(",")] for ln in csv.splitlines()
+                       if ln and not ln.startswith("#")]
+              def row(name):
+                  for r in lines:
+                      if r and r[0] == name:
+                          return r
+                  return None
+              app0 = row("app0"); spiffs = row("spiffs")
+              # app0 size is column 4 (name,type,subtype,offset,size).
+              if not app0 or app0[4].lower() != rows[0][1].lower():
+                  print(f"{board}: app0 size != {rows[0][1]}"); bad = True
+              if not spiffs or spiffs[3].lower() != rows[1][1].lower() or spiffs[4].lower() != rows[1][2].lower():
+                  print(f"{board}: spiffs offset/size != {rows[1][1]}/{rows[1][2]}"); bad = True
+          sys.exit(1 if bad else 0)
+          EOF
 
       - name: Merge into one flashable image per board (flash at 0x0)
         run: |

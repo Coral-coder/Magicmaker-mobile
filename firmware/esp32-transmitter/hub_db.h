@@ -351,7 +351,8 @@ class HubDbImpl : public HubDb {
       r.result = DBR_BAD_MSG;
       return r;
     }
-    Version ver;
+    Version ver = {};  // applyCheck fills it on the accept path; value-init silences a GCC
+                       // -Wmaybe-uninitialized false positive in the -O2 sketch build
     Status err;
     const ApplyStatus a = applyCheck(body, len, nowKnown, nowMs, NULL, NULL, &ver, &err);
     if (a == APPLY_BAD_MSG || a == APPLY_CLOCK) {

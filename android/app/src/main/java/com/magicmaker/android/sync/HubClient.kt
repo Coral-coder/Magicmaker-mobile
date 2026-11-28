@@ -111,9 +111,9 @@ class HubClient(
         closeGatt()
     }
 
-    fun hubSeen(address: String, name: String?, rssi: Int) {
+    fun hubSeen(address: String, name: String?, rssi: Int, sync: Boolean?) {
         if (!running || !HubLinkMachine.isHubName(name)) return
-        exec(machine.hubSeen(address, name, rssi, sched.now()))
+        exec(machine.hubSeen(address, name, rssi, sched.now(), sync))
     }
 
     fun onAuthed() = machine.onAuthed()

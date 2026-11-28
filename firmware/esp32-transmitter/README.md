@@ -39,6 +39,11 @@ protocol has to change — the app already knows how to drive this service.
   estimated 3–10 mA. It is a setting, **RADIO SLEEP** in the iPhone app (on by default), and the
   board turns it off by itself if it looks like the cause of a crash or of a radio that cannot
   hold a link. A change restarts the board. See **Radio sleep setting** below.
+- **Sync library hub** (firmware 2.0): the board becomes the shared library hub for a group. It
+  keeps the library in its own flash, serves up to **two phones at once** on the SYNC
+  characteristic (`A7830006`), and relays live edits, heard-packet events and device heartbeats
+  between them — all while it keeps transmitting. **It still never scans.** Phones that do not
+  speak SYNC keep transmitting through it exactly as before. See **Sync library hub** below.
 
 ## Hardware
 

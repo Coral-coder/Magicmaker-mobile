@@ -544,7 +544,7 @@ class MagicMakerForegroundService : Service() {
                 syncEngine?.onHubAdvert(address)
                 mainHandler.post { onEsp32Heartbeat(hb) }
             },
-            onRelayAdvert = { address, name, rssi -> syncEngine?.hubSeen(address, name, rssi) },
+            onRelayAdvert = { address, name, rssi, sync -> syncEngine?.hubSeen(address, name, rssi, sync) },
             hubDiscovery = { syncEngine?.wantsHubDiscovery() == true },
         )
         leScanner = adapter.bluetoothLeScanner

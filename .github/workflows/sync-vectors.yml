@@ -22,6 +22,9 @@ on:
     paths:
       - "tools/sync/**"
       - "firmware/esp32-transmitter/sync_*"
+      - "firmware/esp32-transmitter/hub_*"
+      - "firmware/esp32-transmitter/storage_*"
+      - "firmware/esp32-transmitter/kv_*"
       - "firmware/esp32-transmitter/test/**"
       - "android/app/src/*/java/com/magicmaker/android/sync/**"
       - ".github/workflows/sync-vectors.yml"
@@ -29,6 +32,9 @@ on:
     paths:
       - "tools/sync/**"
       - "firmware/esp32-transmitter/sync_*"
+      - "firmware/esp32-transmitter/hub_*"
+      - "firmware/esp32-transmitter/storage_*"
+      - "firmware/esp32-transmitter/kv_*"
       - "firmware/esp32-transmitter/test/**"
       - "android/app/src/*/java/com/magicmaker/android/sync/**"
       - ".github/workflows/sync-vectors.yml"

@@ -18,7 +18,7 @@ class HubLinkMachineTest {
     /** Drive a machine from hubSeen to LinkUp. */
     private fun upTo(m: HubLinkMachine, now: Long, address: String = hub): List<HubCmd> {
         val out = ArrayList<HubCmd>()
-        out += m.hubSeen(address, "MM_ESP", -50, now)
+        out += m.hubSeen(address, "MM_ESP", -50, now, sync = true)
         out += m.onConnected(now + 100)
         out += m.onMtu(247, true, now + 200)
         out += m.onServices(true, true, now + 300)
@@ -42,14 +42,14 @@ class HubLinkMachineTest {
     fun firmwareWithoutSyncIsDroppedAndNotProbedFor30Min() {
         val m = HubLinkMachine(ident())
         m.start(0)
-        m.hubSeen(hub, "MM_ESP", -50, 0)
+        m.hubSeen(hub, "MM_ESP", -50, 0, sync = true)
         m.onConnected(10)
         m.onMtu(247, true, 20)
         assertEquals(listOf<HubCmd>(HubCmd.Close("no_sync")), m.onServices(false, true, 30))
         assertTrue(m.info(40).noSync)
-        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -50, 60_000))
+        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -50, 60_000, sync = true))
         assertEquals(emptyList<HubCmd>(), m.tick(29 * 60_000L))
-        assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, false)), m.hubSeen(hub, "MM_ESP", -50, 31 * 60_000L))
+        assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, false)), m.hubSeen(hub, "MM_ESP", -50, 31 * 60_000L, sync = true))
     }
 
     @Test
@@ -59,7 +59,7 @@ class HubLinkMachineTest {
         var now = 0L
         val waits = ArrayList<Long>()
         repeat(6) {
-            m.hubSeen(hub, "MM_ESP", -50, now)
+            m.hubSeen(hub, "MM_ESP", -50, now, sync = true)
             assertEquals(HubPhase.CONNECTING, m.phase)
             val out = m.onDisconnected(133, now + 10)
             assertTrue(out.contains(HubCmd.Close("status 133")))
@@ -103,7 +103,7 @@ class HubLinkMachineTest {
         assertEquals("other group", m.info(1_050).lastError)
         assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -40, 100_000))
         // Another hub is still found.
-        assertEquals(listOf<HubCmd>(HubCmd.Connect(other, false)), m.hubSeen(other, "MM_ESP", -70, 100_100))
+        assertEquals(listOf<HubCmd>(HubCmd.Connect(other, false)), m.hubSeen(other, "MM_ESP", -70, 100_100, sync = true))
     }
 
     @Test
@@ -131,7 +131,7 @@ class HubLinkMachineTest {
     fun aStuckOperationTimesOutAfter5s() {
         val m = HubLinkMachine(ident())
         m.start(0)
-        m.hubSeen(hub, "MM_ESP", -50, 0)
+        m.hubSeen(hub, "MM_ESP", -50, 0, sync = true)
         m.onConnected(100)
         assertEquals(emptyList<HubCmd>(), m.tick(5_000))
         assertEquals(listOf<HubCmd>(HubCmd.Close("timeout mtu")), m.tick(5_100))
@@ -147,13 +147,55 @@ class HubLinkMachineTest {
         assertFalse(HubLinkMachine.isHubName(null))
         m.start(0)
         m.stop()
-        assertEquals(emptyList<HubCmd>(), m.hubSeen(other, "MM_ESP", -80, 0)) // off: only remembered
-        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -40, 10))
+        assertEquals(emptyList<HubCmd>(), m.hubSeen(other, "MM_ESP", -80, 0, sync = true)) // off: only remembered
+        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -40, 10, sync = true))
         assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, false)), m.start(20))
         // A stale advert is not a candidate.
         val m2 = HubLinkMachine(ident())
-        m2.hubSeen(hub, "MM_ESP", -40, 0)
+        m2.hubSeen(hub, "MM_ESP", -40, 0, sync = true)
         assertEquals(emptyList<HubCmd>(), m2.start(HubLinkMachine.SEEN_FRESH_MS + 1))
+    }
+
+    @Test
+    fun syncCapabilityGatesProbingOfUnknownBoards() {
+        // A board heard without the SYNC flag (firmware 1.x) is never probed, and shows NO SYNC FW.
+        val m = HubLinkMachine(ident())
+        m.start(0)
+        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -40, 0, sync = false))
+        assertTrue(m.info(10).noSync)
+        assertEquals(emptyList<HubCmd>(), m.tick(10))
+        // A beacon (no heartbeat, sync = null) alone is still not enough to probe an unknown board.
+        val m2 = HubLinkMachine(ident())
+        m2.start(0)
+        assertEquals(emptyList<HubCmd>(), m2.hubSeen(hub, "MM_ESP", -40, 0, sync = null))
+        assertEquals(emptyList<HubCmd>(), m2.tick(100))
+        // Once it advertises the SYNC flag, it is a candidate; null afterwards keeps that state.
+        assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, false)), m2.hubSeen(hub, "MM_ESP", -40, 200, sync = true))
+    }
+
+    @Test
+    fun aSyncCapableHeartbeatAfterABeaconEnablesProbing() {
+        val m = HubLinkMachine(ident())
+        m.start(0)
+        // Heard first as a beacon (null), then with a SYNC-capable heartbeat.
+        assertEquals(emptyList<HubCmd>(), m.hubSeen(hub, "MM_ESP", -50, 0, sync = null))
+        assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, false)), m.hubSeen(hub, "MM_ESP", -50, 500, sync = true))
+    }
+
+    @Test
+    fun knownHubAutoConnectsWithoutACapabilityFlag() {
+        // Once AUTHED the hub is remembered, so it autoConnects even from a bare beacon (null).
+        val id = ident()
+        val m = HubLinkMachine(id)
+        m.start(0)
+        upTo(m, 0)
+        m.onAuthed()
+        assertEquals(hub, id.hubAddress)
+        m.onDisconnected(8, 10_000)
+        assertEquals(listOf<HubCmd>(HubCmd.Connect(hub, true)), m.tick(40_000))
+        // And a direct attempt when it is next heard, even with no heartbeat in that advert.
+        assertEquals(listOf(HubCmd.Close("direct"), HubCmd.Connect(hub, false)),
+            m.hubSeen(hub, "MM_ESP", -60, 60_000, sync = null))
     }
 
     // ---- GattServerLinks -----------------------------------------------------------------------

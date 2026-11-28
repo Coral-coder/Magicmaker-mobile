@@ -15,6 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 
+// The hub's status snapshot (mmsync::HubStatus) for relayFormatSyncStatus (spec §7.1, plan §8.5).
+// hub_ports.h is pure C++ (no Arduino), so it builds in the host tests too.
+#include "hub_ports.h"
+
 // ---- Wire limits (the relay contract; Android RelayCommands / TransmitTiming / HexUtils) ------
 static const uint8_t  RELAY_PACKET_MIN      = 3;      // company id 83 01 + at least one payload byte
 static const uint8_t  RELAY_PACKET_MAX      = 29;     // 83 01 + 27 payload bytes (one legacy advert)
@@ -371,6 +375,8 @@ enum RelayAction : uint8_t {
   RELAY_ACT_POWER_OFF,        // deep sleep until RST (EN); needs "confirm":true
   RELAY_ACT_SET_CUTOFF,       // low-battery cutoff level (boards with a battery reader)
   RELAY_ACT_SET_RADIO_SLEEP,  // BLE modem sleep on/off (Heltec V3 builds with it; applies at boot)
+  RELAY_ACT_SYNC_STATUS,      // read back the sync-hub status object on the next STATUS read (proto 4)
+  RELAY_ACT_SYNC_RESET,       // reset the hub's library copy (AUTHED member connections only, proto 4)
   RELAY_ACT_UNSUPPORTED,      // library, auto rules, scan filter, live-feed edits, Wi-Fi pairing
 };
 
@@ -457,6 +463,8 @@ static const RelayActionName RELAY_ACTIONS[] = {
     {"set_radio_sleep", RELAY_ACT_SET_RADIO_SLEEP},
     {"radio_sleep", RELAY_ACT_SET_RADIO_SLEEP},
     {"set_bt_sleep", RELAY_ACT_SET_RADIO_SLEEP},
+    {"sync_status", RELAY_ACT_SYNC_STATUS},
+    {"sync_reset", RELAY_ACT_SYNC_RESET},
 };
 
 static inline uint8_t relayActionFor(const char* lowerName) {
@@ -482,6 +490,8 @@ enum RelayCmdType : uint8_t {
   RELAY_CMD_POWER_OFF,       // -
   RELAY_CMD_SET_CUTOFF,      // ms = cutoff mV (0 = off, 3200 / 3300 / 3400)
   RELAY_CMD_SET_RADIO_SLEEP, // en (saved; the board restarts when the radio has to change)
+  RELAY_CMD_SYNC_STATUS,     // no loop work: the callback arms the sync-status reply window (conn)
+  RELAY_CMD_SYNC_RESET,      // loop() calls gHub.syncReset(conn) (member connections only)
 };
 
 enum : uint8_t {
@@ -500,6 +510,7 @@ struct ChipCmd {
   uint32_t interval;
   char     label[RELAY_LABEL_MAX + 1];
   uint8_t  flags;
+  uint16_t conn;   // the connection the write came from (sync_status / sync_reset; filled by the callback)
 };
 
 // The reply to the last CMD write, merged into every STATUS read.
@@ -518,6 +529,8 @@ struct RelayShadow {
   bool haveWandLoopPacket;
   bool hasBattery;
   bool hasRadioSleep;
+  bool syncMember;   // the writing connection is an AUTHED hub member (set by the callback from the
+                     // published member-conn shadow); gates sync_reset (plan §8.5)
 };
 
 static inline void relayReplyOk(RelayReply& r) {
@@ -761,6 +774,21 @@ static inline bool relayParseCommand(const char* s, size_t n, const RelayShadow&
       c.en = on;
       return true;
     }
+
+    case RELAY_ACT_SYNC_STATUS:
+      // No loop() work: the callback stashes the reply window and answers the next STATUS read with
+      // the sync object. c.type lets the callback recognise it; ok reply.
+      c.type = RELAY_CMD_SYNC_STATUS;
+      return false;
+
+    case RELAY_ACT_SYNC_RESET:
+      // Only an AUTHED member connection may wipe the hub's library copy (spec §4.14, plan §8.5).
+      if (!sh.syncMember) {
+        relayReplyError(r, "not a member");
+        return false;
+      }
+      c.type = RELAY_CMD_SYNC_RESET;
+      return true;
 
     case RELAY_ACT_UNSUPPORTED:
       relayReplyError(r, "unsupported");
@@ -1014,4 +1042,159 @@ static inline size_t relayFormatStatus(const RelaySnapshot& s, const RelayReply&
   }
   relayPut(o, "}");
   return o.len;
+}
+
+// ---- sync_status (proto 4) ------------------------------------------------------------------
+// The SYNC-hub status object (spec §7.1, plan §8.5). Formatted from mmsync::HubStatus. Example:
+//   {"ok":true,"sync":{"rec":1234,"cap":3900,"tomb":12,"logKB":96,"fsKB":[180,1408],
+//    "live":[96,436],"db":"a1b2c3d4","seq":5678,"dur":5670,"grp":"9f3e","rdy":1,
+//    "heap":[123456,98765],"ph":[{"k":"i","id":"9f3e","s":3,"mtu":185,"wm":5600,"ago":12,"b":81}]}}
+// Stays <= RELAY_STATUS_LIMIT: "live" is dropped first, then "ph" rows from the end, until it fits.
+
+// An output that always counts its length and writes only while there is room (so the same code
+// path measures, then writes). A NULL buffer measures only.
+struct SyncOut {
+  char* p;
+  size_t cap;
+  size_t len;
+};
+
+static inline void syncPut(SyncOut& o, const char* s) {
+  for (; *s; s++) {
+    if (o.p && o.len + 1 < o.cap) o.p[o.len] = *s;
+    o.len++;
+  }
+  if (o.p && o.cap) o.p[o.len < o.cap ? o.len : o.cap - 1] = '\0';
+}
+
+static inline void syncPutU(SyncOut& o, uint32_t v) {
+  char b[11];
+  int k = 0;
+  do {
+    b[k++] = (char)('0' + v % 10u);
+    v /= 10u;
+  } while (v && k < 11);
+  while (k > 0) {
+    const char c = b[--k];
+    if (o.p && o.len + 1 < o.cap) o.p[o.len] = c;
+    o.len++;
+  }
+  if (o.p && o.cap) o.p[o.len < o.cap ? o.len : o.cap - 1] = '\0';
+}
+
+static inline void syncPutI(SyncOut& o, int32_t v) {
+  if (v < 0) {
+    if (o.p && o.len + 1 < o.cap) o.p[o.len] = '-';
+    o.len++;
+    syncPutU(o, (uint32_t)(-(int64_t)v));
+  } else {
+    syncPutU(o, (uint32_t)v);
+  }
+}
+
+// `b[0..n)` as lowercase hex (device / group id prefixes and suffixes).
+static inline void syncPutHexLo(SyncOut& o, const uint8_t* b, size_t n) {
+  static const char kDigits[] = "0123456789abcdef";
+  for (size_t i = 0; i < n; i++) {
+    const char hi = kDigits[b[i] >> 4];
+    const char lo = kDigits[b[i] & 15];
+    if (o.p && o.len + 1 < o.cap) o.p[o.len] = hi;
+    o.len++;
+    if (o.p && o.len + 1 < o.cap) o.p[o.len] = lo;
+    o.len++;
+  }
+  if (o.p && o.cap) o.p[o.len < o.cap ? o.len : o.cap - 1] = '\0';
+}
+
+static inline char relaySyncKindChar(uint8_t kind) {
+  if (kind == mmsync::KIND_IOS) return 'i';
+  if (kind == mmsync::KIND_ANDROID) return 'a';
+  return '?';
+}
+
+// Build the object with/without "live" and with `rows` phone rows. `out` may be NULL to measure.
+static inline size_t relaySyncBuild(const mmsync::HubStatus& h, bool includeLive, int rows, char* out,
+                                    size_t cap) {
+  SyncOut o = {out, cap, 0};
+  if (out && cap) out[0] = '\0';
+  syncPut(o, "{\"ok\":true,\"sync\":{\"rec\":");
+  syncPutU(o, h.records);
+  syncPut(o, ",\"cap\":");
+  syncPutU(o, h.cap);
+  syncPut(o, ",\"tomb\":");
+  syncPutU(o, h.tombstones);
+  syncPut(o, ",\"logKB\":");
+  syncPutU(o, h.logKB);
+  syncPut(o, ",\"fsKB\":[");
+  syncPutU(o, h.fsUsedKB);
+  syncPut(o, ",");
+  syncPutU(o, h.fsTotalKB);
+  syncPut(o, "]");
+  if (includeLive) {
+    syncPut(o, ",\"live\":[");
+    syncPutU(o, h.liveKB);
+    syncPut(o, ",");
+    syncPutU(o, h.liveMaxKB);
+    syncPut(o, "]");
+  }
+  syncPut(o, ",\"db\":\"");
+  syncPutHexLo(o, h.dbId.b, 4);
+  syncPut(o, "\",\"seq\":");
+  syncPutU(o, h.lastSeq);
+  syncPut(o, ",\"dur\":");
+  syncPutU(o, h.durableHigh);
+  if (h.grouped) {
+    syncPut(o, ",\"grp\":\"");
+    syncPutHexLo(o, h.groupId.b + 6, 2);  // last 2 bytes
+    syncPut(o, "\"");
+  }
+  syncPut(o, ",\"rdy\":");
+  syncPut(o, h.ready ? "1" : "0");
+  if (h.full) syncPut(o, ",\"full\":1");
+  syncPut(o, ",\"heap\":[");
+  syncPutU(o, h.heapFree);
+  syncPut(o, ",");
+  syncPutU(o, h.heapMin);
+  syncPut(o, "]");
+  syncPut(o, ",\"ph\":[");
+  for (int i = 0; i < rows && i < (int)h.nPhones; i++) {
+    const mmsync::HubPhoneRow& ph = h.phones[i];
+    if (i) syncPut(o, ",");
+    syncPut(o, "{\"k\":\"");
+    char k[2] = {relaySyncKindChar(ph.kind), '\0'};
+    syncPut(o, k);
+    syncPut(o, "\",\"id\":\"");
+    syncPutHexLo(o, ph.id.b + 6, 2);
+    syncPut(o, "\",\"s\":");
+    syncPutI(o, ph.state == mmsync::HUB_PH_OFFLINE ? -1 : (int32_t)ph.state);
+    if (ph.conn != mmsync::HUB_CONN_NONE) {
+      syncPut(o, ",\"mtu\":");
+      syncPutU(o, ph.mtu);
+      syncPut(o, ",\"wm\":");
+      syncPutU(o, ph.wm);
+    }
+    if (ph.agoS != 0xFFFFFFFFu) {
+      syncPut(o, ",\"ago\":");
+      syncPutU(o, ph.agoS);
+    }
+    if (ph.battPct >= 0) {
+      syncPut(o, ",\"b\":");
+      syncPutI(o, ph.battPct);
+    }
+    syncPut(o, "}");
+  }
+  syncPut(o, "]}}");
+  return o.len;
+}
+
+// Format the sync status into `out` (cap >= 512). Returns the length (<= RELAY_STATUS_LIMIT).
+static inline size_t relayFormatSyncStatus(const mmsync::HubStatus& h, char* out, size_t cap) {
+  int rows = (int)h.nPhones;
+  if (rows > (int)mmsync::HUB_ROSTER_MAX) rows = (int)mmsync::HUB_ROSTER_MAX;
+  // Prefer live + all rows; drop live first, then rows from the end, until it fits.
+  if (relaySyncBuild(h, true, rows, nullptr, 0) <= RELAY_STATUS_LIMIT) {
+    return relaySyncBuild(h, true, rows, out, cap);
+  }
+  while (rows > 0 && relaySyncBuild(h, false, rows, nullptr, 0) > RELAY_STATUS_LIMIT) rows--;
+  return relaySyncBuild(h, false, rows, out, cap);
 }

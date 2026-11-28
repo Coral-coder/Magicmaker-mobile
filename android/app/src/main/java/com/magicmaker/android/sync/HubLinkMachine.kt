@@ -56,6 +56,10 @@ class HubLinkMachine(private val identity: SyncIdentityPort) {
     private var failures = 0
     private val seen = LinkedHashMap<String, Seen>()
     private val noSync = HashMap<String, Long>()
+    // Pre-connection SYNC capability from the heartbeat's bit4 (plan §8.7): an unknown candidate is
+    // probed only once it has advertised itself as SYNC-capable. The known hub (once AUTHED) is
+    // exempt. A board that advertises bit4 = 0 is a 1.x board and goes straight into noSync.
+    private val capable = HashMap<String, Boolean>()
     private var lastError: String? = null
     private var authed = false
 
@@ -83,11 +87,25 @@ class HubLinkMachine(private val identity: SyncIdentityPort) {
         return out
     }
 
-    /** A relay advert (name MM_ESP… / MagicMaker-ESP32…) from the main scanner. */
-    fun hubSeen(address: String, name: String?, rssi: Int, now: Long): List<HubCmd> {
+    /**
+     * A relay advert (name MM_ESP… / MagicMaker-ESP32…) from the main scanner. [sync] is the
+     * heartbeat's bit4 when this advert carried the heartbeat (true = SYNC hub, false = 1.x board),
+     * or null when it did not (e.g. a beacon scan response): then the capability state is unchanged.
+     */
+    fun hubSeen(address: String, name: String?, rssi: Int, now: Long, sync: Boolean? = null): List<HubCmd> {
         val a = norm(address)
         seen[a] = Seen(name, rssi, now)
         while (seen.size > 32) seen.remove(seen.keys.first())
+        when (sync) {
+            true -> capable[a] = true
+            false -> {
+                // A board that answers with firmware 1.x: never probe it, show NO SYNC FW.
+                capable.remove(a)
+                noSync[a] = now
+            }
+            null -> {}
+        }
+        while (capable.size > 32) capable.remove(capable.keys.first())
         if (phase == HubPhase.CONNECTING && auto && a == address) {
             // The pending autoConnect is slow to fire: switch to a direct attempt now.
             val out = ArrayList<HubCmd>()
@@ -113,7 +131,10 @@ class HubLinkMachine(private val identity: SyncIdentityPort) {
             return connect(known, auto = !fresh, now)
         }
         val cand = seen.entries
-            .filter { now - it.value.at <= SEEN_FRESH_MS && !identity.isForeign(it.key) && !isNoSync(it.key, now) && it.key != known }
+            .filter {
+                now - it.value.at <= SEEN_FRESH_MS && !identity.isForeign(it.key) && !isNoSync(it.key, now) &&
+                    it.key != known && capable[it.key] == true
+            }
             .maxByOrNull { it.value.rssi } ?: return emptyList()
         return connect(cand.key, auto = false, now)
     }

@@ -13,6 +13,11 @@
 //
 // C++17, built and run by `make test` (ASan + UBSan). The gnu++11 -Werror compile of the same
 // headers is hub_db_smoke11.cc.
+//
+// Host only: PlatformIO builds every source under the sketch folder, so this file is empty when
+// ARDUINO is defined (like the other test_*.cc).
+#ifndef ARDUINO
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1095,3 +1100,5 @@ int main() {
   printf("test_hub_db: all %d checks passed\n", g_checks);
   return 0;
 }
+
+#endif  // ARDUINO

@@ -607,6 +607,149 @@ void testRadioSleepGuard() {
   CHECK(!g.onDisconnect(8, kSpvnTmo, t) && g.failures == 1 && g.count == 0);
 }
 
+// ---- sync_status / sync_reset (proto 4) ----------------------------------------------------
+Parsed cmdMember(const std::string& json, bool member) {
+  RelayShadow sh;
+  std::memset(&sh, 0, sizeof(sh));
+  sh.syncMember = member;
+  Parsed p;
+  p.queued = relayParseCommand(json.data(), json.size(), sh, p.c, p.r);
+  return p;
+}
+
+void testSyncActions() {
+  // sync_status: never queues loop work, replies ok, and marks its command type so the callback
+  // can arm the reply window.
+  for (const char* n : {"sync_status", "SYNC_STATUS", "Sync_Status"}) {
+    Parsed p = cmd(std::string("{\"action\":\"") + n + "\"}");
+    CHECK_MSG(!p.queued && p.r.ok && p.c.type == RELAY_CMD_SYNC_STATUS, n);
+  }
+  // sync_reset: only an AUTHED member connection may wipe the library copy.
+  Parsed m = cmdMember("{\"action\":\"sync_reset\"}", true);
+  CHECK(m.queued && m.r.ok && m.c.type == RELAY_CMD_SYNC_RESET);
+  Parsed nm = cmdMember("{\"action\":\"sync_reset\"}", false);
+  CHECK(isError(nm, "not a member"));
+  // The old catalog aliases are untouched by the new names.
+  for (const char* n : {"sync_begin", "sync_chunk"}) {
+    Parsed p = cmd(std::string("{\"action\":\"") + n + "\"}");
+    CHECK_MSG(!p.queued && p.r.ok && p.r.items, n);
+  }
+}
+
+mmsync::HubStatus baseSyncStatus() {
+  mmsync::HubStatus h;
+  std::memset(&h, 0, sizeof(h));
+  h.dbState = mmsync::DB_READY;
+  h.ready = true;
+  h.records = 1234;
+  h.cap = 3900;
+  h.tombstones = 12;
+  h.liveKB = 96;
+  h.liveMaxKB = 436;
+  h.logKB = 96;
+  h.fsUsedKB = 180;
+  h.fsTotalKB = 1408;
+  h.lastSeq = 5678;
+  h.durableHigh = 5670;
+  h.heapFree = 123456;
+  h.heapMin = 98765;
+  const uint8_t db[8] = {0xA1, 0xB2, 0xC3, 0xD4, 0x11, 0x22, 0x33, 0x44};
+  std::memcpy(h.dbId.b, db, 8);
+  return h;
+}
+
+void setSyncPhone(mmsync::HubPhoneRow& p, uint8_t kind, uint8_t state, uint16_t conn, uint16_t mtu,
+                  uint32_t wm, uint32_t agoS, int8_t battPct, const uint8_t idLast2[2]) {
+  std::memset(&p, 0, sizeof(p));
+  p.kind = kind;
+  p.state = state;
+  p.conn = conn;
+  p.mtu = mtu;
+  p.wm = wm;
+  p.agoS = agoS;
+  p.battPct = battPct;
+  p.id.b[6] = idLast2[0];
+  p.id.b[7] = idLast2[1];
+}
+
+void testSyncStatusFormat() {
+  char buf[512];
+  // Two linked phones, grouped.
+  mmsync::HubStatus h = baseSyncStatus();
+  h.grouped = true;
+  h.groupId.b[6] = 0x9F;
+  h.groupId.b[7] = 0x3E;
+  const uint8_t idI[2] = {0x9F, 0x3E};
+  const uint8_t idA[2] = {0x07, 0xC1};
+  setSyncPhone(h.phones[0], mmsync::KIND_IOS, mmsync::HUB_PH_SYNCED, 1, 185, 5600, 12, 81, idI);
+  setSyncPhone(h.phones[1], mmsync::KIND_ANDROID, mmsync::HUB_PH_SYNCED, 2, 247, 5590, 3, 54, idA);
+  h.nPhones = 2;
+  std::memset(buf, 'x', sizeof(buf));
+  size_t n = relayFormatSyncStatus(h, buf, sizeof(buf));
+  CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
+  jmini::Value v = parsed(std::string(buf, n));
+  CHECK(v["ok"].asBool());
+  const jmini::Value& sy = v["sync"];
+  CHECK(sy["rec"].asInt() == 1234 && sy["cap"].asInt() == 3900 && sy["tomb"].asInt() == 12);
+  CHECK(sy["logKB"].asInt() == 96);
+  CHECK(sy["fsKB"].size() == 2 && sy["fsKB"][0].asInt() == 180 && sy["fsKB"][1].asInt() == 1408);
+  CHECK(sy["live"].size() == 2 && sy["live"][0].asInt() == 96 && sy["live"][1].asInt() == 436);
+  CHECK(sy["db"].asStr() == "a1b2c3d4");
+  CHECK(sy["seq"].asInt() == 5678 && sy["dur"].asInt() == 5670);
+  CHECK(sy["grp"].asStr() == "9f3e" && sy["rdy"].asInt() == 1);
+  CHECK(sy["heap"].size() == 2 && sy["heap"][0].asInt() == 123456 && sy["heap"][1].asInt() == 98765);
+  CHECK(sy["ph"].size() == 2);
+  CHECK(sy["ph"][0]["k"].asStr() == "i" && sy["ph"][0]["id"].asStr() == "9f3e" &&
+        sy["ph"][0]["s"].asInt() == 3 && sy["ph"][0]["mtu"].asInt() == 185 &&
+        sy["ph"][0]["wm"].asInt() == 5600 && sy["ph"][0]["ago"].asInt() == 12 && sy["ph"][0]["b"].asInt() == 81);
+  CHECK(sy["ph"][1]["k"].asStr() == "a" && sy["ph"][1]["id"].asStr() == "07c1");
+
+  // Ungrouped, not ready, no phones: no grp key, rdy 0, empty ph array, still valid JSON.
+  mmsync::HubStatus e = baseSyncStatus();
+  e.ready = false;
+  e.grouped = false;
+  e.nPhones = 0;
+  std::memset(buf, 'x', sizeof(buf));
+  n = relayFormatSyncStatus(e, buf, sizeof(buf));
+  CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
+  jmini::Value ev = parsed(std::string(buf, n));
+  CHECK(ev["ok"].asBool() && !ev["sync"].has("grp") && ev["sync"]["rdy"].asInt() == 0 &&
+        ev["sync"]["ph"].size() == 0);
+
+  // An offline row: state -1, no mtu/wm, no ago; and a row with unknown battery (omitted).
+  mmsync::HubStatus o = baseSyncStatus();
+  const uint8_t idO[2] = {0xAB, 0xCD};
+  setSyncPhone(o.phones[0], 0, mmsync::HUB_PH_OFFLINE, mmsync::HUB_CONN_NONE, 0, 0, 0xFFFFFFFFu, -1, idO);
+  o.nPhones = 1;
+  std::memset(buf, 'x', sizeof(buf));
+  n = relayFormatSyncStatus(o, buf, sizeof(buf));
+  CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
+  jmini::Value ov = parsed(std::string(buf, n));
+  const jmini::Value& row = ov["sync"]["ph"][0];
+  CHECK(row["s"].asInt() == -1 && !row.has("mtu") && !row.has("wm") && !row.has("ago") && !row.has("b") &&
+        row["k"].asStr() == "?");
+
+  // Worst case: four rows with the largest values, full and grouped. The result stays <= 508 by
+  // dropping "live" first, then rows from the end, and remains valid JSON.
+  mmsync::HubStatus w = baseSyncStatus();
+  w.full = true;
+  w.grouped = true;
+  w.records = 4294967295u;
+  w.heapFree = 4294967295u;
+  w.heapMin = 4294967295u;
+  const uint8_t idW[2] = {0xFF, 0xFF};
+  for (int i = 0; i < mmsync::HUB_ROSTER_MAX; i++) {
+    setSyncPhone(w.phones[i], mmsync::KIND_ANDROID, mmsync::HUB_PH_INCOMPATIBLE, (uint16_t)i, 247,
+                 4294967295u, 4294967295u, 100, idW);
+  }
+  w.nPhones = mmsync::HUB_ROSTER_MAX;
+  std::memset(buf, 'x', sizeof(buf));
+  n = relayFormatSyncStatus(w, buf, sizeof(buf));
+  CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
+  jmini::Value wv = parsed(std::string(buf, n));
+  CHECK_MSG(wv["ok"].asBool() && wv["sync"]["full"].asInt() == 1, std::string(buf, n));
+}
+
 int main() {
   testPowerOff();
   testSetCutoff();
@@ -619,6 +762,8 @@ int main() {
   testStatusKeys();
   testEngineSnapshot();
   testStatusLimits();
+  testSyncActions();
+  testSyncStatusFormat();
   if (g_failures) {
     std::fprintf(stderr, "test_relay: %d of %d checks FAILED\n", g_failures, g_checks);
     return 1;

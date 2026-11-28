@@ -921,6 +921,11 @@ if more == 0: excludeOk[puller] = true      # a complete pass to the puller's cu
 - `durableHigh` = the highest seq already on the node's own disk. Entries above it are never served
   and never reported (spec D5).
 - If `since ≥ durableHigh`: an empty page with `scannedTo = since`, `more = 0`.
+- A server whose feed holds superseded entries MAY report `scannedTo = durableHigh` (and so
+  `more = 0`) when its scan reached `durableHigh` without stopping on `limit`/`maxBytes`, even if the
+  last entries it examined were superseded. This is safe — every current entry ≤ `durableHigh` was
+  offered — and it stops the puller re-pulling empty pages while a superseded tail's replacement is
+  still buffered. The ESP32 hub does this (SYNC_P2_FIRMWARE_PLAN.md D-P2-3).
 - The hub may spread one page over several loop passes (scan budget); the content is the same.
 - Other messages may be sent between a page's RECs; only RECs with the page's reqId count.
 
@@ -1127,6 +1132,11 @@ Each item resolves an ambiguity, gap or contradiction in SYNC_HUB_SPEC.md.
 26. **EVT_SINCE / EVT_GAP relay** at the hub is by `origin` / `requester`, verbatim.
 27. **JSON numbers** in vectors stay within ±(2⁵³ − 1) so every platform's JSON parser reads them
     exactly; 64-bit bitmaps and hashes are hex strings.
+28. **Exhausted-scan `scannedTo` (§15.2)**: a server whose feed holds superseded entries MAY report
+    `scannedTo = durableHigh` when its scan reached `durableHigh` without stopping on
+    `limit`/`maxBytes`, even over a superseded tail. Safe (every current entry ≤ durableHigh was
+    offered) and it stops a puller re-pulling empty pages while a replacement is still buffered. The
+    ESP32 hub does this (SYNC_P2_FIRMWARE_PLAN.md D-P2-3); phones MAY adopt it later.
 
 ## 20. Conformance
 
