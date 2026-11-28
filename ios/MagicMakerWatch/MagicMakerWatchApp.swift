@@ -1,8 +1,8 @@
 import SwiftUI
 
-// MagicMaker for Apple Watch (docs/WATCH_APP.md 5): a remote for the iPhone app. Three pages:
+// MagicMaker for Apple Watch (docs/WATCH_APP.md 5): a remote for the iPhone app. Four pages:
 // FAVORITES (tap sends through the iPhone and its relay), STATUS (the cluster as the iPhone knows
-// it) and STOP PROGRAMS.
+// it), STOP PROGRAMS, and MAGICBAND+ (a self-contained offline emulator of a band's light face).
 
 @main
 struct MagicMakerWatchApp: App {
@@ -34,6 +34,9 @@ struct WatchRootView: View {
             StopPage()
                 .containerBackground(Color.black, for: .tabView)
                 .tag(2)
+            MagicBandPage()
+                .containerBackground(Color.black, for: .tabView)
+                .tag(3)
         }
         .tabViewStyle(.page)
         .tint(WatchInk(model.theme).highlight)
@@ -41,8 +44,9 @@ struct WatchRootView: View {
             model.setActive(phase == .active)
         }
         .task(id: page) {
-            // STATUS and STOP stay fresh while shown; FAVORITES gets the iPhone's pushes.
-            if page == 0 { return }
+            // STATUS and STOP stay fresh while shown; FAVORITES gets the iPhone's pushes and
+            // MAGICBAND+ is a self-contained offline emulator that needs nothing from the iPhone.
+            if page == 0 || page == 3 { return }
             while !Task.isCancelled {
                 if model.active { await model.refresh() }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)

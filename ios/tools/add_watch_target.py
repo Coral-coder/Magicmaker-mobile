@@ -38,6 +38,9 @@ WATCH_FILES = [
     ("FavoritesPage.swift", "sources"),
     ("StatusPage.swift", "sources"),
     ("StopPage.swift", "sources"),
+    ("Animagictotl.swift", "sources"),
+    ("MagicBandSamples.swift", "sources"),
+    ("MagicBandPage.swift", "sources"),
     ("Assets.xcassets", "resources"),
     ("Info.plist", "none"),
 ]
