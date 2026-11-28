@@ -67,6 +67,7 @@ private enum class AppTab(val label: String) {
     Logs("LOGS"),
     Map("MAP"),
     Diagnostics("DIAG"),
+    Band("BAND"),
     Lab("LAB"),
     Settings("SETTINGS"),
 }
@@ -81,6 +82,7 @@ private fun vfdKey(t: AppTab): String = when (t) {
     AppTab.Logs -> "logs"
     AppTab.Map -> "map"
     AppTab.Diagnostics -> "diag"
+    AppTab.Band -> "band"
     AppTab.Lab -> "lab"
     AppTab.Settings -> "settings"
 }
@@ -96,6 +98,7 @@ private fun tabIcon(t: AppTab): ImageVector = when (t) {
     AppTab.Logs -> Icons.Default.History
     AppTab.Map -> Icons.Default.Place
     AppTab.Diagnostics -> Icons.Default.Insights
+    AppTab.Band -> Icons.Default.Lightbulb
     AppTab.Lab -> Icons.Default.Science
     AppTab.Settings -> Icons.Default.Settings
 }
@@ -256,6 +259,7 @@ fun MagicMakerAppRoot() {
                     AppTab.Logs -> LogsTab(app, state)
                     AppTab.Map -> MapTab(app, state.storeRevision)
                     AppTab.Diagnostics -> DiagnosticsTab(state)
+                    AppTab.Band -> MagicBandTab()
                     AppTab.Lab -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
                     AppTab.Settings -> SettingsTabScreen(app, state.storeRevision)
                 }
