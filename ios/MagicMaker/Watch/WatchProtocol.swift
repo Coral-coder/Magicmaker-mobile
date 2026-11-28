@@ -147,6 +147,12 @@ struct WatchPhoneStatus: Codable, Equatable {
     var transmitting: Bool
     /// Programs this iPhone times itself: "TX LOOP · 3S", "WAND LOOP · 3S", "RANDOM SHOW", "REPLAY 3/40".
     var programs: [String]
+    /// The canonical hex of the last packet this iPhone actually transmitted (TxEngine.lastTransmitHex),
+    /// so the watch's MAGICBAND+ page can show exactly what was sent to the band. Optional so a peer
+    /// from before it still decodes this status (nil = nothing sent yet this run).
+    var lastSentHex: String?
+    /// The label that packet went out with (TxEngine.lastTransmitLabel); nil / "" when unknown.
+    var lastSentLabel: String?
 }
 
 struct WatchStatus: Codable, Equatable {

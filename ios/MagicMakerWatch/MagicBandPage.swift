@@ -1,237 +1,176 @@
 import SwiftUI
 
-// MAGICBAND+ (docs/RENDER_SPEC): a self-contained, offline emulator of a MagicBand+ face. It plays
-// the band's real `animagictotl` MAP light sequences on the five RGB LEDs (four corners + centre)
-// at full brightness, stepping frame to frame on each frame's own duration. The Digital Crown or a
-// tap switches between the band's slots. No iPhone and no network are needed: the sequences are
-// bundled (MagicBandSamples) and decoded on the watch (Animagictotl).
+// MAGICBAND+ (docs/WATCH_APP.md 5): a full-screen view of a MagicBand+ face that plays EXACTLY what
+// the iPhone last sent to the band. The iPhone reports the canonical hex of its last transmitted
+// packet (TxEngine.lastTransmitHex) in the watch status; this page decodes it on the watch with the
+// very same BandEffectModel + BandLedAnimation the iPhone's BandPreviewView uses, so the five LEDs
+// (four corners + the centre core) animate identically to the band. No stored slots, nothing random:
+// when nothing has been sent this run, the face is dark.
 
-/// Plays a decoded sequence on a wall-clock schedule (RENDER_SPEC §2): step to each frame, hold it
-/// for its own `durationMs`, then advance; wrap to frame 0 at the end (loop). No cross-fade between
-/// frames — any gradient is already explicit frames. A single-frame sequence is held static.
-@MainActor
-final class MagicBandPlayer: ObservableObject {
-    /// The frame currently on the face, or a dark fallback before anything is loaded.
-    @Published private(set) var frame: AnimagictotlFrame = MagicBandPlayer.darkFrame
-    @Published private(set) var frameIndex: Int = 0
-
-    private(set) var frames: [AnimagictotlFrame] = []
-    private var loop: Task<Void, Never>?
-
-    /// 5 LEDs off — shown when a sequence fails to decode or is empty.
-    static let darkFrame: AnimagictotlFrame = AnimagictotlFrame(
-        durationMs: 100, leds: Array(repeating: RGB8(r: 0, g: 0, b: 0), count: 5))
-
-    var frameCount: Int { frames.count }
-
-    /// Load and start playing a new sequence from the front.
-    func play(_ newFrames: [AnimagictotlFrame]) {
-        stop()
-        let safe: [AnimagictotlFrame] = newFrames.isEmpty ? [MagicBandPlayer.darkFrame] : newFrames
-        frames = safe
-        frameIndex = 0
-        frame = safe[0]
-        // A static frame needs no timer; only animate when there is more than one frame.
-        guard safe.count > 1 else { return }
-        loop = Task { @MainActor [weak self] in
-            var cursor: Int = 0
-            while !Task.isCancelled {
-                guard let self, self.frames.indices.contains(cursor) else { return }
-                self.frameIndex = cursor
-                self.frame = self.frames[cursor]
-                let ms: Int = max(1, self.frames[cursor].durationMs)
-                try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
-                if Task.isCancelled { return }
-                cursor += 1
-                if cursor >= self.frames.count { cursor = 0 }   // loop_start = 0 (RENDER_SPEC §2)
-            }
-        }
-    }
-
-    func stop() {
-        loop?.cancel()
-        loop = nil
-    }
-
-    deinit {
-        loop?.cancel()
-    }
-}
-
-/// The MAGICBAND+ emulator page.
 struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var reduced: Bool
-    @StateObject private var player: MagicBandPlayer = MagicBandPlayer()
-    @State private var slotIndex: Int = MagicBandPage.defaultSlotIndex
-    @State private var crown: Double = Double(MagicBandPage.defaultSlotIndex)
 
-    /// RENDER_SPEC §3: the band emulates its global brightness scalar at full (100%).
-    private static let brightnessPct: Int = 100
-
-    private static let samples: [MagicBandSample] = MagicBandSamples.slots
-
-    /// Default to the band's first *animated* slot (slot 0 is a static all-off frame).
-    private static var defaultSlotIndex: Int {
-        samples.firstIndex { (try? Animagictotl.decode(base64: $0.base64).count) ?? 0 > 1 } ?? 0
+    /// The canonical hex of the last packet the iPhone transmitted, or nil when none yet.
+    private var sentHex: String? {
+        guard let hex = model.status?.phone.lastSentHex, !hex.isEmpty else { return nil }
+        return hex
     }
 
-    /// LED index → position on the face as a fraction of the square (RENDER_SPEC §4, the
-    /// broadcast-side convention: 0 bottom-left, 1 top-left, 2 centre, 3 top-right, 4 bottom-right).
-    /// UNCONFIRMED corner assignment — kept here as the one tunable so a real band photo can correct it.
-    static let ledPositions: [CGPoint] = [
-        CGPoint(x: 0.19, y: 0.81),   // 0 bottom-left
-        CGPoint(x: 0.19, y: 0.19),   // 1 top-left
-        CGPoint(x: 0.50, y: 0.50),   // 2 centre
-        CGPoint(x: 0.81, y: 0.19),   // 3 top-right
-        CGPoint(x: 0.81, y: 0.81),   // 4 bottom-right
-    ]
+    private var sentLabel: String {
+        model.status?.phone.lastSentLabel ?? ""
+    }
+
+    /// The iPhone is actively transmitting right now (so this packet is on air, not just the last one).
+    private var onAir: Bool {
+        model.status?.phone.transmitting ?? false
+    }
 
     var body: some View {
-        let ink: WatchInk = WatchInk(model.theme, reduced: reduced)
-        VStack(spacing: 3) {
-            Text("MAGICBAND+")
-                .font(WatchFont.smallBold)
-                .watchTone(.highlight, ink)
-                .watchLine()
-            face(ink)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(reduced ? 0.55 : 1.0)   // dim in always-on, like the rest of the watch app
-            controls(ink)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .focusable()
-        .digitalCrownRotation($crown,
-                              from: 0,
-                              through: Double(max(0, MagicBandPage.samples.count - 1)),
-                              by: 1,
-                              sensitivity: .low,
-                              isContinuous: false,
-                              isHapticFeedbackEnabled: true)
-        .onChange(of: crown) { _, value in
-            let idx: Int = min(max(0, Int(value.rounded())), MagicBandPage.samples.count - 1)
-            if idx != slotIndex { slotIndex = idx }
-        }
-        .onChange(of: slotIndex) { _, _ in
-            loadCurrent()
-        }
-        .onTapGesture {
-            advance()
-        }
-        .onAppear {
-            crown = Double(slotIndex)
-            loadCurrent()
-        }
-        .onDisappear {
-            player.stop()
-        }
-    }
-
-    // MARK: - Face
-
-    /// The square band face: a faint body outline plus the five lit LEDs in their geometry.
-    private func face(_ ink: WatchInk) -> some View {
+        let ink = WatchInk(model.theme, reduced: reduced)
         GeometryReader { (geo: GeometryProxy) in
-            let side: CGFloat = min(geo.size.width, geo.size.height)
-            let originX: CGFloat = (geo.size.width - side) / 2
-            let originY: CGFloat = (geo.size.height - side) / 2
-            let leds: [RGB8] = player.frame.leds
             ZStack {
-                RoundedRectangle(cornerRadius: side * 0.24)
-                    .stroke(ink.dim.opacity(0.35), lineWidth: 1.5)
-                    .frame(width: side * 0.94, height: side * 0.94)
-                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                ForEach(0..<5, id: \.self) { (i: Int) in
-                    let color: RGB8 = (leds.count == 5 ? leds[i] : RGB8(r: 0, g: 0, b: 0))
-                        .scaled(brightnessPct: MagicBandPage.brightnessPct)
-                    ledView(color, side: side)
-                        .position(x: originX + MagicBandPage.ledPositions[i].x * side,
-                                  y: originY + MagicBandPage.ledPositions[i].y * side)
+                Color.black
+                if let hex = sentHex {
+                    liveFace(hex: hex, size: geo.size, ink: ink)
+                } else {
+                    idleFace(size: geo.size, ink: ink)
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
     }
 
-    /// One LED: a dim base body always, and a glowing core + hot centre when lit.
-    private func ledView(_ c: RGB8, side: CGFloat) -> some View {
-        let lit: Bool = c.r != 0 || c.g != 0 || c.b != 0
-        let color: Color = Color(rgb8: c)
-        let core: CGFloat = side * 0.13
-        return ZStack {
-            Circle()
-                .fill(Color.white.opacity(0.06))
-                .frame(width: core, height: core)
-            if lit {
-                Circle()
-                    .fill(color)
-                    .frame(width: core * 2.1, height: core * 2.1)
-                    .blur(radius: core * 0.7)                 // soft glow halo
-                    .opacity(0.9)
-                Circle()
-                    .fill(color)
-                    .frame(width: core, height: core)         // solid core
-                Circle()
-                    .fill(Color.white.opacity(0.55))
-                    .frame(width: core * 0.34, height: core * 0.34)   // hot centre
-                    .blur(radius: core * 0.08)
+    // MARK: - Live face
+
+    /// The whole screen as the band's face: a rounded body filling the watch, the five LEDs lit in
+    /// the decoded packet's colours, animating on the shared 2.4 s loop (BandLedAnimation).
+    private func liveFace(hex: String, size: CGSize, ink: WatchInk) -> some View {
+        // Parsed once per hex change (not per frame).
+        let m: BandEffectModel = BandEffectModel.from(hex)
+        return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
+            let t: Double = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
+            ZStack {
+                face(model: m, size: size, phase: t)
+                    .opacity(reduced ? 0.55 : 1.0)   // dim in always-on, like the rest of the watch app
+                caption(model: m, size: size, ink: ink)
             }
         }
-        // Hard set per frame; no implicit animation — gradients are already explicit frames
-        // (RENDER_SPEC §2: step only, never interpolated).
-        .animation(nil, value: player.frameIndex)
     }
 
-    // MARK: - Controls
+    /// The rounded band body filling the screen and its five LEDs (RENDER order Z1..Z5 = bottom-left,
+    /// top-left, centre core, top-right, bottom-right — the same zones BandPreviewView draws).
+    private func face(model m: BandEffectModel, size: CGSize, phase t: Double) -> some View {
+        Canvas { ctx, canvas in
+            let w: CGFloat = canvas.width
+            let h: CGFloat = canvas.height
+            let s: CGFloat = min(w, h)
+            let rect = CGRect(x: 0, y: 0, width: w, height: h)
+            let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
+            let ledR: CGFloat = s * 0.15
+            let inset: CGFloat = s * 0.19
 
-    private func controls(_ ink: WatchInk) -> some View {
-        let sample: MagicBandSample = MagicBandPage.samples[safe: slotIndex] ?? MagicBandSample(slot: 0, name: "—", base64: "")
-        return VStack(spacing: 1) {
-            Text(sample.name)
-                .font(WatchFont.body)
-                .watchTone(.text, ink)
-                .watchLine()
-            Text("SLOT \(sample.slot) · \(slotIndex + 1)/\(MagicBandPage.samples.count) · CROWN / TAP")
-                .font(WatchFont.small)
-                .watchTone(.dim, ink)
-                .watchLine()
+            // The band body: a rounded rect filling the screen, matching the watch's own corners.
+            let body = Path(roundedRect: rect, cornerRadius: s * 0.26)
+            ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
+            ctx.stroke(body, with: .color(Color(red: 0.12, green: 0.22, blue: 0.37)), lineWidth: s * 0.01)
+
+            let points: [CGPoint] = [
+                CGPoint(x: inset, y: h - inset),          // Z1 bottom-left
+                CGPoint(x: inset, y: inset),              // Z2 top-left
+                CGPoint(x: w / 2, y: h / 2),              // Z3 centre (the core)
+                CGPoint(x: w - inset, y: inset),          // Z4 top-right
+                CGPoint(x: w - inset, y: h - inset),      // Z5 bottom-right
+            ]
+            for (z, p) in points.enumerated() {
+                let lit: Color? = BandLedAnimation.color(m, zone: z, phase: t)?.color
+                let c: Color = lit ?? dim
+                if lit != nil {
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR * 2.2, y: p.y - ledR * 2.2,
+                                                    width: ledR * 4.4, height: ledR * 4.4)),
+                             with: .color(c.opacity(0.30)))
+                }
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR,
+                                                width: ledR * 2, height: ledR * 2)), with: .color(c))
+            }
         }
     }
 
-    // MARK: - Actions
-
-    private func loadCurrent() {
-        guard let sample: MagicBandSample = MagicBandPage.samples[safe: slotIndex] else {
-            player.play([MagicBandPlayer.darkFrame])
-            return
+    /// A compact bottom caption: what was sent and whether it is on air. Kept small so the face fills
+    /// the screen; a scrim keeps it readable over lit LEDs.
+    private func caption(model m: BandEffectModel, size: CGSize, ink: WatchInk) -> some View {
+        let name: String = sentLabel.isEmpty
+            ? (m.kind == .none ? "NO EFFECT" : BandLedAnimation.kindName(m.kind))
+            : sentLabel
+        return VStack {
+            Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                Text(name.uppercased())
+                    .font(WatchFont.smallBold)
+                    .watchTone(.highlight, ink)
+                    .watchLine()
+                Text(onAir ? "ON AIR · \(viaText)" : "LAST SENT · \(viaText)")
+                    .font(WatchFont.small)
+                    .watchTone(.dim, ink)
+                    .watchLine()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity)
+            .background(
+                LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.65)],
+                               startPoint: .top, endPoint: .bottom)
+            )
         }
-        let frames: [AnimagictotlFrame] = (try? Animagictotl.decode(base64: sample.base64)) ?? [MagicBandPlayer.darkFrame]
-        player.play(frames)
     }
 
-    /// A tap advances to the next slot (wrapping) and keeps the crown in step.
-    private func advance() {
-        guard MagicBandPage.samples.count > 1 else { return }
-        let next: Int = (slotIndex + 1) % MagicBandPage.samples.count
-        slotIndex = next
-        crown = Double(next)
+    private var viaText: String {
+        let v: String = model.status?.selected ?? ""
+        return v.isEmpty ? "IPHONE" : v
     }
-}
 
-extension Color {
-    /// A linear 8-bit RGB LED colour drawn as plain sRGB (RENDER_SPEC §3: no gamma, no LUT).
-    init(rgb8 c: RGB8) {
-        self.init(.sRGB,
-                  red: Double(c.r) / 255.0,
-                  green: Double(c.g) / 255.0,
-                  blue: Double(c.b) / 255.0,
-                  opacity: 1.0)
-    }
-}
+    // MARK: - Idle face
 
-private extension Array {
-    /// Bounds-checked subscript so an out-of-range slot never traps.
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
+    /// Nothing sent this run: a dark face with a prompt. Never a stored or random slot.
+    private func idleFace(size: CGSize, ink: WatchInk) -> some View {
+        let s: CGFloat = min(size.width, size.height)
+        return ZStack {
+            Canvas { ctx, canvas in
+                let rect = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
+                let body = Path(roundedRect: rect, cornerRadius: min(canvas.width, canvas.height) * 0.26)
+                ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
+                ctx.stroke(body, with: .color(Color(red: 0.10, green: 0.18, blue: 0.30)),
+                           lineWidth: min(canvas.width, canvas.height) * 0.01)
+                // The five unlit LED positions, so the band face still reads as a band.
+                let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
+                let ledR: CGFloat = s * 0.15
+                let inset: CGFloat = s * 0.19
+                let w = canvas.width, h = canvas.height
+                let points: [CGPoint] = [
+                    CGPoint(x: inset, y: h - inset), CGPoint(x: inset, y: inset),
+                    CGPoint(x: w / 2, y: h / 2),
+                    CGPoint(x: w - inset, y: inset), CGPoint(x: w - inset, y: h - inset),
+                ]
+                for p in points {
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR, width: ledR * 2, height: ledR * 2)),
+                             with: .color(dim))
+                }
+            }
+            VStack(spacing: 2) {
+                Text("MAGICBAND+")
+                    .font(WatchFont.smallBold)
+                    .watchTone(.dim, ink)
+                Text("NOTHING SENT YET")
+                    .font(WatchFont.body)
+                    .watchTone(.text, ink)
+                    .watchLine()
+                Text("SEND FROM IPHONE")
+                    .font(WatchFont.small)
+                    .watchTone(.dim, ink)
+                    .watchLine()
+            }
+            .padding(.horizontal, 10)
+        }
     }
 }

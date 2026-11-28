@@ -112,11 +112,16 @@
 		B5CA52CD78D06DBACA0D9D5D /* FavoritesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2644CE864766E178E9B429F /* FavoritesPage.swift */; };
 		98ABDC39B297EE8664137AE2 /* StatusPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733F438D70E22C68BE9DC1B7 /* StatusPage.swift */; };
 		E166C8FD62E3AEE471D96C0A /* StopPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7BC2E0D7482AAC2F91F77F /* StopPage.swift */; };
-		73D8C3CE697FF57E470CEA6A /* Animagictotl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1EFEBDB308FA264714DE8A /* Animagictotl.swift */; };
-		05436B96D3E21FAAAD638CA3 /* MagicBandSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = A54C8D44278031DE3AA40860 /* MagicBandSamples.swift */; };
 		39E4439051B75EF3B6F98CC7 /* MagicBandPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AE25FBD155ABEE95EDC8158 /* MagicBandPage.swift */; };
 		B3D5430841513E7206678593 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 05004E7006D02C6B797383A8 /* Assets.xcassets */; };
 		2C057B9229DCEF16401CF86F /* MagicMakerWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 29A8E8578F064480110EDA68 /* MagicMakerWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		46114DB00ECFEB33EB8DCAC3 /* HexUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35812CDFB538AD038EA5AC98 /* HexUtils.swift */; };
+		8766DEA7A3B2DADAB17931AA /* DisneyTlv.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */; };
+		6E3B4D70E052B61F136C529C /* BandEffectModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA11D000E5F60718293A4B02 /* BandEffectModel.swift */; };
+		56B9FD34D980019CEA063F6E /* BandLedAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */; };
+		B94F81720007D35D1C004A91 /* BandLedAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */; };
+		42C57C759033CDBEB96FA346 /* StarlightPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */; };
+		A3D973F0D4E9C06D51ECBF4B /* StarlightPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -249,12 +254,12 @@
 		A2644CE864766E178E9B429F /* FavoritesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesPage.swift; sourceTree = "<group>"; };
 		733F438D70E22C68BE9DC1B7 /* StatusPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPage.swift; sourceTree = "<group>"; };
 		2E7BC2E0D7482AAC2F91F77F /* StopPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopPage.swift; sourceTree = "<group>"; };
-		2F1EFEBDB308FA264714DE8A /* Animagictotl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animagictotl.swift; sourceTree = "<group>"; };
-		A54C8D44278031DE3AA40860 /* MagicBandSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicBandSamples.swift; sourceTree = "<group>"; };
 		1AE25FBD155ABEE95EDC8158 /* MagicBandPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicBandPage.swift; sourceTree = "<group>"; };
 		05004E7006D02C6B797383A8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AF6688EF49A0E2B2A5946E53 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		29A8E8578F064480110EDA68 /* MagicMakerWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MagicMakerWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandLedAnimation.swift; sourceTree = "<group>"; };
+		AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlightPalette.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -446,6 +451,8 @@
 				BA11D000E5F60718293A4B04 /* BandPreviewView.swift */,
 				B1B2B3B4C5D6E7F809012345 /* StarlightWandView.swift */,
 				0718293A4B5C6D7E8FB011 /* PairingQRScannerView.swift */,
+				305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */,
+				AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -472,8 +479,6 @@
 				A2644CE864766E178E9B429F /* FavoritesPage.swift */,
 				733F438D70E22C68BE9DC1B7 /* StatusPage.swift */,
 				2E7BC2E0D7482AAC2F91F77F /* StopPage.swift */,
-				2F1EFEBDB308FA264714DE8A /* Animagictotl.swift */,
-				A54C8D44278031DE3AA40860 /* MagicBandSamples.swift */,
 				1AE25FBD155ABEE95EDC8158 /* MagicBandPage.swift */,
 				05004E7006D02C6B797383A8 /* Assets.xcassets */,
 				AF6688EF49A0E2B2A5946E53 /* Info.plist */,
@@ -682,6 +687,8 @@
 				EE11107754741EB68E06FDB9 /* WatchContextBuilder.swift in Sources */,
 				81C8C6871830127BD795FB7E /* WatchFavoritesSection.swift in Sources */,
 				65C737D3563E91F83CA4F215 /* VFDWatchSection.swift in Sources */,
+				56B9FD34D980019CEA063F6E /* BandLedAnimation.swift in Sources */,
+				42C57C759033CDBEB96FA346 /* StarlightPalette.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -696,9 +703,12 @@
 				B5CA52CD78D06DBACA0D9D5D /* FavoritesPage.swift in Sources */,
 				98ABDC39B297EE8664137AE2 /* StatusPage.swift in Sources */,
 				E166C8FD62E3AEE471D96C0A /* StopPage.swift in Sources */,
-				73D8C3CE697FF57E470CEA6A /* Animagictotl.swift in Sources */,
-				05436B96D3E21FAAAD638CA3 /* MagicBandSamples.swift in Sources */,
 				39E4439051B75EF3B6F98CC7 /* MagicBandPage.swift in Sources */,
+				46114DB00ECFEB33EB8DCAC3 /* HexUtils.swift in Sources */,
+				8766DEA7A3B2DADAB17931AA /* DisneyTlv.swift in Sources */,
+				6E3B4D70E052B61F136C529C /* BandEffectModel.swift in Sources */,
+				B94F81720007D35D1C004A91 /* BandLedAnimation.swift in Sources */,
+				A3D973F0D4E9C06D51ECBF4B /* StarlightPalette.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

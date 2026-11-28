@@ -69,6 +69,13 @@ targets:
           - Info.plist
       # The iPhone <-> watch protocol, compiled into both targets.
       - path: MagicMaker/Watch/WatchProtocol.swift
+      # The MAGICBAND+ page decodes and animates the iPhone's last-sent packet with the same code
+      # the iPhone uses, so the decoder (Core) and the renderer (Views) compile into both targets.
+      - path: MagicMaker/Core/HexUtils.swift
+      - path: MagicMaker/Core/DisneyTlv.swift
+      - path: MagicMaker/Core/BandEffectModel.swift
+      - path: MagicMaker/Views/BandLedAnimation.swift
+      - path: MagicMaker/Views/StarlightPalette.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: Com.lightwave.mmios.watchkitapp
