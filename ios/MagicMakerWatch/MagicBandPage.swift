@@ -42,8 +42,8 @@ struct MagicBandPage: View {
         return ms % max(1, play.timeline.totalMs + WatchBandPlay.loopGapMs)
     }
 
-    /// The whole screen as the band's face: a rounded body filling the watch and LED0..LED4 =
-    /// bottom-left, top-left, centre core, top-right, bottom-right (the zones BandPreviewView draws).
+    /// The whole screen as the band's face: a rounded body filling the watch, the core in the
+    /// centre and the four corner LEDs (BandLayout, the same positions BandPreviewView draws).
     private func face(leds: [BandRGB]) -> some View {
         Canvas { ctx, canvas in
             let w: CGFloat = canvas.width
@@ -58,13 +58,10 @@ struct MagicBandPage: View {
             ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
             ctx.stroke(body, with: .color(Color(red: 0.12, green: 0.22, blue: 0.37)), lineWidth: s * 0.01)
 
-            let points: [CGPoint] = [
-                CGPoint(x: inset, y: h - inset),          // LED0 bottom-left
-                CGPoint(x: inset, y: inset),              // LED1 top-left
-                CGPoint(x: w / 2, y: h / 2),              // LED2 centre (the core)
-                CGPoint(x: w - inset, y: inset),          // LED3 top-right
-                CGPoint(x: w - inset, y: h - inset),      // LED4 bottom-right
-            ]
+            // LED0 = the centre core, LED1…4 = the corners clockwise from top-right (BandLayout).
+            let xs: [CGFloat] = [inset, w / 2, w - inset]
+            let ys: [CGFloat] = [inset, h / 2, h - inset]
+            let points: [CGPoint] = BandLayout.spot.map { CGPoint(x: xs[$0.col], y: ys[$0.row]) }
             for (z, p) in points.enumerated() {
                 let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
                 let c: Color = led.isOff ? dim : Color(bandRGB: led)

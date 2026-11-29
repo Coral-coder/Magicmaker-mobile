@@ -37,15 +37,11 @@ struct BandPreviewView: View {
                     ctx.fill(facePath, with: .color(Color(red: 0.043, green: 0.078, blue: 0.14)))
                     ctx.stroke(facePath, with: .color(MMTheme.panelLine), lineWidth: w * 0.012)
 
-                    // LED0..LED4 = bottom-left, top-left, centre, top-right, bottom-right.
+                    // LED0 centre core, LED1…4 the corners clockwise from top-right (BandLayout).
                     let inset = w * 0.20
-                    let points = [
-                        CGPoint(x: face.minX + inset, y: face.maxY - inset),
-                        CGPoint(x: face.minX + inset, y: face.minY + inset),
-                        CGPoint(x: face.midX, y: face.midY),
-                        CGPoint(x: face.maxX - inset, y: face.minY + inset),
-                        CGPoint(x: face.maxX - inset, y: face.maxY - inset),
-                    ]
+                    let xs: [CGFloat] = [face.minX + inset, face.midX, face.maxX - inset]
+                    let ys: [CGFloat] = [face.minY + inset, face.midY, face.maxY - inset]
+                    let points: [CGPoint] = BandLayout.spot.map { CGPoint(x: xs[$0.col], y: ys[$0.row]) }
                     for (z, p) in points.enumerated() {
                         let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
                         let c: Color = led.isOff ? dim : Color(bandRGB: led)

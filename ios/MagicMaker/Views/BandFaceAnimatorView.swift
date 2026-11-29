@@ -17,12 +17,11 @@ struct BandFaceAnimatorView: View {
     /// RENDER_SPEC §3: the band's global brightness scalar is emulated at full (100%).
     private static let brightnessPct: Int = 100
 
-    /// LED index → position on the square face as a fraction (RENDER_SPEC §4 working layout, matching
-    /// the broadcast-side zones Z1..Z5): 0 bottom-left, 1 top-left, 2 centre, 3 top-right, 4 bottom-right.
-    private static let ledFrac: [CGPoint] = [
-        CGPoint(x: 0.20, y: 0.80), CGPoint(x: 0.20, y: 0.20), CGPoint(x: 0.50, y: 0.50),
-        CGPoint(x: 0.80, y: 0.20), CGPoint(x: 0.80, y: 0.80),
-    ]
+    /// LED index → position on the square face as a fraction (BandLayout: 0 the centre core, 1…4 the
+    /// corners clockwise from top-right).
+    private static let ledFrac: [CGPoint] = BandLayout.spot.map {
+        CGPoint(x: [0.20, 0.50, 0.80][$0.col], y: [0.20, 0.50, 0.80][$0.row])
+    }
 
     var body: some View {
         let model: BandEffectModel = BandEffectModel.from(hex)

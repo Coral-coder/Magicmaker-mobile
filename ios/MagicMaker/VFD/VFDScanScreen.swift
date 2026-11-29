@@ -134,9 +134,9 @@ extension VFDScanScreen {
     private static let ledSize: Int = 7
     /// Zone offsets inside the face (left/top, centre, right/bottom).
     private static let ledAt: [Int] = [4, 15, 26]
-    /// Z1..Z5 as (column, row) in the face's 3 x 3 spots: bottom-left, top-left, centre, top-right,
-    /// bottom-right (BandPreviewView's point order).
-    private static let zoneSpot: [(c: Int, r: Int)] = [(c: 0, r: 2), (c: 0, r: 0), (c: 1, r: 1), (c: 2, r: 0), (c: 2, r: 2)]
+    /// LED0..LED4 as (column, row) in the face's 3 x 3 spots (BandLayout: centre core, then the
+    /// corners clockwise from top-right).
+    private static let zoneSpot: [(c: Int, r: Int)] = BandLayout.spot.map { (c: $0.col, r: $0.row) }
     /// Rows of padding at the top of the controls panel (scrolls with it).
     private static let panelPad: Int = 4
     /// controlsPanel never caps under 120 pt (72 cells at 5/3 pt per cell).

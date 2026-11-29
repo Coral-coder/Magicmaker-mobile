@@ -173,8 +173,9 @@ private enum VFDLabGeo {
     static let led: Int = 11
     /// Zone offsets inside the face (left/top, centre, right/bottom).
     static let ledAt: [Int] = [8, 22, 36]
-    /// Z1..Z5 as (column, row) in the face's 3 x 3 spots (BandPreviewView's point order).
-    static let zoneSpot: [(c: Int, r: Int)] = [(c: 0, r: 2), (c: 0, r: 0), (c: 1, r: 1), (c: 2, r: 0), (c: 2, r: 2)]
+    /// LED0..LED4 as (column, row) in the face's 3 x 3 spots (BandLayout: centre core, then the
+    /// corners clockwise from top-right).
+    static let zoneSpot: [(c: Int, r: Int)] = BandLayout.spot.map { (c: $0.col, r: $0.row) }
     /// Legend swatch: a 7 x 7 round LED.
     static let swatch: Int = 7
     /// Anatomy block: border, 2 pad, caps, 3, caps, 2 pad, border.
