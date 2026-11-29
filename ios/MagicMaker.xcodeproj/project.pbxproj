@@ -7,11 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		315E5283C2FE5E820EBFCC7D /* MagicBandSamples.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = 59BE5D3D50FF72DB645493C7 /* MagicBandSamples.swift (App) */; };
-		52DE2CB504EC40F83DD4709A /* Animagictotl.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = 42120237967EEBEBAFF69C07 /* Animagictotl.swift (App) */; };
-		C3B0B4D1D0A7A7BC26E1FFFA /* BandFaceAnimatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 750AEFC7E3B2C8552017D898 /* BandFaceAnimatorView.swift */; };
 		B87032F52C5B5C5F778C7B7E /* ReceivePipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0692A683714C1F6D79790C3 /* ReceivePipeline.swift */; };
-		2554960D5034F13DA2CFB834 /* BandFaceSequence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0376CE7B4F55613A336D17 /* BandFaceSequence.swift */; };
 		8C3262DDB64E82AAEA82B9E0 /* SyncSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 293FF8F0543F300FF1A2E26B /* SyncSession.swift */; };
 		ADB0BB9643E6A178036C00D6 /* SyncLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64064B66CE776C73479194D5 /* SyncLedger.swift */; };
 		FB58352CEAE7D859148A9ECA /* SyncRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A3CFCB16AB9A01F76F884B /* SyncRouting.swift */; };
@@ -162,11 +158,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		59BE5D3D50FF72DB645493C7 /* MagicBandSamples.swift (App) */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicBandSamples.swift; sourceTree = "<group>"; };
-		42120237967EEBEBAFF69C07 /* Animagictotl.swift (App) */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animagictotl.swift; sourceTree = "<group>"; };
-		750AEFC7E3B2C8552017D898 /* BandFaceAnimatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceAnimatorView.swift; sourceTree = "<group>"; };
 		C0692A683714C1F6D79790C3 /* ReceivePipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivePipeline.swift; sourceTree = "<group>"; };
-		1A0376CE7B4F55613A336D17 /* BandFaceSequence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceSequence.swift; sourceTree = "<group>"; };
 		293FF8F0543F300FF1A2E26B /* SyncSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSession.swift; sourceTree = "<group>"; };
 		64064B66CE776C73479194D5 /* SyncLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncLedger.swift; sourceTree = "<group>"; };
 		89A3CFCB16AB9A01F76F884B /* SyncRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncRouting.swift; sourceTree = "<group>"; };
@@ -353,10 +345,7 @@
 		9BDA14E78FD22C6E6275609C /* Core */ = {
 			isa = PBXGroup;
 			children = (
-				59BE5D3D50FF72DB645493C7 /* MagicBandSamples.swift (App) */,
-				42120237967EEBEBAFF69C07 /* Animagictotl.swift (App) */,
 				C0692A683714C1F6D79790C3 /* ReceivePipeline.swift */,
-				1A0376CE7B4F55613A336D17 /* BandFaceSequence.swift */,
 				E441FF85F9952AEA430AAAE1 /* FirmwareCatalog.swift */,
 				853A046B970EA56F35FC969E /* LabSegmentEditor.swift */,
 				3EF965165682BF3E7A56E44D /* MapMath.swift */,
@@ -451,7 +440,6 @@
 		D60F6761176E2BF5F64C2883 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				750AEFC7E3B2C8552017D898 /* BandFaceAnimatorView.swift */,
 				9FCEAB34E4925955FAED6040 /* LabSegmentEditorSheet.swift */,
 				CE8BBC1022B0D23830E9274C /* SettingsScreen.swift */,
 				410B46EC039DE11D66AC19EA /* LabScreen.swift */,
@@ -613,11 +601,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				315E5283C2FE5E820EBFCC7D /* MagicBandSamples.swift in Sources (App) */,
-				52DE2CB504EC40F83DD4709A /* Animagictotl.swift in Sources (App) */,
-				C3B0B4D1D0A7A7BC26E1FFFA /* BandFaceAnimatorView.swift in Sources */,
 				B87032F52C5B5C5F778C7B7E /* ReceivePipeline.swift in Sources */,
-				2554960D5034F13DA2CFB834 /* BandFaceSequence.swift in Sources */,
 				8C3262DDB64E82AAEA82B9E0 /* SyncSession.swift in Sources */,
 				ADB0BB9643E6A178036C00D6 /* SyncLedger.swift in Sources */,
 				FB58352CEAE7D859148A9ECA /* SyncRouting.swift in Sources */,
