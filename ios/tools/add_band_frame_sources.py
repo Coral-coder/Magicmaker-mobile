@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adds Core/BandFrameGenerator.swift + Core/BandGoldenFrames.swift to BOTH the MagicMaker and the
+"""Adds Core/BandFrameGenerator.swift + Core/BandEngine.swift to BOTH the MagicMaker and the
 MagicMakerWatch targets (the Lab preview, VFD theme and the watch's MAGICBAND+ page all play the
 band's exact frames). Idempotent; verifies with add_watch_target's parser.
     python3 add_band_frame_sources.py [project.pbxproj] [--check]"""
@@ -9,7 +9,7 @@ from add_watch_target import parse, insert_in_list, add_to_section  # noqa: E402
 from add_watch_scanner_sources import fileref_of, group_containing, sources_phase, verify as _unused  # noqa
 PBX = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else \
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "MagicMaker.xcodeproj", "project.pbxproj")
-NEW = ["BandFrameGenerator.swift", "BandGoldenFrames.swift"]
+NEW = ["BandFrameGenerator.swift", "BandEngine.swift"]
 def ruid(k): return hashlib.md5(("MMBandFrames/" + k).encode()).hexdigest()[:24].upper()
 def main():
     text = open(PBX, encoding="utf-8").read(); objs = parse(text)["objects"]

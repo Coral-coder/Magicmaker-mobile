@@ -93,7 +93,7 @@ jobs:
             ios/MagicMaker/Core/BandEffectModel.swift \
             ios/MagicMaker/Core/BandEffectModelDecode.swift \
             ios/MagicMaker/Core/BandFrameGenerator.swift \
-            ios/MagicMaker/Core/BandGoldenFrames.swift \
+            ios/MagicMaker/Core/BandEngine.swift \
             ios/MagicMaker/Core/BandFaceSequence.swift \
             ios/MagicMaker/Core/DisneyTlv.swift \
             ios/MagicMaker/Core/MagicBandSamples.swift \
