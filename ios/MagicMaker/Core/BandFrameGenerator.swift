@@ -47,8 +47,8 @@ struct BandRGB: Equatable {
 /// Where each of the band's five LEDs sits on its face, as (column, row) in a 3 x 3 grid
 /// (0 = left/top, 2 = right/bottom). LED0 is the centre core: the firmware's own layouts address it
 /// alone ("LED0 only", "LED0 + LED1…4 in one colour"). LED1…4 are the corners in ring order,
-/// clockwise from top-right; LED3 = bottom-left and LED4 = top-left agree with the listener
-/// community's zone masks 3 and 4.
+/// clockwise from top-right. Confirmed on a real band with one single-LED packet per LED
+/// (8301E905000F0F35B0 lights LED0, 8301E905000F0E35B0/55/75/95 light LED1…4).
 enum BandLayout {
     static let spot: [(col: Int, row: Int)] = [
         (col: 1, row: 1),   // LED0 centre core
