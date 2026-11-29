@@ -133,8 +133,8 @@
 		19966754D14D28C5BE8900D3 /* WatchBandScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F4766C28286334D6F0BB8F /* WatchBandScanner.swift */; };
 		DAB477EC4FE2CB999873A424 /* BandFrameGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */; };
 		8E08C87D82D9B92020051735 /* BandFrameGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */; };
-		71914CBE6A03AEDC50EE5455 /* BandGoldenFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandGoldenFrames.swift */; };
-		1AC932E4644331F57A392436 /* BandGoldenFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandGoldenFrames.swift */; };
+		71914CBE6A03AEDC50EE5455 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
+		1AC932E4644331F57A392436 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -276,7 +276,7 @@
 		44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEffectModelDecode.swift; sourceTree = "<group>"; };
 		21F4766C28286334D6F0BB8F /* WatchBandScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBandScanner.swift; sourceTree = "<group>"; };
 		6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFrameGenerator.swift; sourceTree = "<group>"; };
-		FD64C04E0CEB354BED93696D /* BandGoldenFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandGoldenFrames.swift; sourceTree = "<group>"; };
+		FD64C04E0CEB354BED93696D /* BandEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEngine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -380,7 +380,7 @@
 				C365CE46A5482E7EB62D3AA6 /* StarlightSerial.swift */,
 				44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */,
 				6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */,
-				FD64C04E0CEB354BED93696D /* BandGoldenFrames.swift */,
+				FD64C04E0CEB354BED93696D /* BandEngine.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -712,7 +712,7 @@
 				42C57C759033CDBEB96FA346 /* StarlightPalette.swift in Sources */,
 				F5B400145760321F6FD3AEDF /* BandEffectModelDecode.swift in Sources */,
 				DAB477EC4FE2CB999873A424 /* BandFrameGenerator.swift in Sources */,
-				71914CBE6A03AEDC50EE5455 /* BandGoldenFrames.swift in Sources */,
+				71914CBE6A03AEDC50EE5455 /* BandEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -742,7 +742,7 @@
 				44C17FEA352D877E9FAE2643 /* BandEffectModelDecode.swift in Sources */,
 				19966754D14D28C5BE8900D3 /* WatchBandScanner.swift in Sources */,
 				8E08C87D82D9B92020051735 /* BandFrameGenerator.swift in Sources */,
-				1AC932E4644331F57A392436 /* BandGoldenFrames.swift in Sources */,
+				1AC932E4644331F57A392436 /* BandEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

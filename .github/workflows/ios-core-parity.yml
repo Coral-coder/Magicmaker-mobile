@@ -143,13 +143,14 @@ jobs:
           fi
           grep -E "^(NOTE|PARITY):" /tmp/parity-run.log >> "$GITHUB_STEP_SUMMARY" || true
 
-      # The band frame generator against the MagicBand+ firmware's own emulated output
-      # (ios/BandFrameCheck/golden.json): every E9 effect the app ships plus a colour-program sweep.
+      # The band light engine against the MagicBand+ firmware's own emulated output
+      # (ios/BandFrameCheck/vectors.txt.gz): every E9 effect the app ships plus 8,200 fuzzed ones.
       - name: Check the band frame generator against the firmware's frames
         run: |
           set -o pipefail
           swiftc -O -swift-version 5 -o /tmp/bandcheck $(ls ios/MagicMaker/Core/*.swift | grep -v FirmwareCatalog.swift) ios/BandFrameCheck/main.swift 2>&1 | tee /tmp/band-compile.log
-          /tmp/bandcheck ios/BandFrameCheck/golden.json 2>&1 | tee /tmp/band-run.log
+          gunzip -c ios/BandFrameCheck/vectors.txt.gz > /tmp/vectors.txt
+          /tmp/bandcheck /tmp/vectors.txt 2>&1 | tee /tmp/band-run.log
           grep -E "^BAND:" /tmp/band-run.log >> "$GITHUB_STEP_SUMMARY" || true
 
   vectors:

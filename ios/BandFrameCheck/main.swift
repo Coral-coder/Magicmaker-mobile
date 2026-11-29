@@ -1,21 +1,22 @@
 import Foundation
 
-// Checks BandFrameGenerator against the MagicBand+ firmware's own frames: golden.json (next to this
-// file) holds, per E9 value, the MAIN and FADE frames the band's firmware generated when it was run
-// under emulation (every effect the app ships + a random sweep of colour programs). Every vector
-// must come out `exact` and frame-for-frame identical.
+// Checks BandEngine (through BandFrameGenerator) against the MagicBand+ firmware's own frames.
+// vectors.txt.gz (next to this file) holds 8,241 E9 values run through the band firmware under
+// emulation: every effect the app ships plus random and structured fuzz. One line per vector:
+//   <body hex> <main>|<fade>      runs "count*durationMs*rrggbb x5" comma-separated
+//   <body hex> -                  the band ignores this body
+// Every vector must match frame for frame (durations included).
+//   gunzip -c ios/BandFrameCheck/vectors.txt.gz > /tmp/vectors.txt
 //   swiftc -O -swift-version 5 -o /tmp/bandcheck $(ls ios/MagicMaker/Core/*.swift | grep -v FirmwareCatalog) ios/BandFrameCheck/main.swift
-//   /tmp/bandcheck ios/BandFrameCheck/golden.json
+//   /tmp/bandcheck /tmp/vectors.txt
 
-let path: String = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "ios/BandFrameCheck/golden.json"
-guard let data = FileManager.default.contents(atPath: path),
-      let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-      let vectors = root["vectors"] as? [[String: Any]] else {
+let path: String = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/tmp/vectors.txt"
+guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
     print("BAND: cannot read \(path)")
     exit(1)
 }
 
-func bytes(_ hex: String) -> [UInt8] {
+func bytes(_ hex: Substring) -> [UInt8] {
     var out: [UInt8] = []
     var i = hex.startIndex
     while i < hex.endIndex, let j = hex.index(i, offsetBy: 2, limitedBy: hex.endIndex) {
@@ -25,36 +26,36 @@ func bytes(_ hex: String) -> [UInt8] {
     return out
 }
 
-func expected(_ any: Any?) -> [String] {
-    guard let list = any as? [[Any]] else { return [] }
-    return list.map { pair in
-        let d: Int = (pair.first as? NSNumber)?.intValue ?? -1
-        let h: String = pair.count > 1 ? (pair[1] as? String ?? "") : ""
-        return "\(d) \(h)"
-    }
-}
-
-func actual(_ frames: [BandFrame]) -> [String] {
-    frames.map { "\($0.durationMs) " + $0.leds.map { $0.hex6 }.joined() }
-}
-
-var failures: Int = 0
-for v in vectors {
-    let hex: String = v["body"] as? String ?? ""
-    let t: BandTimeline = BandFrameGenerator.timeline(body: bytes(hex), random: { 0 })
-    let em: [String] = expected(v["main"])
-    let ef: [String] = expected(v["fade"])
-    let gm: [String] = actual(t.main)
-    let gf: [String] = actual(t.fade)
-    if !t.exact || gm != em || gf != ef {
-        failures += 1
-        if failures <= 20 {
-            let firstMain = (0..<min(gm.count, em.count)).first { gm[$0] != em[$0] }.map { "main[\($0)] got \(gm[$0]) want \(em[$0])" }
-            let firstFade = (0..<min(gf.count, ef.count)).first { gf[$0] != ef[$0] }.map { "fade[\($0)] got \(gf[$0]) want \(ef[$0])" }
-            print("MISMATCH \(hex) exact=\(t.exact) main \(gm.count)/\(em.count) fade \(gf.count)/\(ef.count) "
-                  + (firstMain ?? firstFade ?? "(lengths)"))
+func runs(_ frames: [BandFrame]) -> String {
+    var out: [(Int, Int, String)] = []
+    for f in frames {
+        let h: String = f.leds.map { $0.hex6 }.joined()
+        if let last = out.last, last.1 == f.durationMs, last.2 == h {
+            out[out.count - 1].0 += 1
+        } else {
+            out.append((1, f.durationMs, h))
         }
     }
+    return out.map { "\($0.0)*\($0.1)*\($0.2)" }.joined(separator: ",")
 }
-print("BAND: \(vectors.count - failures)/\(vectors.count) E9 effects frame-exact against the band firmware")
-exit(failures == 0 ? 0 : 1)
+
+var total: Int = 0
+var failures: Int = 0
+for line in text.split(separator: "\n") {
+    let parts = line.split(separator: " ", maxSplits: 1)
+    guard parts.count == 2 else { continue }
+    total += 1
+    let want: String = String(parts[1])
+    let got: String
+    if let t = BandFrameGenerator.timeline(body: bytes(parts[0])) {
+        got = runs(t.main) + "|" + runs(t.fade)
+    } else {
+        got = "-"
+    }
+    if got != want {
+        failures += 1
+        if failures <= 20 { print("MISMATCH \(parts[0])\n  got  \(got.prefix(160))\n  want \(want.prefix(160))") }
+    }
+}
+print("BAND: \(total - failures)/\(total) E9 effects frame-exact against the band firmware")
+exit(failures == 0 && total > 8000 ? 0 : 1)
