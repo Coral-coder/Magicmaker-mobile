@@ -4,8 +4,8 @@ import SwiftUI
 // for Disney's 0x0183 effect broadcasts (WatchBandScanner), and this page plays, full-screen on the
 // five LEDs (four corners + the centre core), the EXACT frames a band generates for the received
 // effect (BandFrameGenerator — reverse-engineered from the band firmware and checked against it
-// frame-for-frame): its main loop step by step, repeated as the packet says, its fade, then dark —
-// just as the band does. watchOS only scans in the foreground, so it listens while this page is open.
+// frame-for-frame): its main loop step by step, repeated as the packet says, its fade, a short dark
+// gap, then again from the start, looping until a different effect is received. watchOS only scans in the foreground, so it listens while this page is open.
 
 struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
@@ -35,10 +35,11 @@ struct MagicBandPage: View {
         .onDisappear { scanner.stop() }
     }
 
-    /// Milliseconds into the effect, or nil once it has played out (the band is dark again).
+    /// Milliseconds into the current pass of the effect. It loops (the whole effect, then a short
+    /// dark gap, like the iPhone Lab preview) until a different effect is received.
     private func playing(_ play: WatchBandPlay, at date: Date) -> Int? {
         let ms: Int = Int(max(0, date.timeIntervalSince(play.start)) * 1000)
-        return ms < play.timeline.totalMs ? ms : nil
+        return ms % max(1, play.timeline.totalMs + WatchBandPlay.loopGapMs)
     }
 
     /// The whole screen as the band's face: a rounded body filling the watch and LED0..LED4 =

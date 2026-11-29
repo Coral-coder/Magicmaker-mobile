@@ -21,7 +21,9 @@ import Foundation
 //   0x0F per-LED operand o, then colours: o>>5 = 0 all off, 1 LED0, 2 LED0 + LED1..4 one colour,
 //                3/4 the first 3/4 LEDs, 5...7 all five (colour i = program[1+i] & 0x1F).
 // Programs that carry further motion opcodes (rotate, comet, twinkle, cross-fade …) are taken from
-// the firmware's own emulated output for that exact packet (BandGoldenFrames); a packet neither
+// the firmware's own emulated output for that exact packet (BandGoldenFrames: the firmware booted —
+// .data copied and its LED engine initialised — then fed the packet, so motion runs exactly as on a
+// band; for those the fade keeps the motion running while it ramps down); a packet neither
 // rule covers falls back to its colour list held still and reports `exact == false`.
 // Pure Foundation: compiled into the iPhone app, the Apple Watch app and the Linux parity check.
 

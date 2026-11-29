@@ -13,7 +13,7 @@ import Foundation
 @MainActor
 final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelegate {
     /// What the band is playing: the last received effect's exact frames (BandFrameGenerator) and
-    /// when it started; nil until an effect is heard. The page goes dark once it has played out.
+    /// when it started; nil until an effect is heard. The page loops it until another arrives.
     @Published private(set) var play: WatchBandPlay?
     /// A short human status: "SCANNING…", "TURN ON BLUETOOTH", "ALLOW BLUETOOTH", "BLUETOOTH OFF".
     @Published private(set) var stateText: String = "STARTING…"
@@ -85,15 +85,11 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
         }
     }
 
-    /// A repeated broadcast of the effect already playing does not restart it (the band ignores the
-    /// duplicate); a new effect, or the same one after it has played out, starts from frame 0.
+    /// A repeated broadcast of the effect already playing does not restart it (it keeps looping);
+    /// a different effect starts from frame 0.
     private func receive(key: String, timeline: BandTimeline, model: BandEffectModel) {
-        let now = Date()
-        if let current = play, current.key == key,
-           now.timeIntervalSince(current.start) * 1000 < Double(current.timeline.totalMs) {
-            return
-        }
-        play = WatchBandPlay(key: key, timeline: timeline, model: model, start: now)
+        if let current = play, current.key == key { return }
+        play = WatchBandPlay(key: key, timeline: timeline, model: model, start: Date())
     }
 
     /// The best Disney payload in one advertisement, as canonical hex — the same extraction the
@@ -127,4 +123,7 @@ struct WatchBandPlay: Equatable {
     let timeline: BandTimeline
     let model: BandEffectModel
     let start: Date
+
+    /// Dark pause between passes when the page loops the effect (the iPhone Lab uses the same).
+    static let loopGapMs: Int = 800
 }
