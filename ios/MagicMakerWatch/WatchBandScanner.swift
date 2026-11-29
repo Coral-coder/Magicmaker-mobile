@@ -98,7 +98,7 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
 
     /// The best Disney payload in one advertisement, as canonical hex — the same extraction the
     /// iPhone's BleCentral uses (HexUtils), so the watch decodes identically.
-    private static func extractHex(from advertisementData: [String: Any]) -> String? {
+    nonisolated private static func extractHex(from advertisementData: [String: Any]) -> String? {
         var manufacturer: [UInt8]? = nil
         if let mfg = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
             manufacturer = [UInt8](mfg)
