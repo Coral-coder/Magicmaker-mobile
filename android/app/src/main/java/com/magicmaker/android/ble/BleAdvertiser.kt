@@ -20,6 +20,8 @@ class BleAdvertiser(
     private val advertiser: BluetoothLeAdvertiser?,
     private val onStatus: (String) -> Unit,
     private val txPowerLevel: () -> Int = { AdvertiseSettings.ADVERTISE_TX_POWER_HIGH },
+    /** Rewrites applied to every packet just before it goes on air (PacketFilters). */
+    private val transmitFilter: (String) -> String = { it },
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
@@ -27,7 +29,8 @@ class BleAdvertiser(
 
     val isBusy: Boolean get() = busy.get()
 
-    fun burst(hex: String, durationMs: Int, onComplete: () -> Unit) {
+    fun burst(hexIn: String, durationMs: Int, onComplete: () -> Unit) {
+        val hex = transmitFilter(com.magicmaker.android.core.HexUtils.canonicalHex(hexIn))
         val reject = com.magicmaker.android.core.HexUtils.legacyAdvertiseRejectReason(hex)
         if (reject != null) {
             onStatus(reject)

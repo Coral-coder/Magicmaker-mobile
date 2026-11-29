@@ -413,6 +413,7 @@ private fun TransmissionSettingsSection(
     var burstMs by remember { mutableFloatStateOf(store.getCommandBurstMs().toFloat()) }
     var starlightMs by remember { mutableFloatStateOf(store.getStarlightBurstMs().toFloat()) }
     var interleave by remember { mutableStateOf(store.getTxInterleave()) }
+    var stripCC03 by remember { mutableStateOf(store.getStripCC03()) }
     var txPower by remember { mutableIntStateOf(store.getTxPowerLevel()) }
 
     LaunchedEffect(storeRev) {
@@ -420,6 +421,7 @@ private fun TransmissionSettingsSection(
         burstMs = store.getCommandBurstMs().toFloat()
         starlightMs = store.getStarlightBurstMs().toFloat()
         interleave = store.getTxInterleave()
+        stripCC03 = store.getStripCC03()
         txPower = store.getTxPowerLevel()
     }
 
@@ -463,6 +465,28 @@ private fun TransmissionSettingsSection(
                 } else {
                     "Sustained wake stream, then command stream — strongest wake. WAKE=wake length, COMMAND=command length."
                 },
+                style = techLabel(),
+                color = AppColors.TextDim,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (stripCC03) "STRIP CC03: ON" else "STRIP CC03: OFF",
+                    style = techLabel(),
+                    color = if (stripCC03) AppColors.Cyan else AppColors.TextDim,
+                )
+                Switch(
+                    checked = stripCC03,
+                    onCheckedChange = { stripCC03 = it; store.saveStripCC03(it) },
+                    modifier = Modifier.height(24.dp),
+                )
+            }
+            Text(
+                "Removes CC03 records from scanned and replayed packets before sending. On the band a CC03 ahead of an effect raises its minimum signal to about -31 dBm, so the effect only plays a few centimetres away.",
                 style = techLabel(),
                 color = AppColors.TextDim,
             )

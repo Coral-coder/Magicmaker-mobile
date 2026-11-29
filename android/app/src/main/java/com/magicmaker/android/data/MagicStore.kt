@@ -650,6 +650,14 @@ class MagicStore(context: Context) {
      * wake stream then command stream (stronger wake). Default sustained. */
     fun getTxInterleave(): Boolean = prefs.getBoolean("tx_interleave", false)
 
+    /** STRIP CC03: drop CC03 records from every packet before it is advertised (PacketFilters). */
+    fun getStripCC03(): Boolean = prefs.getBoolean("tx_strip_cc03", false)
+
+    fun saveStripCC03(on: Boolean) {
+        prefs.edit().putBoolean("tx_strip_cc03", on).apply()
+        ServiceState.bumpStoreRevision()
+    }
+
     fun saveTxInterleave(on: Boolean) {
         prefs.edit().putBoolean("tx_interleave", on).apply()
         ServiceState.bumpStoreRevision()
