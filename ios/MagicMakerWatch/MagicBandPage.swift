@@ -1,11 +1,11 @@
 import SwiftUI
 
 // MAGICBAND+ (docs/WATCH_APP.md 5): the watch acting as a MagicBand+. Its own Bluetooth radio scans
-// for Disney's 0x0183 effect broadcasts on the air (WatchBandScanner), decodes each on-device with
-// the same HexUtils + DisneyTlv + BandEffectModel the iPhone uses, and this page plays the result
-// full-screen on the five LEDs (four corners + the centre core), animated by the shared
-// BandLedAnimation — exactly as the band would light. watchOS only scans in the foreground, so it
-// listens while this page is open and goes dark when nothing is being broadcast nearby.
+// for Disney's 0x0183 effect broadcasts (WatchBandScanner), and this page plays, full-screen on the
+// five LEDs (four corners + the centre core), the EXACT frames a band generates for the received
+// effect (BandFrameGenerator — reverse-engineered from the band firmware and checked against it
+// frame-for-frame): its main loop step by step, repeated as the packet says, its fade, then dark —
+// just as the band does. watchOS only scans in the foreground, so it listens while this page is open.
 
 struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
@@ -15,39 +15,35 @@ struct MagicBandPage: View {
     var body: some View {
         let ink = WatchInk(model.theme, reduced: reduced)
         GeometryReader { (geo: GeometryProxy) in
-            ZStack {
-                Color.black
-                if let m = scanner.received {
-                    liveFace(model: m, size: geo.size, ink: ink)
-                } else {
-                    idleFace(size: geo.size, ink: ink)
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
+                ZStack {
+                    Color.black
+                    if let play = scanner.play, let ms = playing(play, at: context.date) {
+                        face(leds: play.timeline.leds(atMs: ms))
+                            .opacity(reduced ? 0.55 : 1.0)   // dim in always-on, like the rest of the watch app
+                        caption(play, ink: ink)
+                    } else {
+                        face(leds: Array(repeating: BandRGB.off, count: 5))
+                        idleText(ink)
+                    }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
         .onAppear { scanner.start() }
         .onDisappear { scanner.stop() }
     }
 
-    // MARK: - Live face
-
-    /// The whole screen as the band's face: a rounded body filling the watch, the five LEDs lit in
-    /// the received packet's colours, animating on the shared 2.4 s loop (BandLedAnimation).
-    private func liveFace(model m: BandEffectModel, size: CGSize, ink: WatchInk) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (context: TimelineViewDefaultContext) in
-            let t: Double = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
-            ZStack {
-                face(model: m, size: size, phase: t)
-                    .opacity(reduced ? 0.55 : 1.0)   // dim in always-on, like the rest of the watch app
-                caption(model: m, ink: ink)
-            }
-        }
+    /// Milliseconds into the effect, or nil once it has played out (the band is dark again).
+    private func playing(_ play: WatchBandPlay, at date: Date) -> Int? {
+        let ms: Int = Int(max(0, date.timeIntervalSince(play.start)) * 1000)
+        return ms < play.timeline.totalMs ? ms : nil
     }
 
-    /// The rounded band body filling the screen and its five LEDs (RENDER order Z1..Z5 = bottom-left,
-    /// top-left, centre core, top-right, bottom-right — the same zones BandPreviewView draws).
-    private func face(model m: BandEffectModel, size: CGSize, phase t: Double) -> some View {
+    /// The whole screen as the band's face: a rounded body filling the watch and LED0..LED4 =
+    /// bottom-left, top-left, centre core, top-right, bottom-right (the zones BandPreviewView draws).
+    private func face(leds: [BandRGB]) -> some View {
         Canvas { ctx, canvas in
             let w: CGFloat = canvas.width
             let h: CGFloat = canvas.height
@@ -62,16 +58,16 @@ struct MagicBandPage: View {
             ctx.stroke(body, with: .color(Color(red: 0.12, green: 0.22, blue: 0.37)), lineWidth: s * 0.01)
 
             let points: [CGPoint] = [
-                CGPoint(x: inset, y: h - inset),          // Z1 bottom-left
-                CGPoint(x: inset, y: inset),              // Z2 top-left
-                CGPoint(x: w / 2, y: h / 2),              // Z3 centre (the core)
-                CGPoint(x: w - inset, y: inset),          // Z4 top-right
-                CGPoint(x: w - inset, y: h - inset),      // Z5 bottom-right
+                CGPoint(x: inset, y: h - inset),          // LED0 bottom-left
+                CGPoint(x: inset, y: inset),              // LED1 top-left
+                CGPoint(x: w / 2, y: h / 2),              // LED2 centre (the core)
+                CGPoint(x: w - inset, y: inset),          // LED3 top-right
+                CGPoint(x: w - inset, y: h - inset),      // LED4 bottom-right
             ]
             for (z, p) in points.enumerated() {
-                let lit: Color? = BandLedAnimation.color(m, zone: z, phase: t)?.color
-                let c: Color = lit ?? dim
-                if lit != nil {
+                let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
+                let c: Color = led.isOff ? dim : Color(bandRGB: led)
+                if !led.isOff {
                     ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR * 2.2, y: p.y - ledR * 2.2,
                                                     width: ledR * 4.4, height: ledR * 4.4)),
                              with: .color(c.opacity(0.30)))
@@ -82,16 +78,17 @@ struct MagicBandPage: View {
         }
     }
 
-    /// A compact bottom caption: the received effect, live off the air. A scrim keeps it readable.
-    private func caption(model m: BandEffectModel, ink: WatchInk) -> some View {
-        VStack {
+    /// A compact bottom caption: the received effect. A scrim keeps it readable over lit LEDs.
+    private func caption(_ play: WatchBandPlay, ink: WatchInk) -> some View {
+        let m: BandEffectModel = play.model
+        return VStack {
             Spacer(minLength: 0)
             VStack(spacing: 0) {
-                Text(BandLedAnimation.kindName(m.kind))
+                Text(m.kind == .none ? "EFFECT" : BandLedAnimation.kindName(m.kind))
                     .font(WatchFont.smallBold)
                     .watchTone(.highlight, ink)
                     .watchLine()
-                Text("RECEIVED · ON AIR")
+                Text(play.timeline.exact ? "RECEIVED" : "RECEIVED · APPROX")
                     .font(WatchFont.small)
                     .watchTone(.dim, ink)
                     .watchLine()
@@ -106,47 +103,21 @@ struct MagicBandPage: View {
         }
     }
 
-    // MARK: - Idle face
-
-    /// Nothing being broadcast nearby (or Bluetooth is off/denied): a dark band face and the radio
-    /// status. Never a stored or random slot.
-    private func idleFace(size: CGSize, ink: WatchInk) -> some View {
-        let s: CGFloat = min(size.width, size.height)
-        return ZStack {
-            Canvas { ctx, canvas in
-                let rect = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
-                let body = Path(roundedRect: rect, cornerRadius: min(canvas.width, canvas.height) * 0.26)
-                ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
-                ctx.stroke(body, with: .color(Color(red: 0.10, green: 0.18, blue: 0.30)),
-                           lineWidth: min(canvas.width, canvas.height) * 0.01)
-                let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
-                let ledR: CGFloat = s * 0.15
-                let inset: CGFloat = s * 0.19
-                let w = canvas.width, h = canvas.height
-                let points: [CGPoint] = [
-                    CGPoint(x: inset, y: h - inset), CGPoint(x: inset, y: inset),
-                    CGPoint(x: w / 2, y: h / 2),
-                    CGPoint(x: w - inset, y: inset), CGPoint(x: w - inset, y: h - inset),
-                ]
-                for p in points {
-                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR, width: ledR * 2, height: ledR * 2)),
-                             with: .color(dim))
-                }
-            }
-            VStack(spacing: 2) {
-                Text("MAGICBAND+")
-                    .font(WatchFont.smallBold)
-                    .watchTone(.dim, ink)
-                Text(scanner.stateText)
-                    .font(WatchFont.body)
-                    .watchTone(.text, ink)
-                    .watchLine()
-                Text(scanner.scanning ? "LISTENING FOR A BAND BROADCAST" : "")
-                    .font(WatchFont.small)
-                    .watchTone(.dim, ink)
-                    .watchLine()
-            }
-            .padding(.horizontal, 10)
+    /// Nothing playing (or Bluetooth is off/denied): the radio status over the dark face.
+    private func idleText(_ ink: WatchInk) -> some View {
+        VStack(spacing: 2) {
+            Text("MAGICBAND+")
+                .font(WatchFont.smallBold)
+                .watchTone(.dim, ink)
+            Text(scanner.stateText)
+                .font(WatchFont.body)
+                .watchTone(.text, ink)
+                .watchLine()
+            Text(scanner.scanning ? "LISTENING FOR A BAND BROADCAST" : "")
+                .font(WatchFont.small)
+                .watchTone(.dim, ink)
+                .watchLine()
         }
+        .padding(.horizontal, 10)
     }
 }

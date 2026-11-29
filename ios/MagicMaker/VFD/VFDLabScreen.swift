@@ -1512,8 +1512,9 @@ extension VFDLabScreen {
         let top: Int = y + 1
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
-        bandFace(fb, c, faceTop, model, ctx.time)
-        if animates(model) {
+        bandFace(fb, c, faceTop, hex, ctx.time)
+        // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
+        if animates(model) || BandFrameGenerator.timeline(fromHex: hex) != nil {
             fb.wantsAnimation = true
         }
         var r: Int = textTop
@@ -1593,7 +1594,7 @@ extension VFDLabScreen {
 
     /// The band's square face (dim, rounded corners) with its five round LED zones in their true
     /// colour at `time`; an off zone is a dotted dim ring.
-    fileprivate static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ model: BandEffectModel,
+    fileprivate static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ hex: String,
                                      _ time: Double) {
         let face: Int = VFDLabGeo.face
         let e: Int = face - 1
@@ -1611,11 +1612,12 @@ extension VFDLabScreen {
             fb.set(x + e - dx, y + e - dy, VFDInk.dim)
         }
         let size: Int = VFDLabGeo.led
+        let leds: [VFDRGB?] = VFDColors.bandLEDs(hex: hex, time: time)
         var z: Int = 0
         for spot in VFDLabGeo.zoneSpot {
             let lx: Int = x + VFDLabGeo.ledAt[spot.c]
             let ly: Int = y + VFDLabGeo.ledAt[spot.r]
-            if let rgb = VFDColors.bandLED(model, zone: z, time: time) {
+            if z < leds.count, let rgb = leds[z] {
                 VFDW.led(fb, lx, ly, 0, size: size, fill: rgb)
             } else {
                 VFDW.led(fb, lx, ly, nil, size: size)

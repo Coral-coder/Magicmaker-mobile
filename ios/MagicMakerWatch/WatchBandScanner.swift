@@ -12,8 +12,9 @@ import Foundation
 // the MAGICBAND+ page is open and stops when it leaves. Needs NSBluetoothAlwaysUsageDescription.
 @MainActor
 final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelegate {
-    /// The last received effect that lights the band, or nil (nothing received, or it timed out).
-    @Published private(set) var received: BandEffectModel?
+    /// What the band is playing: the last received effect's exact frames (BandFrameGenerator) and
+    /// when it started; nil until an effect is heard. The page goes dark once it has played out.
+    @Published private(set) var play: WatchBandPlay?
     /// A short human status: "SCANNING…", "TURN ON BLUETOOTH", "ALLOW BLUETOOTH", "BLUETOOTH OFF".
     @Published private(set) var stateText: String = "STARTING…"
     /// True once the radio is powered on and a scan is running.
@@ -21,10 +22,6 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
 
     private var central: CBCentralManager?
     private var wantScan: Bool = false
-    /// Clears `received` when no lighting packet has been heard for this long (the band goes dark
-    /// after an effect stops being broadcast). Broadcasts repeat far faster than this while active.
-    private static let holdSeconds: UInt64 = 10
-    private var clearTask: Task<Void, Never>?
 
     /// Called when the MAGICBAND+ page appears.
     func start() {
@@ -42,8 +39,6 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
         wantScan = false
         central?.stopScan()
         scanning = false
-        clearTask?.cancel()
-        clearTask = nil
     }
 
     private func beginScanIfReady() {
@@ -82,23 +77,23 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard let hex = Self.extractHex(from: advertisementData) else { return }
-        // Decode exactly as the iPhone does; only packets that light the band drive the face.
-        let effect = BandEffectModel.from(hex)
-        guard effect.lightsBand else { return }
+        // The band's own frames for this packet; packets with no E9 effect (pings, wands) light nothing.
+        guard let timeline = BandFrameGenerator.timeline(fromHex: hex) else { return }
+        let key: String = HexUtils.canonicalHex(hex)
         Task { @MainActor in
-            self.received = effect
-            self.armClear()
+            self.receive(key: key, timeline: timeline, model: BandEffectModel.from(hex))
         }
     }
 
-    /// Hold the current effect, then go dark if nothing new is heard (like the band after an effect).
-    private func armClear() {
-        clearTask?.cancel()
-        clearTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: WatchBandScanner.holdSeconds * 1_000_000_000)
-            if Task.isCancelled { return }
-            self?.received = nil
+    /// A repeated broadcast of the effect already playing does not restart it (the band ignores the
+    /// duplicate); a new effect, or the same one after it has played out, starts from frame 0.
+    private func receive(key: String, timeline: BandTimeline, model: BandEffectModel) {
+        let now = Date()
+        if let current = play, current.key == key,
+           now.timeIntervalSince(current.start) * 1000 < Double(current.timeline.totalMs) {
+            return
         }
+        play = WatchBandPlay(key: key, timeline: timeline, model: model, start: now)
     }
 
     /// The best Disney payload in one advertisement, as canonical hex — the same extraction the
@@ -124,4 +119,12 @@ final class WatchBandScanner: NSObject, ObservableObject, CBCentralManagerDelega
         if candidates.isEmpty { return nil }
         return HexUtils.bestDisneyHex(candidates: candidates)
     }
+}
+
+/// One received effect being played on the watch face.
+struct WatchBandPlay: Equatable {
+    let key: String
+    let timeline: BandTimeline
+    let model: BandEffectModel
+    let start: Date
 }

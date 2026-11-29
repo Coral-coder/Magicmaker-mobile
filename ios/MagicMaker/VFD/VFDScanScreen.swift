@@ -354,7 +354,7 @@ extension VFDScanScreen {
             return y + 1 + VFDW.line
         }
         let model: BandEffectModel = BandEffectModel.from(hex)
-        bandFace(fb, c, y + 1, model, time: ctx.time)
+        bandFace(fb, c, y + 1, hex, time: ctx.time)
         // An open menu blanks the whole content region, the strip included: nothing moves then.
         if animates(model) && !ctx.menuOpen {
             fb.wantsAnimation = true
@@ -392,7 +392,7 @@ extension VFDScanScreen {
 
     /// The band face: a face x face rounded square (dim) with the five LED zones in their true
     /// colour at `time`; an off zone is a dim dotted ring.
-    private static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ model: BandEffectModel, time: Double) {
+    private static func bandFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ hex: String, time: Double) {
         let e: Int = face - 1
         fb.hline(x + 2, y, face - 4, VFDInk.dim)
         fb.hline(x + 2, y + e, face - 4, VFDInk.dim)
@@ -402,11 +402,12 @@ extension VFDScanScreen {
         fb.set(x + e - 1, y + 1, VFDInk.dim)
         fb.set(x + 1, y + e - 1, VFDInk.dim)
         fb.set(x + e - 1, y + e - 1, VFDInk.dim)
+        let leds: [VFDRGB?] = VFDColors.bandLEDs(hex: hex, time: time)
         var z: Int = 0
         for spot in zoneSpot {
             let lx: Int = x + ledAt[spot.c]
             let ly: Int = y + ledAt[spot.r]
-            if let rgb = VFDColors.bandLED(model, zone: z, time: time) {
+            if z < leds.count, let rgb = leds[z] {
                 VFDW.led(fb, lx, ly, 0, size: ledSize, fill: rgb)
             } else {
                 VFDW.led(fb, lx, ly, nil, size: ledSize)

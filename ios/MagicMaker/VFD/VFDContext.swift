@@ -552,6 +552,18 @@ enum VFDColors {
         return VFDRGB(unitRed: solid.red, green: solid.green, blue: solid.blue)
     }
 
+    /// The five band LEDs (LED0..LED4 = Z1..Z5) of packet `hex` at `time` (seconds since the
+    /// reference date): the band's exact frames (BandFrameGenerator), looped like BandPreviewView
+    /// with its dark gap; nil = off (draw the dim unlit ring).
+    static func bandLEDs(hex: String, time: Double) -> [VFDRGB?] {
+        guard let tl = BandFrameGenerator.timeline(fromHex: hex) else { return Array(repeating: nil, count: 5) }
+        let loop: Double = Double(max(1, tl.totalMs + 800))
+        let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
+        return tl.leds(atMs: ms).map { (c: BandRGB) -> VFDRGB? in
+            c.isOff ? nil : VFDRGB(unitRed: Double(c.r) / 255.0, green: Double(c.g) / 255.0, blue: Double(c.b) / 255.0)
+        }
+    }
+
     /// Whether the BUZZ line is in its bright half at `time` (BandPreviewView's 6 Hz blink).
     static func buzzOn(_ time: Double) -> Bool {
         return BandLedAnimation.buzzOn(phase: loopPhase(time))

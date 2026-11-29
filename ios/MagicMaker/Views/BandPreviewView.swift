@@ -1,17 +1,30 @@
 import SwiftUI
 
-/// What we expect the packet to look like on the band: the square face with its five LEDs
-/// (four corners and the centre), animating the decoded `BandEffectModel` in a loop. Pinned above
-/// the Lab so it is always visible and follows every change to the packet. Colours are exact;
-/// where the motion or LED order is reproduced from other decoders the caption shows APPROX.
+/// What the band shows for the packet: the square face with its five LEDs (four corners and the
+/// centre) playing the EXACT frames a MagicBand+ generates for this effect (BandFrameGenerator —
+/// reverse-engineered from the band firmware and checked against it frame-for-frame): its 30-frame
+/// main loop step by step with no interpolation, repeated as many times as the packet says, then its
+/// fade to black. The preview starts over whenever the packet changes, and loops after a short dark
+/// gap. Pinned above the Lab so it always follows the packet being built. APPROX only when the
+/// packet carries motion opcodes the generator cannot reproduce exactly.
 struct BandPreviewView: View {
     let hex: String
     var compact: Bool = false
     var title: String = "BAND PREVIEW"
 
+    @State private var start: Date = Date()
+
+    /// Dark pause between loops of the preview (the band itself plays once and goes dark).
+    private static let gapMs: Int = 800
+
     var body: some View {
         let model = BandEffectModel.from(hex)
+        let timeline: BandTimeline? = BandFrameGenerator.timeline(fromHex: hex)
+        let loopMs: Int = max(1, (timeline?.totalMs ?? 0) + BandPreviewView.gapMs)
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let elapsed: Double = max(0, context.date.timeIntervalSince(start))
+            let ms: Int = Int(elapsed * 1000) % loopMs
+            let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
             let t = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
             HStack(spacing: 12) {
                 Canvas { ctx, size in
@@ -24,7 +37,7 @@ struct BandPreviewView: View {
                     ctx.fill(facePath, with: .color(Color(red: 0.043, green: 0.078, blue: 0.14)))
                     ctx.stroke(facePath, with: .color(MMTheme.panelLine), lineWidth: w * 0.012)
 
-                    // Zones Z1..Z5 = bottom-left, top-left, centre, top-right, bottom-right.
+                    // LED0..LED4 = bottom-left, top-left, centre, top-right, bottom-right.
                     let inset = w * 0.20
                     let points = [
                         CGPoint(x: face.minX + inset, y: face.maxY - inset),
@@ -34,9 +47,9 @@ struct BandPreviewView: View {
                         CGPoint(x: face.maxX - inset, y: face.maxY - inset),
                     ]
                     for (z, p) in points.enumerated() {
-                        let lit: Color? = BandLedAnimation.color(model, zone: z, phase: t)?.color
-                        let c = lit ?? dim
-                        if lit != nil {
+                        let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
+                        let c: Color = led.isOff ? dim : Color(bandRGB: led)
+                        if !led.isOff {
                             ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR * 2.2, y: p.y - ledR * 2.2, width: ledR * 4.4, height: ledR * 4.4)), with: .color(c.opacity(0.30)))
                         }
                         ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR, width: ledR * 2, height: ledR * 2)), with: .color(c))
@@ -64,13 +77,16 @@ struct BandPreviewView: View {
                     Text(model.kind == .none ? "NO EFFECT" : BandLedAnimation.kindName(model.kind))
                         .font(MMTheme.techHeader())
                         .foregroundStyle(model.kind == .none ? MMTheme.textDim : MMTheme.cyan)
-                    Text(model.note.uppercased() + (model.approximate ? " · APPROX." : ""))
+                    let approx: Bool = !(timeline?.exact ?? true)
+                    Text(model.note.uppercased() + (approx ? " · APPROX." : ""))
                         .font(MMTheme.techLabel(9))
-                        .foregroundStyle(model.approximate ? MMTheme.amber : MMTheme.textDim)
+                        .foregroundStyle(approx ? MMTheme.amber : MMTheme.textDim)
                         .lineLimit(2)
-                    if model.durationMs > 0 || model.alwaysOn {
-                        let dur = model.alwaysOn ? "ALWAYS ON" : "~\(model.durationMs / 1000)S" + (model.fadeMs > 0 ? " · \(model.fadeMs / 1000)S FADE" : "")
-                        Text(dur).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                    if let tl = timeline {
+                        Text(BandPreviewView.timingText(tl))
+                            .font(MMTheme.techLabel(9))
+                            .foregroundStyle(MMTheme.textDim)
+                            .lineLimit(1)
                     }
                     if model.buzz > 0 {
                         let name = LabPacketBuilder.vibrationPatterns.first { $0.id == model.buzz }?.label ?? "#\(model.buzz)"
@@ -87,8 +103,18 @@ struct BandPreviewView: View {
             .padding(.vertical, compact ? 2 : 6)
         }
         .background(MMTheme.navy)
+        .task(id: hex) { start = Date() }
+    }
+
+    /// "21.0S · STEP 50MS ×14 · FADE 1.0S" — the band's real timing for this packet.
+    static func timingText(_ tl: BandTimeline) -> String {
+        func s(_ ms: Int) -> String { String(format: "%.1fS", Double(ms) / 1000) }
+        let step: Int = tl.main.first?.durationMs ?? 0
+        var out: String = s(tl.mainMs * tl.repeats) + " · STEP \(step)MS ×\(tl.repeats)"
+        if tl.fadeMs > 220 { out += " · FADE " + s(tl.fadeMs) }
+        if tl.preDelayMs > 0 { out += " · +\(tl.preDelayMs)MS DELAY" }
+        return out
     }
 }
 
-// `BandLedColor` and `BandLedAnimation` now live in BandLedAnimation.swift (shared with the
-// Apple Watch's MAGICBAND+ page so both render a packet's light face identically).
+// `BandLedColor` and `BandLedAnimation` (kind names, the BUZZ blink) live in BandLedAnimation.swift.

@@ -75,6 +75,8 @@ targets:
       # Lab/map/log Core files and the dead stored-slot files stay off the watch.)
       - path: MagicMaker/Core/BandEffectModel.swift
       - path: MagicMaker/Core/BandEffectModelDecode.swift
+      - path: MagicMaker/Core/BandFrameGenerator.swift
+      - path: MagicMaker/Core/BandGoldenFrames.swift
       - path: MagicMaker/Core/HexUtils.swift
       - path: MagicMaker/Core/DisneyTlv.swift
       - path: MagicMaker/Core/MagicClassifier.swift
