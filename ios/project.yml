@@ -21,6 +21,9 @@ targets:
       - path: MagicMaker
         excludes:
           - Info.plist
+      # The MagicBand+ firmware, run on the phone by the band firmware runner (tools/add_band_firmware_resource.py).
+      - path: ../firmware/61.gbl
+        buildPhase: resources
     info:
       path: MagicMaker/Info.plist
       properties:

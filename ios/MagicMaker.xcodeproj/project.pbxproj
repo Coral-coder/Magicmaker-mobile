@@ -135,6 +135,7 @@
 		8E08C87D82D9B92020051735 /* BandFrameGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */; };
 		71914CBE6A03AEDC50EE5455 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
 		1AC932E4644331F57A392436 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
+		05C3C87C6C3A3F07E8439119 /* 61.gbl in Resources */ = {isa = PBXBuildFile; fileRef = 191CC80A0B65432027607F27 /* 61.gbl */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -277,6 +278,7 @@
 		21F4766C28286334D6F0BB8F /* WatchBandScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBandScanner.swift; sourceTree = "<group>"; };
 		6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFrameGenerator.swift; sourceTree = "<group>"; };
 		FD64C04E0CEB354BED93696D /* BandEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEngine.swift; sourceTree = "<group>"; };
+		191CC80A0B65432027607F27 /* 61.gbl */ = {isa = PBXFileReference; lastKnownFileType = file; name = 61.gbl; path = ../firmware/61.gbl; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -295,6 +297,7 @@
 			children = (
 				15545B59E5519AFAFE12A246 /* magicmaker-esp32-app.bin */,
 				A037E4FEE03150F0595EAEE0 /* magicmaker-heltec-v3-app.bin */,
+				191CC80A0B65432027607F27 /* 61.gbl */,
 			);
 			path = Firmware;
 			sourceTree = "<group>";
@@ -595,6 +598,7 @@
 				53132E3ABF5AD13DC9AF32DF /* magicmaker-esp32-app.bin in Resources */,
 				F33C09BEE5F201A0A040DCD4 /* magicmaker-heltec-v3-app.bin in Resources */,
 				0051E14CCE3250E47ED71C12 /* Assets.xcassets in Resources */,
+				05C3C87C6C3A3F07E8439119 /* 61.gbl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
