@@ -27,30 +27,7 @@ struct BandPreviewView: View {
             let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
             let t = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
             HStack(spacing: 12) {
-                Canvas { ctx, size in
-                    let w = min(size.width, size.height)
-                    let face = CGRect(x: w * 0.08, y: w * 0.08, width: w * 0.84, height: w * 0.84)
-                    let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
-                    let ledR = w * 0.085
-
-                    let facePath = Path(roundedRect: face, cornerRadius: w * 0.07)
-                    ctx.fill(facePath, with: .color(Color(red: 0.043, green: 0.078, blue: 0.14)))
-                    ctx.stroke(facePath, with: .color(MMTheme.panelLine), lineWidth: w * 0.012)
-
-                    // LED0 centre core, LED1…4 the corners clockwise from top-right (BandLayout).
-                    let inset = w * 0.20
-                    let xs: [CGFloat] = [face.minX + inset, face.midX, face.maxX - inset]
-                    let ys: [CGFloat] = [face.minY + inset, face.midY, face.maxY - inset]
-                    let points: [CGPoint] = BandLayout.spot.map { CGPoint(x: xs[$0.col], y: ys[$0.row]) }
-                    for (z, p) in points.enumerated() {
-                        let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
-                        let c: Color = led.isOff ? dim : Color(bandRGB: led)
-                        if !led.isOff {
-                            ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR * 2.2, y: p.y - ledR * 2.2, width: ledR * 4.4, height: ledR * 4.4)), with: .color(c.opacity(0.30)))
-                        }
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR, width: ledR * 2, height: ledR * 2)), with: .color(c))
-                    }
-                }
+                BandFaceView(leds: leds, spill: !compact)
                 .aspectRatio(1, contentMode: .fit)
 
                 VStack(alignment: .leading, spacing: 1) {

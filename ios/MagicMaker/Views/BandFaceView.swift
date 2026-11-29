@@ -1,0 +1,116 @@
+import SwiftUI
+
+// The MagicBand+ face as it looks lit: a pale rounded-square puck whose outer ring is a diffuser —
+// the four corner LEDs glow through it and blend into one another around the ring (with a soft
+// spill of light outside) — and a recessed Mickey-head silhouette in the middle that the centre
+// core LED glows through. Positions come from BandLayout (LED0 core, LED1…4 corners clockwise from
+// top-right). Shared by the Lab preview, the firmware panel and the watch's MAGICBAND+ page.
+struct BandFaceView: View {
+    let leds: [BandRGB]
+    /// Draw the soft light spill outside the puck (off for tiny faces).
+    var spill: Bool = true
+
+    var body: some View {
+        Canvas { ctx, size in
+            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill)
+        }
+    }
+
+    private static let shell = Color(red: 0.86, green: 0.84, blue: 0.82)       // unlit diffuser
+    private static let faceTop = Color(red: 0.84, green: 0.82, blue: 0.80)
+    private static let faceBottom = Color(red: 0.74, green: 0.72, blue: 0.70)
+    private static let engrave = Color(red: 0.55, green: 0.53, blue: 0.52)
+
+    /// The LED at a BandLayout grid spot, or off.
+    private static func led(_ leds: [BandRGB], col: Int, row: Int) -> BandRGB {
+        guard let i = BandLayout.spot.firstIndex(where: { $0.col == col && $0.row == row }), i < leds.count else { return .off }
+        return leds[i]
+    }
+
+    /// A lit LED's colour on the diffuser (an unlit one shows the pale shell).
+    private static func ringColor(_ c: BandRGB) -> Color {
+        if c.isOff { return shell }
+        let d = c.display
+        let m: Double = max(d.r, max(d.g, d.b))
+        // Dim LEDs let the shell show through, so mix toward it as the level drops.
+        let k: Double = min(1, m * 1.15)
+        return Color(red: d.r / max(m, 0.001) * k + 0.86 * (1 - k),
+                     green: d.g / max(m, 0.001) * k + 0.84 * (1 - k),
+                     blue: d.b / max(m, 0.001) * k + 0.82 * (1 - k))
+    }
+
+    static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool) {
+        let s: CGFloat = min(size.width, size.height)
+        let ox: CGFloat = (size.width - s) / 2
+        let oy: CGFloat = (size.height - s) / 2
+        let pad: CGFloat = spill ? s * 0.07 : 0
+        let outer = CGRect(x: ox + pad, y: oy + pad, width: s - 2 * pad, height: s - 2 * pad)
+        let w: CGFloat = outer.width
+        let ringW: CGFloat = w * 0.13
+        let inner = outer.insetBy(dx: ringW, dy: ringW)
+        let outerPath = Path(roundedRect: outer, cornerRadius: w * 0.30, style: .continuous)
+        let innerPath = Path(roundedRect: inner, cornerRadius: w * 0.21, style: .continuous)
+        let center = CGPoint(x: outer.midX, y: outer.midY)
+
+        // Corner colours, clockwise from top-right, blended round the ring by a conic gradient.
+        let tr = led(leds, col: 2, row: 0), br = led(leds, col: 2, row: 2)
+        let bl = led(leds, col: 0, row: 2), tl = led(leds, col: 0, row: 0)
+        let ring = Gradient(stops: [
+            .init(color: ringColor(tr), location: 0.0),
+            .init(color: ringColor(br), location: 0.25),
+            .init(color: ringColor(bl), location: 0.5),
+            .init(color: ringColor(tl), location: 0.75),
+            .init(color: ringColor(tr), location: 1.0),
+        ])
+        let conic = GraphicsContext.Shading.conicGradient(ring, center: center, angle: .degrees(-45))
+        let anyLit: Bool = !(tr.isOff && br.isOff && bl.isOff && tl.isOff)
+
+        // Light spilling onto whatever the band rests on.
+        if spill && anyLit {
+            ctx.drawLayer { l in
+                l.addFilter(.blur(radius: w * 0.07))
+                l.opacity = 0.75
+                l.fill(outerPath, with: conic)
+            }
+        }
+        // The diffuser ring, brightest along its middle line.
+        ctx.fill(outerPath, with: conic)
+        ctx.drawLayer { l in
+            l.addFilter(.blur(radius: ringW * 0.35))
+            l.opacity = 0.55
+            l.stroke(Path(roundedRect: outer.insetBy(dx: ringW * 0.5, dy: ringW * 0.5), cornerRadius: w * 0.25, style: .continuous),
+                     with: .color(.white), lineWidth: ringW * 0.25)
+        }
+
+        // The raised face.
+        ctx.fill(innerPath, with: .linearGradient(Gradient(colors: [faceTop, faceBottom]),
+                                                 startPoint: CGPoint(x: inner.midX, y: inner.minY),
+                                                 endPoint: CGPoint(x: inner.midX, y: inner.maxY)))
+        ctx.stroke(innerPath, with: .color(Color.black.opacity(0.18)), lineWidth: max(1, w * 0.008))
+
+        // Mickey-head silhouette: head and two ears, recessed into the face.
+        let iw: CGFloat = inner.width
+        let head = CGRect(x: inner.midX - iw * 0.22, y: inner.minY + iw * 0.36, width: iw * 0.44, height: iw * 0.44)
+        let earR: CGFloat = iw * 0.13
+        let earL = CGRect(x: inner.midX - iw * 0.30 - earR, y: inner.minY + iw * 0.24 - earR, width: earR * 2, height: earR * 2)
+        let earRt = CGRect(x: inner.midX + iw * 0.30 - earR, y: inner.minY + iw * 0.24 - earR, width: earR * 2, height: earR * 2)
+        let mickey: Path = Path(ellipseIn: head).union(Path(ellipseIn: earL)).union(Path(ellipseIn: earRt))
+
+        // The core LED glowing up through the silhouette.
+        let core: BandRGB = led(leds, col: 1, row: 1)
+        if !core.isOff {
+            let c = Color(bandRGB: core)
+            ctx.drawLayer { l in
+                l.clip(to: mickey)
+                l.addFilter(.blur(radius: iw * 0.06))
+                l.fill(Path(ellipseIn: head.insetBy(dx: -iw * 0.05, dy: -iw * 0.05)),
+                       with: .radialGradient(Gradient(colors: [c, c.opacity(0.55), c.opacity(0)]),
+                                             center: CGPoint(x: head.midX, y: head.midY - iw * 0.04),
+                                             startRadius: 0, endRadius: iw * 0.30))
+            }
+        }
+        // Engraved outline.
+        ctx.stroke(mickey, with: .color(engrave.opacity(0.85)), lineWidth: max(1, iw * 0.022))
+        ctx.stroke(mickey.offsetBy(dx: 0, dy: max(0.5, iw * 0.006)), with: .color(Color.white.opacity(0.35)), lineWidth: max(0.5, iw * 0.008))
+    }
+}

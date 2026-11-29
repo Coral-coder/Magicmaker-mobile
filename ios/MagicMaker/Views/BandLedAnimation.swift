@@ -204,7 +204,9 @@ enum BandLedAnimation {
 
 extension Color {
     /// A band LED colour exactly as the band's frames store it (8-bit linear RGB, no gamma).
+    /// The LED as it looks on the band (BandRGB.display: perceived brightness, rich hue).
     init(bandRGB c: BandRGB) {
-        self.init(red: Double(c.r) / 255.0, green: Double(c.g) / 255.0, blue: Double(c.b) / 255.0)
+        let d = c.display
+        self.init(red: d.r, green: d.g, blue: d.b)
     }
 }

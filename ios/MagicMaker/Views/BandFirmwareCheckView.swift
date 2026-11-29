@@ -50,6 +50,12 @@ struct BandFirmwareCheckView: View {
     let hex: String
     @ObservedObject private var service = BandFirmwareService.shared
     @AppStorage("bandFirmwareRssi") private var rssi: Int = -50
+    /// Run what will actually be transmitted (Settings → STRIP CC03).
+    @AppStorage(PacketFilters.stripCC03Key) private var stripCC03: Bool = false
+    private var sentHex: String {
+        let c = HexUtils.canonicalHex(hex)
+        return stripCC03 ? PacketFilters.stripCC03(c) : c
+    }
     @State private var verdict: BandVerdict? = nil
     @State private var error: String? = nil
     @State private var start: Date = Date()
@@ -77,12 +83,12 @@ struct BandFirmwareCheckView: View {
         .padding(8)
         .background(MMTheme.panel)
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
-        .task(id: "\(hex)|\(rssi)") { await refresh() }
+        .task(id: "\(sentHex)|\(rssi)") { await refresh() }
     }
 
     private func refresh() async {
         guard !hex.isEmpty else { verdict = nil; return }
-        switch await service.verdict(hex: hex, rssi: rssi) {
+        switch await service.verdict(hex: sentHex, rssi: rssi) {
         case .success(let v): verdict = v; error = nil; start = Date()
         case .failure(let e): verdict = nil; error = String(describing: e)
         }
@@ -134,23 +140,7 @@ struct BandFirmwareCheckView: View {
     private var face: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (ctx: TimelineViewDefaultContext) in
             let leds: [BandRGB] = ledsNow(ctx.date)
-            Canvas { g, size in
-                let s: CGFloat = min(size.width, size.height)
-                let body = Path(roundedRect: CGRect(x: 0, y: 0, width: s, height: s), cornerRadius: s * 0.18)
-                g.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
-                g.stroke(body, with: .color(MMTheme.panelLine), lineWidth: 1)
-                let pos: [CGFloat] = [s * 0.22, s * 0.5, s * 0.78]
-                let r: CGFloat = s * 0.09
-                for (i, spot) in BandLayout.spot.enumerated() {
-                    let c: BandRGB = i < leds.count ? leds[i] : BandRGB.off
-                    let p = CGPoint(x: pos[spot.col], y: pos[spot.row])
-                    let color: Color = c.isOff ? Color(red: 0.08, green: 0.14, blue: 0.23) : Color(bandRGB: c)
-                    if !c.isOff {
-                        g.fill(Path(ellipseIn: CGRect(x: p.x - r * 2.2, y: p.y - r * 2.2, width: r * 4.4, height: r * 4.4)), with: .color(color.opacity(0.3)))
-                    }
-                    g.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
-                }
-            }
+            BandFaceView(leds: leds)
         }
     }
 

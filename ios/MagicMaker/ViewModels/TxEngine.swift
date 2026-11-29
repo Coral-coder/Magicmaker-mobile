@@ -1127,7 +1127,8 @@ final class TxEngine: ObservableObject {
     /// calls it with nil at once. `fixedMs` puts the packet on air for exactly that long (replay);
     /// without it the time follows the kind of packet.
     private func sendPacket(_ hex: String, durationMs fixedMs: Int? = nil, raw: Bool = false, _ done: @escaping (String?) -> Void) {
-        let canonical = HexUtils.canonicalHex(hex)
+        // Settings → STRIP CC03 (PacketFilters): applied to everything that goes on air.
+        let canonical = PacketFilters.forTransmit(HexUtils.canonicalHex(hex))
         if let reason = HexUtils.legacyAdvertiseRejectReason(canonical) {
             finishSend(done, failure: reason, afterMs: 0)
             return

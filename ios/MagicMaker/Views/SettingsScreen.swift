@@ -46,6 +46,8 @@ struct SettingsScreen: View {
     @EnvironmentObject var store: MagicStore
 
     @State private var collapsed: Bool = SettingsScreenPrefs.loadTransmissionCollapsed()
+    /// STRIP CC03 (PacketFilters): drop CC03 records from every packet before it is transmitted.
+    @AppStorage(PacketFilters.stripCC03Key) private var stripCC03: Bool = false
     @State private var preambleMs: Double = Double(TransmitTiming.defaultWakeupPreludeMs)
     @State private var burstMs: Double = Double(TransmitTiming.commandBurstMs)
     @State private var starlightMs: Double = Double(TransmitTiming.starlightBurstMs)
@@ -137,6 +139,12 @@ struct SettingsScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
+            stripCC03Row
+                .padding(.top, 4)
+            Text("Removes CC03 records before sending. On the band, a CC03 ahead of an effect raises its minimum signal from -90 to -31 dBm, so the effect only plays a few centimetres away.")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
             strengthBlock
                 .padding(.top, 4)
             preambleSlider
@@ -175,6 +183,19 @@ struct SettingsScreen: View {
                 .labelsHidden()
                 .tint(MMTheme.cyan)
                 .accessibilityLabel("TX mode interleave")
+        }
+    }
+
+    private var stripCC03Row: some View {
+        HStack(spacing: 6) {
+            Text(stripCC03 ? "STRIP CC03: ON" : "STRIP CC03: OFF")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(stripCC03 ? MMTheme.cyan : MMTheme.textDim)
+            Spacer(minLength: 4)
+            Toggle("", isOn: $stripCC03)
+                .labelsHidden()
+                .tint(MMTheme.cyan)
+                .accessibilityLabel("Strip CC03 records before transmitting")
         }
     }
 

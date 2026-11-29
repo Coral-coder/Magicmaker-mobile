@@ -11,6 +11,7 @@ struct MagicBandPage: View {
     @EnvironmentObject private var model: WatchModel
     @Environment(\.isLuminanceReduced) private var reduced: Bool
     @StateObject private var scanner = WatchBandScanner()
+    @State private var awake = WatchAwakeSession()
 
     var body: some View {
         let ink = WatchInk(model.theme, reduced: reduced)
@@ -31,8 +32,8 @@ struct MagicBandPage: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { scanner.start() }
-        .onDisappear { scanner.stop() }
+        .onAppear { scanner.start(); awake.start() }
+        .onDisappear { scanner.stop(); awake.stop() }
     }
 
     /// Milliseconds into the current pass of the effect. It loops (the whole effect, then a short
@@ -42,38 +43,11 @@ struct MagicBandPage: View {
         return ms % max(1, play.timeline.totalMs + WatchBandPlay.loopGapMs)
     }
 
-    /// The whole screen as the band's face: a rounded body filling the watch, the core in the
-    /// centre and the four corner LEDs (BandLayout, the same positions BandPreviewView draws).
+    /// The whole screen as the band's face, drawn as the real band looks (BandFaceView: the diffuser
+    /// ring blending the four corner LEDs, the core glowing through the Mickey silhouette).
     private func face(leds: [BandRGB]) -> some View {
-        Canvas { ctx, canvas in
-            let w: CGFloat = canvas.width
-            let h: CGFloat = canvas.height
-            let s: CGFloat = min(w, h)
-            let rect = CGRect(x: 0, y: 0, width: w, height: h)
-            let dim = Color(red: 0.08, green: 0.14, blue: 0.23)
-            let ledR: CGFloat = s * 0.15
-            let inset: CGFloat = s * 0.19
-
-            let body = Path(roundedRect: rect, cornerRadius: s * 0.26)
-            ctx.fill(body, with: .color(Color(red: 0.03, green: 0.05, blue: 0.09)))
-            ctx.stroke(body, with: .color(Color(red: 0.12, green: 0.22, blue: 0.37)), lineWidth: s * 0.01)
-
-            // LED0 = the centre core, LED1…4 = the corners clockwise from top-right (BandLayout).
-            let xs: [CGFloat] = [inset, w / 2, w - inset]
-            let ys: [CGFloat] = [inset, h / 2, h - inset]
-            let points: [CGPoint] = BandLayout.spot.map { CGPoint(x: xs[$0.col], y: ys[$0.row]) }
-            for (z, p) in points.enumerated() {
-                let led: BandRGB = z < leds.count ? leds[z] : BandRGB.off
-                let c: Color = led.isOff ? dim : Color(bandRGB: led)
-                if !led.isOff {
-                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR * 2.2, y: p.y - ledR * 2.2,
-                                                    width: ledR * 4.4, height: ledR * 4.4)),
-                             with: .color(c.opacity(0.30)))
-                }
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - ledR, y: p.y - ledR,
-                                                width: ledR * 2, height: ledR * 2)), with: .color(c))
-            }
-        }
+        BandFaceView(leds: leds)
+            .padding(2)
     }
 
     /// A compact bottom caption: the received effect. A scrim keeps it readable over lit LEDs.

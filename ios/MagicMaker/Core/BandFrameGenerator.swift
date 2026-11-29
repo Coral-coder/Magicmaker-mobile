@@ -42,6 +42,18 @@ struct BandRGB: Equatable {
     var isOff: Bool { r == 0 && g == 0 && b == 0 }
 
     var hex6: String { String(format: "%02x%02x%02x", r, g, b) }
+
+    /// How this LED value looks on the band, as display RGB 0...1. The band drives its LEDs with
+    /// linear PWM and the eye sees brightness roughly as a 1/2.2 power, so a dim LED value still
+    /// glows (level = (max/255)^(1/2.2)); the hue keeps the LED's channel ratios, deepened a little
+    /// (ratio^1.35) the way the saturated diffuser reads in person instead of a pale screen colour.
+    var display: (r: Double, g: Double, b: Double) {
+        let m: Double = Double(max(r, max(g, b)))
+        if m == 0 { return (0, 0, 0) }
+        let level: Double = pow(m / 255.0, 1.0 / 2.2)
+        func ch(_ v: UInt8) -> Double { pow(Double(v) / m, 1.35) * level }
+        return (ch(r), ch(g), ch(b))
+    }
 }
 
 /// Where each of the band's five LEDs sits on its face, as (column, row) in a 3 x 3 grid

@@ -560,7 +560,9 @@ enum VFDColors {
         let loop: Double = Double(max(1, tl.totalMs + 800))
         let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
         return tl.leds(atMs: ms).map { (c: BandRGB) -> VFDRGB? in
-            c.isOff ? nil : VFDRGB(unitRed: Double(c.r) / 255.0, green: Double(c.g) / 255.0, blue: Double(c.b) / 255.0)
+            if c.isOff { return nil }
+            let d = c.display   // as the LED looks on the band (perceived brightness, rich hue)
+            return VFDRGB(unitRed: d.r, green: d.g, blue: d.b)
         }
     }
 

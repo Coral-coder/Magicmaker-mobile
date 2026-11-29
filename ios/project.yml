@@ -89,6 +89,7 @@ targets:
       - path: MagicMaker/Core/StarlightColors.swift
       - path: MagicMaker/Core/StarlightSerial.swift
       - path: MagicMaker/Views/BandLedAnimation.swift
+      - path: MagicMaker/Views/BandFaceView.swift
       - path: MagicMaker/Views/StarlightPalette.swift
     settings:
       base:

@@ -4,6 +4,10 @@
 <dict>
 	<key>WKApplication</key>
 	<true/>
+	<key>WKBackgroundModes</key>
+	<array>
+		<string>mindfulness</string>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>MagicMaker uses Bluetooth so the MAGICBAND+ screen can light up in response to Disney effect broadcasts nearby, like a MagicBand.</string>
 </dict>

@@ -145,6 +145,10 @@
 		9A0D069B009324A5B0FA9D7D /* BandFirmwareImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */; };
 		9C0747B8A7BF36DA225D4BEE /* BandFirmwareRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */; };
 		737E4C35F350217A9E37ECBB /* BandFirmwareCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */; };
+		3F90B832A9BB46FF800C4181 /* BandFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D943DFA43697430932A2A111 /* BandFaceView.swift */; };
+		CB1AEB30A2916D25C893900B /* BandFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D943DFA43697430932A2A111 /* BandFaceView.swift */; };
+		613ED0B210DAB8DB3A377E89 /* PacketFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */; };
+		A0D822D747124413015C071F /* WatchAwakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -297,6 +301,9 @@
 		A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareImage.swift; sourceTree = "<group>"; };
 		006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareRunner.swift; sourceTree = "<group>"; };
 		34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareCheckView.swift; sourceTree = "<group>"; };
+		D943DFA43697430932A2A111 /* BandFaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceView.swift; sourceTree = "<group>"; };
+		CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketFilters.swift; sourceTree = "<group>"; };
+		B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAwakeSession.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -410,6 +417,7 @@
 				E719F6D0AF5E5FD797A1FB50 /* CortexMVFP.swift */,
 				A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */,
 				006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */,
+				CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -503,6 +511,7 @@
 				305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */,
 				AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */,
 				34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */,
+				D943DFA43697430932A2A111 /* BandFaceView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -533,6 +542,7 @@
 				05004E7006D02C6B797383A8 /* Assets.xcassets */,
 				AF6688EF49A0E2B2A5946E53 /* Info.plist */,
 				21F4766C28286334D6F0BB8F /* WatchBandScanner.swift */,
+				B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */,
 			);
 			path = MagicMakerWatch;
 			sourceTree = "<group>";
@@ -753,6 +763,8 @@
 				9A0D069B009324A5B0FA9D7D /* BandFirmwareImage.swift in Sources */,
 				9C0747B8A7BF36DA225D4BEE /* BandFirmwareRunner.swift in Sources */,
 				737E4C35F350217A9E37ECBB /* BandFirmwareCheckView.swift in Sources */,
+				3F90B832A9BB46FF800C4181 /* BandFaceView.swift in Sources */,
+				613ED0B210DAB8DB3A377E89 /* PacketFilters.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -783,6 +795,8 @@
 				19966754D14D28C5BE8900D3 /* WatchBandScanner.swift in Sources */,
 				8E08C87D82D9B92020051735 /* BandFrameGenerator.swift in Sources */,
 				1AC932E4644331F57A392436 /* BandEngine.swift in Sources */,
+				CB1AEB30A2916D25C893900B /* BandFaceView.swift in Sources */,
+				A0D822D747124413015C071F /* WatchAwakeSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
