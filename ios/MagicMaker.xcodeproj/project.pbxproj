@@ -136,6 +136,15 @@
 		71914CBE6A03AEDC50EE5455 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
 		1AC932E4644331F57A392436 /* BandEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD64C04E0CEB354BED93696D /* BandEngine.swift */; };
 		05C3C87C6C3A3F07E8439119 /* 61.gbl in Resources */ = {isa = PBXBuildFile; fileRef = 191CC80A0B65432027607F27 /* 61.gbl */; };
+		2545A90E947E5F743D241A2A /* CortexM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CB80DA012F5AF87CC1470CC /* CortexM.swift */; };
+		D065F4621FAA3373BD166B0D /* CortexMDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3522175D149E10B2A7BAAB39 /* CortexMDecoder.swift */; };
+		7D6F2D6021764FB9922EA56D /* CortexMExecute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0647DF4EC879D66E5E0A31AB /* CortexMExecute.swift */; };
+		0C9062B44DE8B6EC09A88B9A /* CortexMMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8C1353C4FC93B55EE8DEAF /* CortexMMemory.swift */; };
+		1789E21ED3EFC82FFF22A3C1 /* CortexMSoftFloat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6859CFFDD864DD9026054F /* CortexMSoftFloat.swift */; };
+		FA43FAD933BBCF17E0A2C587 /* CortexMVFP.swift in Sources */ = {isa = PBXBuildFile; fileRef = E719F6D0AF5E5FD797A1FB50 /* CortexMVFP.swift */; };
+		9A0D069B009324A5B0FA9D7D /* BandFirmwareImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */; };
+		9C0747B8A7BF36DA225D4BEE /* BandFirmwareRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */; };
+		737E4C35F350217A9E37ECBB /* BandFirmwareCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -279,6 +288,15 @@
 		6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFrameGenerator.swift; sourceTree = "<group>"; };
 		FD64C04E0CEB354BED93696D /* BandEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandEngine.swift; sourceTree = "<group>"; };
 		191CC80A0B65432027607F27 /* 61.gbl */ = {isa = PBXFileReference; lastKnownFileType = file; name = 61.gbl; path = ../firmware/61.gbl; sourceTree = SOURCE_ROOT; };
+		8CB80DA012F5AF87CC1470CC /* CortexM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexM.swift; sourceTree = "<group>"; };
+		3522175D149E10B2A7BAAB39 /* CortexMDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexMDecoder.swift; sourceTree = "<group>"; };
+		0647DF4EC879D66E5E0A31AB /* CortexMExecute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexMExecute.swift; sourceTree = "<group>"; };
+		6F8C1353C4FC93B55EE8DEAF /* CortexMMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexMMemory.swift; sourceTree = "<group>"; };
+		3D6859CFFDD864DD9026054F /* CortexMSoftFloat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexMSoftFloat.swift; sourceTree = "<group>"; };
+		E719F6D0AF5E5FD797A1FB50 /* CortexMVFP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexMVFP.swift; sourceTree = "<group>"; };
+		A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareImage.swift; sourceTree = "<group>"; };
+		006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareRunner.swift; sourceTree = "<group>"; };
+		34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFirmwareCheckView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -384,6 +402,14 @@
 				44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */,
 				6547157EB9AD9B83102FA04E /* BandFrameGenerator.swift */,
 				FD64C04E0CEB354BED93696D /* BandEngine.swift */,
+				8CB80DA012F5AF87CC1470CC /* CortexM.swift */,
+				3522175D149E10B2A7BAAB39 /* CortexMDecoder.swift */,
+				0647DF4EC879D66E5E0A31AB /* CortexMExecute.swift */,
+				6F8C1353C4FC93B55EE8DEAF /* CortexMMemory.swift */,
+				3D6859CFFDD864DD9026054F /* CortexMSoftFloat.swift */,
+				E719F6D0AF5E5FD797A1FB50 /* CortexMVFP.swift */,
+				A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */,
+				006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -476,6 +502,7 @@
 				0718293A4B5C6D7E8FB011 /* PairingQRScannerView.swift */,
 				305AFA330BEBF63A275DB3C0 /* BandLedAnimation.swift */,
 				AA0DCC30A3B289EEE98F1F4B /* StarlightPalette.swift */,
+				34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -717,6 +744,15 @@
 				F5B400145760321F6FD3AEDF /* BandEffectModelDecode.swift in Sources */,
 				DAB477EC4FE2CB999873A424 /* BandFrameGenerator.swift in Sources */,
 				71914CBE6A03AEDC50EE5455 /* BandEngine.swift in Sources */,
+				2545A90E947E5F743D241A2A /* CortexM.swift in Sources */,
+				D065F4621FAA3373BD166B0D /* CortexMDecoder.swift in Sources */,
+				7D6F2D6021764FB9922EA56D /* CortexMExecute.swift in Sources */,
+				0C9062B44DE8B6EC09A88B9A /* CortexMMemory.swift in Sources */,
+				1789E21ED3EFC82FFF22A3C1 /* CortexMSoftFloat.swift in Sources */,
+				FA43FAD933BBCF17E0A2C587 /* CortexMVFP.swift in Sources */,
+				9A0D069B009324A5B0FA9D7D /* BandFirmwareImage.swift in Sources */,
+				9C0747B8A7BF36DA225D4BEE /* BandFirmwareRunner.swift in Sources */,
+				737E4C35F350217A9E37ECBB /* BandFirmwareCheckView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -60,6 +60,7 @@ struct LabScreen: View {
     private var labScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                BandFirmwareCheckView(hex: previewHex)
                 builderGroup
                 editGroup
                 extrasGroup
