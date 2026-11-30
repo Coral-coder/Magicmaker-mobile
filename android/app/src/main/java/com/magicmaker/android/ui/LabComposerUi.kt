@@ -43,6 +43,7 @@ import com.magicmaker.android.core.BandLayout
 import com.magicmaker.android.core.BandMotion
 import com.magicmaker.android.core.BandParam
 import com.magicmaker.android.core.BandParams
+import com.magicmaker.android.core.BandScenes
 import com.magicmaker.android.core.HexUtils
 import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.core.ProgramStep
@@ -91,7 +92,7 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
         if (hasEffect) {
             ColoursSection(packet, help, { help = it }, { message = it }, ::apply)
-            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) })
+            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, say = { message = it }, apply = ::apply, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) })
             TimingSection(packet, help, { help = it }, ::apply)
             BuzzSection(packet, help, { help = it }, ::apply)
             ReachSection(packet, help, { help = it }, ::apply)
@@ -262,6 +263,7 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
 
 @Composable
 private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit,
+                          say: (String) -> Unit, apply: (String?, String) -> Unit,
                           setParam: (Int, Int, Int?, String) -> Unit) {
     val motion = remember(packet) { BandComposer.motion(packet) }
     val facts = remember(packet) { BandMotion.facts(packet) }
@@ -287,6 +289,7 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
                 Text("TAP TO SEE EVERY MOTION PLAY", style = techLabel(), color = AppColors.CyanDim)
             }
         }
+        ScenesRows(packet, say, apply)
         // What the motion sets up, in words: one row per parameter it changed.
         if (facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -298,6 +301,62 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
             }
         }
     }
+}
+
+private fun sceneOptions(last: Boolean, removable: Boolean): List<Pair<Int, String>> {
+    val out = ArrayList<Pair<Int, String>>()
+    for (h in BandScenes.holdChoices(last)) out.add(h to ("Hold " + BandScenes.holdText(h)))
+    if (removable) out.add(-1 to "Remove this scene")
+    return out
+}
+
+/** SCENES: a looping sequence of looks, each held for a while. */
+@Composable
+private fun ScenesRows(packet: String, say: (String) -> Unit, apply: (String?, String) -> Unit) {
+    val scenes = remember(packet) { BandScenes.scenes(packet) }
+    if (scenes != null) {
+        scenes.forEachIndexed { n, scene ->
+            val last = n == scenes.size - 1
+            val options = sceneOptions(last, removable = scenes.size > 1)
+            ChoiceRow("Scene ${n + 1} of ${scenes.size}", "Hold " + BandScenes.holdText(scene.hold), options, scene.hold) { picked ->
+                val edit = scenes.toMutableList()
+                if (picked == -1) edit.removeAt(n) else edit[n] = scene.copy(hold = picked)
+                apply(BandScenes.setting(packet, edit),
+                    if (picked == -1) "Scene removed" else "Scene ${n + 1}: hold " + BandScenes.holdText(picked))
+            }
+            val step = BandScenes.colourStep(packet, n)
+            if (step != null) {
+                step.fields.filter { it.kind == StepField.Kind.palette }.forEach { f ->
+                    LabPaletteStrip("Scene ${n + 1} · " + f.label, BandComposer.value(packet, step, f) ?: 0) { picked ->
+                        apply(BandComposer.setting(packet, step, f, picked), "Scene ${n + 1}: " + BandBlocks.colourLabel(picked))
+                    }
+                }
+            }
+        }
+        SceneButton("+ ADD SCENE") {
+            val edit = scenes.toMutableList()
+            scenes.lastOrNull()?.let { tail -> edit.add(BandScenes.Scene(BandScenes.variation(tail.colour), tail.hold)) }
+            val next = BandScenes.setting(packet, edit)
+            if (next != null) apply(next, "Scene ${edit.size} added")
+            else say("No room: a sequence is 19 bytes at most — use one-colour scenes for up to six")
+        }
+    } else {
+        SceneButton("MAKE A SCENE SEQUENCE") {
+            val next = BandScenes.starting(packet)
+            if (next != null) apply(next, "Two scenes that take turns — set each one's colours and time below")
+            else say("These colours are too long for a sequence — pick a simpler layout first")
+        }
+    }
+}
+
+@Composable
+private fun SceneButton(title: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+            .border(1.dp, AppColors.CyanDim, RoundedCornerShape(5.dp))
+            .clickable(onClick = onClick).padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(title, style = techLabel(), color = AppColors.Cyan) }
 }
 
 // MARK: parameters

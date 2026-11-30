@@ -214,7 +214,11 @@ object BandBlocks {
             var at = 0
             if (b.isNotEmpty() && (b[0].toInt() and 0xF8) == 0x58) at = (b[0].toInt() and 0x07) + 2
             val known = if (at + 1 < b.size && (b[at].toInt() and 0xFF) == 0x48) builtIn(b[at + 1].toInt() and 0xFF) else null
-            if (known != null) known.name + ", adjusted" else "Custom"
+            if (known != null) known.name + ", adjusted"
+            // A wait first and a wait-and-loop last: a sequence of scenes.
+            else if (b.isNotEmpty() && ((b[0].toInt() and 0xF0) == 0xF0 || (b[0].toInt() and 0xFF) == 0x44) &&
+                b.size >= 4 && (b[b.size - 2].toInt() and 0xFF) == 0x45) "Scene sequence"
+            else "Custom"
         }
     }
 

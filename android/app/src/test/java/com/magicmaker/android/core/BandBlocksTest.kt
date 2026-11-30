@@ -380,6 +380,62 @@ class BandBlocksTest {
         assertEquals("short hex rejected", null, BandComposer.slotRGB("12"))
     }
 
+    // 10. Scenes: a sequence reads back, plays each look for its hold, loops, and keeps the buzz.
+    @Test
+    fun scenesReadBackPlayEachLookForItsHoldLoopAndKeepTheBuzz() {
+        val bases = listOf("8301E90900250FB5B2B9B6A4B0", "8301E90500250EFBB0", "8301E90600250F5B55B0",
+            "8301E1E0E9070025480F8830B3".replace("E1E0", "E100"))
+        for (base in bases) {
+            val two = BandScenes.starting(base)
+            val sc = two?.let { BandScenes.scenes(it) }
+            assertNotNull("starting $base", sc)
+            two!!; sc!!
+            assertTrue("two scenes from $base: $sc", sc.size == 2 && sc[0].hold == 5 && sc[1].hold == 6)
+            assertEquals("buzz kept", BandComposer.buzz(base), BandComposer.buzz(two))
+            assertTrue("sequence $two plays and moves", BandCheck.check(two).plays && BandCheck.check(two).moves)
+            assertEquals("named", "Scene sequence", BandBlocks.motionName(BandComposer.motion(two)))
+            // Every hold option reads back as the band will use it.
+            for (h in BandScenes.holdOptions) {
+                for (at in 0 until 2) {
+                    val edit = sc.toMutableList()
+                    edit[at] = edit[at].copy(hold = h)
+                    val e = BandScenes.setting(two, edit)
+                    val back = e?.let { BandScenes.scenes(it) }
+                    assertNotNull("hold $h nil", back)
+                    back!!
+                    assertEquals("hold $h at $at", BandScenes.roundedHold(h, last = at == 1), back[at].hold)
+                    assertEquals("other scene kept", sc[1 - at], back[1 - at])
+                }
+            }
+            // The frames follow the holds: scene 1 for 5 steps, scene 2 for 6, then scene 1 again.
+            val frames = BandComposer.locate(two)?.let { BandFrameGenerator.timeline(it.body) }?.main
+            assertTrue("sequence render", frames != null && frames.size >= 12)
+            frames!!
+            // A hold counts 0.1 s engine ticks, whatever the speed setting.
+            fun at(ms: Int): List<BandRGB> {
+                var t = 0
+                for (f in frames) { if (ms < t + f.durationMs) return f.leds; t += f.durationMs }
+                return frames[frames.size - 1].leds
+            }
+            assertTrue("holds in frames of $two", at(0) == at(450) && at(500) == at(1050) && at(1100) == at(0))
+            assertTrue("scene 2 differs in $two", at(450) != at(500))
+        }
+        // Six one-colour scenes fit; a seventh does not.
+        val many = ArrayList<BandScenes.Scene>()
+        for (c in listOf(0xE4, 0xF5, 0xFB, 0xE6, 0xF2, 0xF9)) many.add(BandScenes.Scene(byteArrayOf(0x0E, c.toByte()), 2))
+        val six = BandScenes.setting("8301E90500250EFBB0", many)
+        val frames = six?.let { BandComposer.locate(it) }?.let { BandFrameGenerator.timeline(it.body) }?.main
+        assertNotNull("six scenes nil", frames)
+        val seen = ArrayList<List<BandRGB>>()
+        for (f in frames!!) if (!seen.contains(f.leds)) seen.add(f.leds)
+        assertEquals("six scenes show six looks", 6, seen.size)
+        assertEquals("six scenes read back", 6, BandScenes.scenes(six!!)?.size)
+        many.add(BandScenes.Scene(byteArrayOf(0x0E, 0xE8.toByte()), 2))
+        assertEquals("seven scenes do not fit", null, BandScenes.setting("8301E90500250EFBB0", many))
+        assertEquals("a plain look is not a sequence", null, BandScenes.scenes("8301E90900250FB5B2B9B6A4B0"))
+        assertEquals("rotate is not a sequence", null, BandScenes.scenes("8301E90600250EFB30B0"))
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

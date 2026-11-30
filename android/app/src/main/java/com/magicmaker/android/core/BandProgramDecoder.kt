@@ -92,9 +92,141 @@ object BandProgramDecoder {
 
     private data class Ins(val length: Int, val title: String, val detail: String)
 
+    /** An operand as the engine reads it: 80+ is "the value of" a parameter or driver, below that a
+     *  fixed number (the byte doubled). */
+    private fun operandText(v: Int): String {
+        if (v and 0x80 != 0) return BandParams.driverName(v and 0x7F)
+        return "${v * 2}"
+    }
+
+    private val primaries: List<String> = listOf("off", "blue", "green", "cyan", "red", "magenta", "yellow", "white")
+
+    /** The instructions whose behaviour is spelled out exactly from the engine's interpreter. */
+    private fun exact(p: ByteArray, i: Int): Ins? {
+        val op = p[i].toInt() and 0xFF
+        fun b(k: Int): Int = if (i + k < p.size) p[i + k].toInt() and 0xFF else 0
+        val rest = p.size - i
+        return when (op) {
+            0x03, 0x04, 0x05, 0x07, 0x08, in 0x15..0x1F, in 0x35..0x43, 0x49, 0x4B, 0x4D, 0x4F, in 0x90..0x9F, in 0xE0..0xEF ->
+                Ins(rest, "Stop", "${hx(op)} is not an instruction: the band stops reading the program here" +
+                    (if (rest > 1) " and ignores the ${rest - 1} byte(s) after it." else "."))
+            in 0x80..0x8F -> {
+                val kind = op and 7
+                val x = operandText(b(1))
+                val y = operandText(b(2))
+                val test = when (kind) {
+                    0 -> "$x equals $y"
+                    1 -> "$x is less than $y"
+                    2 -> "$x and $y share a set bit"
+                    3 -> "$x or $y is not zero"
+                    4 -> "$y is between $x and ${operandText(b(3))}"
+                    else -> ""
+                }
+                val size = if (kind == 4) 4 else 3
+                if (test.isEmpty()) {
+                    Ins(size, "Condition", if (op and 8 != 0) "Never true: the program stops here." else "Always passes: carries on.")
+                } else {
+                    Ins(size, "Condition", (if (op and 8 != 0) "Carry on only if " else "Stop here if ") + test + ".")
+                }
+            }
+            0x44 -> Ins(2, "Wait", "Hold for ${operandText(b(1))} ticks of 0.1 s, then carry on with the rest (which must sit in the first 19 program bytes).")
+            0x45 -> Ins(2, "Wait and loop", "Hold for ${operandText(b(1))} ticks of 0.1 s, then run the program again from its start.")
+            0x46, 0x47 -> Ins(1, "Wait until", "Hold here; carry on when the condition right after this is met.")
+            0xF0 -> Ins(rest, "Hold forever", "The program rests here for good: what is showing stays" +
+                (if (rest > 1) " and the ${rest - 1} byte(s) after it never run." else "."))
+            in 0xF1..0xFF -> Ins(1, "Wait", "Hold for ${op and 0x0F} tick(s) of 0.1 s, then carry on with the rest (which must sit in the first 19 program bytes).")
+            0x4C, 0x4E -> Ins(if (op == 0x4E) 3 else 2, "Call effect",
+                "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + ".")
+            0x14 -> Ins(rest, "Store effect", "Keep the bytes after the first three on the band as stored effect ${hx(b(2) and 0x7F)} (key ${hx(b(1) and 0x3F)}); a later packet can run it with 48 ${hx(b(2) and 0x7F)}. This packet itself plays nothing.")
+            0x01 -> {
+                val x = b(1)
+                val how = if (x == 0) "freshly at random"
+                else if (x == 0xFF) "from this band's own ID (each band differs, the same every time)"
+                else "to ${operandText(x)} (every band then makes the same \"random\" choices)"
+                Ins(2, "Seed random", "Set the random generator $how.")
+            }
+            0x02 -> Ins(3, "Copy parameter", "${BandParams.name(b(1))} = the value of ${BandParams.driverName(b(2) and 0x7F)} right now.")
+            0x06 -> Ins(3, "Halve toward", "${BandParams.name(b(1))} moves halfway toward ${b(2)}.")
+            0x0A -> {
+                val ctl = b(2)
+                val n = minOf(ctl and 0x0F, 8)
+                val vals = (0 until n).joinToString(" ") { hx(b(3 + it)) }
+                val how = if (ctl and 0x80 != 0) "by the seeded random byte (the same choice until reseeded)"
+                else if (ctl and 0x40 != 0) "by the distance position" else "at random each time"
+                Ins(n + 3, "Pick from list", "${BandParams.name(b(1))} = one of $vals, chosen $how.")
+            }
+            0x0B -> Ins(2, "Set clock", "Jump the motion clock to step ${b(1)}.")
+            0x0C -> Ins(2, "Reset clock", "Engine tick back to 100 ms and the motion clock to step ${b(1)}.")
+            in 0xA0..0xAF -> Ins(1, "Reset clock", "Engine tick back to 100 ms and the motion clock to step ${op and 0x0F}.")
+            0x0D -> Ins(1, "Random clock", "Start the motion clock at a random step and a random moment, so bands drift apart.")
+            0x7C -> Ins(1, "Reset + random clock", "Reset the engine, then start the motion clock at a random step and moment.")
+            0x10 -> Ins(6, "LED order", "The order Rotate and Shuffle use: positions " + (1..5).joinToString(" ") { "${b(it) % 5 + 1}" } + ".")
+            0x13 -> {
+                val cols = (0 until 5).joinToString(" ") { k ->
+                    val x = b(1 + k)
+                    "#" + hx(((x shr 4) and 3) * 85) + hx(((x shr 2) and 3) * 85) + hx((x and 3) * 85)
+                }
+                Ins(6, "Packed RGB", "Centre, then the corners clockwise: $cols (2 bits per channel).")
+            }
+            0x12 -> {
+                val n = b(1) and 0x0F
+                Ins(n + 2, "Gradient colours",
+                    if (n in 1..3) "Gradient C = $n palette colour(s): " + (0 until n).joinToString(", ") { colourName(b(2 + it) and 0x1F) } + "."
+                    else "Needs 1–3 colours; with $n the band changes nothing.")
+            }
+            0x28 -> {
+                val n = b(1) and 0x0F
+                Ins(n + 2, "Gradient RGB",
+                    if (n in 3..9) "Gradient C = ${n / 3} RGB colour(s), three bytes each."
+                    else "Needs 3–9 bytes; with $n the band changes nothing.")
+            }
+            0x29 -> {
+                val n = b(1) and 0x0F
+                val which = if (b(1) and 0x10 != 0) "B" else "A"
+                Ins(n + 2, "Gradient palette",
+                    if (n in 1..5) "Your gradient $which = $n palette colour(s): " + (0 until n).joinToString(", ") { colourName(b(2 + it) and 0x1F) } + "."
+                    else "Needs 1–5 colours; with $n the band changes nothing.")
+            }
+            0x24 -> Ins(1, "Reset engine", "Everything back to idle; all LEDs on colour slot 1, which is black.")
+            0x25 -> Ins(1, "Freeze frame", "Reset the engine but keep what the LEDs show right now as the five slot colours.")
+            0x26 -> Ins(1, "Load defaults", "Parameters back to their idle values; all LEDs on colour slot 1, which is black.")
+            0x27 -> Ins(1, "Engine init", "Does nothing unless followed by 06 04 86 (full engine re-initialise).")
+            0x2C -> Ins(1, "Save frame", "Copy what the LEDs show right now into parameters 23–31 (gradient B and pattern data).")
+            0x2D -> Ins(1, "Restore frame", "Put the frame saved by 2C back as the five slot colours.")
+            0x2A, 0x2B -> Ins(2, "Tap tempo", "Count a tap; on tap ${b(1)} the time since the last one becomes the engine tick" +
+                (if (op == 0x2A) " and the clock restarts." else "."))
+            0x2E, 0x2F -> {
+                val d = b(2).toByte().toInt()
+                Ins(3, "Add to parameter", "${BandParams.name(b(1))} ${if (d < 0) "−" else "+"} ${Math.abs(d)}" +
+                    (if (op == 0x2F) ", stopping at 0 and 255." else ", wrapping round."))
+            }
+            in 0x60..0x67 -> Ins(1, "Quick colour", "Reset the colours, then all five LEDs ${primaries[op and 7]}.")
+            in 0x68..0x6F -> Ins(1, "Quick colour", "Reset the colours, then the top-right LED ${primaries[op and 7]}; the others go dark.")
+            0x71, 0x73, 0x75 -> {
+                val id = 0x37 + (op - 0x71) / 2
+                Ins(1, "Level full", "${BandParams.name(id)} = full.")
+            }
+            0x72, 0x74, 0x76 -> {
+                val id = 0x37 + (op - 0x72) / 2
+                Ins(1, "Level zero", "${BandParams.name(id)} = 0.")
+            }
+            0x77 -> Ins(1, "LED layout", "Each LED shows its own colour slot (centre 1, corners 2–5); centre and corner levels full.")
+            0x78 -> Ins(1, "LED layout", "Centre shows colour slot 1, all four corners slot 2; centre and corner levels full.")
+            0x79 -> Ins(1, "LED layout", "Centre off; top corners show colour slot 2, bottom corners slot 1; levels full.")
+            0x7B -> Ins(2, "Set hold", "${BandParams.name(0x36)} = ${BandParams.valueText(0x36, b(1))}.")
+            in 0xC0..0xCF -> {
+                val n = op and 0x0F
+                val names = (0..n).joinToString(", ") { BandParams.name(b(1) + it) }
+                Ins(n + 3, "Set by pointer", "Write ${n + 1} value(s) to the parameters that $names point at.")
+            }
+            else -> null
+        }
+    }
+
     private fun step(p: ByteArray, i: Int): Ins {
         val op = p[i].toInt() and 0xFF
         fun b(k: Int): Int = if (i + k < p.size) p[i + k].toInt() and 0xFF else 0
+        exact(p, i)?.let { return it }
         return when (op) {
             0x0E -> { val o = b(1); Ins(2, "Solid colour", "${colourName(o and 0x1F)} on ${ledsForField(o shr 5)}") }
             0x0F -> {

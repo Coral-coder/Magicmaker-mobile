@@ -893,3 +893,166 @@ data class BandCheck(
         }
     }
 }
+
+// MARK: - Scenes: a sequence of looks, each held for a while, looping
+
+/**
+ * A program can WAIT and carry on, and wait-and-start-over. That makes a sequence: look 1 for a
+ * few steps, look 2 for a few steps, … and round again. Confirmed on the band's firmware; the
+ * looped part has to fit the band's 19-byte continuation, which `setting` enforces.
+ */
+object BandScenes {
+    class Scene(
+        /** The scene's colour step (0E… / 0F…) and any any-colour writes after it. */
+        val colour: ByteArray,
+        /** How long it shows, in engine ticks of 0.1 s (the speed setting does not change this). */
+        val hold: Int,
+    ) {
+        fun copy(colour: ByteArray = this.colour, hold: Int = this.hold): Scene = Scene(colour, hold)
+        override fun equals(other: Any?): Boolean = other is Scene && colour.contentEquals(other.colour) && hold == other.hold
+        override fun hashCode(): Int = colour.contentHashCode() * 31 + hold
+        override fun toString(): String =
+            "Scene(colour=" + colour.joinToString("") { "%02X".format(it.toInt() and 0xFF) } + ", hold=" + hold + ")"
+    }
+
+    /** The most program bytes a sequence can have: the band resumes from a 19-byte copy. */
+    const val maxBytes: Int = 19
+
+    val holdOptions: List<Int> = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 30, 40, 60, 100)
+
+    /** A hold in words: "0.5 s". */
+    fun holdText(hold: Int): String =
+        if (hold % 10 == 0) "${hold / 10} s" else "%.1f s".format(hold / 10.0)
+
+    /** The hold the band will really use: the last scene (and any hold over 15) counts in twos. */
+    fun roundedHold(hold: Int, last: Boolean): Int {
+        val h = maxOf(1, minOf(254, hold))
+        if (last || h > 15) return maxOf(2, (h + 1) / 2 * 2)
+        return h
+    }
+
+    /** The holds on offer for a scene, as the band will use them (no doubles). */
+    fun holdChoices(last: Boolean): List<Int> {
+        val out = ArrayList<Int>()
+        for (h in holdOptions) {
+            val real = roundedHold(h, last)
+            if (!out.contains(real)) out.add(real)
+        }
+        return out
+    }
+
+    private fun waitBytes(hold: Int, last: Boolean): ByteArray {
+        val h = roundedHold(hold, last)
+        if (last) return byteArrayOf(0x45, (h / 2).toByte())
+        if (h <= 15) return byteArrayOf((0xF0 or h).toByte())
+        return byteArrayOf(0x44, (h / 2).toByte())
+    }
+
+    fun bytes(scenes: List<Scene>): ByteArray {
+        var out = ByteArray(0)
+        scenes.forEachIndexed { n, s -> out += s.colour + waitBytes(s.hold, n == scenes.size - 1) }
+        return out
+    }
+
+    /** Where the sequence sits in the body: after the header, before a trailing buzz. */
+    private fun range(hex: String): Pair<Int, Int>? {
+        val loc = BandComposer.locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        var to = loc.bodyLength
+        val last = BandComposer.steps(hex).lastOrNull()
+        if (last != null && last.start >= 2 && BandComposer.isBuzz(last)) to = last.start
+        return 2 to maxOf(2, to)
+    }
+
+    /** The scenes of the packet, or null when its program is not a plain looping sequence. */
+    fun scenes(hex: String): List<Scene>? {
+        val loc = BandComposer.locate(hex) ?: return null
+        val r = range(hex) ?: return null
+        val body = loc.body
+        val out = ArrayList<Scene>()
+        var colourFrom: Int? = null
+        var done = false
+        for (s in BandComposer.steps(hex)) {
+            if (s.start < r.first || s.start >= r.second) continue
+            if (done) return null
+            val op = body[s.start].toInt() and 0xFF
+            if (BandComposer.isColourStep(s)) {
+                if (colourFrom != null) return null
+                colourFrom = s.start
+            } else if (s.title == "Any colour") {
+                if (colourFrom == null) return null
+            } else if ((op and 0xF0) == 0xF0 || op == 0x44 || op == 0x45) {
+                val from = colourFrom ?: return null
+                var hold = op and 0x0F
+                if (op == 0x44 || op == 0x45) {
+                    if (s.length < 2) return null
+                    val n = body[s.start + 1].toInt() and 0xFF
+                    if (n and 0x80 != 0) return null
+                    hold = n * 2
+                }
+                if (hold < 1) return null
+                out.add(Scene(body.copyOfRange(from, s.start), hold))
+                colourFrom = null
+                if (op == 0x45) done = true
+            } else {
+                return null
+            }
+        }
+        return if (done && out.isNotEmpty()) out else null
+    }
+
+    /**
+     * The packet with its program replaced by this sequence (a trailing buzz stays). null when
+     * there are no scenes or they do not fit.
+     */
+    fun setting(hex: String, scenes: List<Scene>): String? {
+        if (scenes.isEmpty()) return null
+        val r = range(hex) ?: return null
+        val b = bytes(scenes)
+        if (b.size > maxBytes) return null
+        return BandComposer.replacingBody(hex, r.first, r.second, b)
+    }
+
+    /** A second look to start from: the same layout with its colours moved on. */
+    fun variation(of: ByteArray): ByteArray {
+        val out = of.copyOf()
+        if (out.size < 2) return byteArrayOf(0x0E, 0xE4.toByte())
+        fun u(k: Int): Int = out[k].toInt() and 0xFF
+        if (u(0) == 0x0E) {
+            out[1] = ((u(1) and 0xE0) or (((u(1) and 0x1F) + 9) % 0x1C)).toByte()
+            return out.copyOfRange(0, 2)
+        }
+        if (u(0) == 0x0F) {
+            val n = minOf(u(1) shr 5, out.size - 1)
+            if (n >= 2) {
+                // Turn the colours one place round the LEDs.
+                val cols = (1..n).map { u(it) and 0x1F }
+                for (k in 0 until n) out[1 + k] = ((u(1 + k) and 0xE0) or cols[(k + n - 1) % n]).toByte()
+            } else if (n == 1) {
+                out[1] = ((u(1) and 0xE0) or (((u(1) and 0x1F) + 9) % 0x1C)).toByte()
+            }
+            return out.copyOfRange(0, minOf(out.size, 1 + maxOf(1, n)))
+        }
+        return byteArrayOf(0x0E, 0xE4.toByte())
+    }
+
+    /** Turn the packet into a two-scene sequence built from its colours (its motion is replaced). */
+    fun starting(hex: String): String? {
+        val loc = BandComposer.locate(hex) ?: return null
+        var first = byteArrayOf(0x0E, 0xFB.toByte())
+        val cur = BandComposer.colours(hex)
+        if (cur != null) first = loc.body.copyOfRange(cur.step.start, cur.step.start + cur.step.length)
+        return setting(hex, listOf(Scene(first, 5), Scene(variation(first), 6)))
+    }
+
+    /** The step of scene `index`'s colour (for editing its colours through the step's fields). */
+    fun colourStep(hex: String, index: Int): ProgramStep? {
+        var n = 0
+        for (s in BandComposer.steps(hex)) {
+            if (s.start < 2 || !BandComposer.isColourStep(s)) continue
+            if (n == index) return s
+            n += 1
+        }
+        return null
+    }
+}
