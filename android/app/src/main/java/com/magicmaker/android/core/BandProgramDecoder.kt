@@ -277,7 +277,11 @@ object BandProgramDecoder {
             0x33 -> Ins(3, "Band match", "Only continue on a specific band (ignored by generic bands).")
             0x44, 0x45 -> Ins(2, "Wait", "Pause for ${b(1)} motion steps, then carry on.")
             0x46, 0x47 -> Ins(1, "Wait until", "Pause until a condition holds, then carry on.")
-            0x48 -> {
+            0x48 -> if (BandStored.ids.contains(b(1))) {
+                val have = BandStored.known(b(1)) != null
+                Ins(2, "Call effect", "Run ${BandStored.name(b(1))}, the effect stored on the band as ${hx(b(1))}." +
+                    (if (have) "" else " The app has not stored one there: the band ignores the packet unless it has."))
+            } else {
                 val knobs = BandCall.arguments(b(1))
                 val takes = if (knobs.isEmpty()) "" else " Knobs: " + knobs.joinToString(", ") { it.name } + "."
                 Ins(2, "Call effect",

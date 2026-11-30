@@ -1056,3 +1056,95 @@ object BandScenes {
         return null
     }
 }
+
+// MARK: - Stored effects: a program kept on the band for later packets to call
+
+/**
+ * Opcode 14 stores 17 program bytes on the band under an id; any later packet runs them with
+ * `48 <id>` like a built-in. So an effect can be longer than one packet: store the first part,
+ * then send a packet that calls it and adds more. Confirmed on the band's firmware.
+ *
+ * Mirror of iOS BandStored. Core has no store of its own on Android, so this stays pure: what the
+ * app believes the band holds lives in BandEngine, and MagicStore keeps it across launches with
+ * [load] (at start) and [snapshot] (after every [remember]) under [defaultsKey].
+ */
+object BandStored {
+    /** All of the app's stored effects share one key (a different key wipes the band's others). */
+    const val key: Int = 0x01
+    /** The ids on offer: STORED 1…4. */
+    val ids: List<Int> = listOf(0x60, 0x61, 0x62, 0x63)
+    const val size: Int = 17
+    const val defaultsKey: String = "lab.storedEffects.v1"
+
+    fun name(id: Int): String {
+        val n = ids.indexOf(id)
+        if (n >= 0) return "Stored ${n + 1}"
+        return "Stored " + "%02X".format(id)
+    }
+
+    /**
+     * The packet's program (without a trailing buzz) as the 17 bytes to store, padded with
+     * no-ops; null when it is empty or longer than 17 bytes.
+     */
+    fun program(hex: String): ByteArray? {
+        val loc = BandComposer.locate(hex) ?: return null
+        if (loc.bodyLength <= 2) return null
+        var to = loc.bodyLength
+        val last = BandComposer.steps(hex).lastOrNull()
+        if (last != null && last.start >= 2 && BandComposer.isBuzz(last)) to = last.start
+        val b = loc.body.copyOfRange(2, to)
+        if (b.isEmpty() || b.size > size) return null
+        return b.copyOf(size)
+    }
+
+    /** The packet that stores `program` (17 bytes) on the band as `id`. It plays nothing. */
+    fun storePacket(program: ByteArray, id: Int): String? {
+        if (program.size != size) return null
+        val body = byteArrayOf(0x00, 0x25, 0x14, key.toByte(), (id and 0x7F).toByte()) + program
+        return "8301E100E9" + "%02X".format(body.size) + HexUtils.bytesToHex(body).uppercase()
+    }
+
+    /**
+     * `hex` with its program replaced by a call of stored effect `id` (header, buzz, wake record
+     * and guard stay).
+     */
+    fun callPacket(hex: String, id: Int): String? {
+        val loc = BandComposer.locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        var to = loc.bodyLength
+        val last = BandComposer.steps(hex).lastOrNull()
+        if (last != null && last.start >= 2 && BandComposer.isBuzz(last)) to = last.start
+        return BandComposer.replacingBody(hex, 2, maxOf(2, to), byteArrayOf(0x48, (id and 0x7F).toByte()))
+    }
+
+    // What the app believes the band holds (what it has sent), kept across launches by MagicStore.
+
+    /** Take the saved effects (id as decimal text -> 17 bytes as hex), as [snapshot] wrote them. */
+    fun load(saved: Map<String, String>) {
+        val list = ArrayList<BandEngine.StoredEffect>()
+        for (id in ids) {
+            val text = saved[id.toString()] ?: continue
+            val b = HexUtils.hexToBytes(text)
+            if (b.size == size) list.add(BandEngine.StoredEffect(key, id, b))
+        }
+        BandEngine.setStoredEffects(list)
+    }
+
+    /** What to save: id as decimal text -> the 17 bytes as hex. */
+    fun snapshot(): Map<String, String> {
+        val saved = LinkedHashMap<String, String>()
+        for (e in BandEngine.storedEffects()) saved[e.id.toString()] = HexUtils.bytesToHex(e.bytes).uppercase()
+        return saved
+    }
+
+    /** The bytes the app stored under `id`, or null. */
+    fun known(id: Int): ByteArray? = BandEngine.storedEffects().firstOrNull { it.id == id }?.bytes
+
+    /** Record that `program` was sent to the band as `id` (null forgets it). */
+    fun remember(id: Int, program: ByteArray?) {
+        val list = BandEngine.storedEffects().filter { it.id != id }.toMutableList()
+        if (program != null && program.size == size) list.add(BandEngine.StoredEffect(key, id, program))
+        list.sortBy { it.id }
+        BandEngine.setStoredEffects(list)
+    }
+}

@@ -615,6 +615,25 @@ class MagicStore(context: Context) {
     fun getLabHex() = prefs.getString("lab_hex", PacketBuilder.WAKEUP_PING)!!
     fun getLabLabel() = prefs.getString("lab_label", "") ?: ""
 
+    /** The effects the Lab has stored on the band (BandStored.snapshot()): id -> 17 bytes as hex. */
+    fun getStoredEffects(): Map<String, String> {
+        val text = prefs.getString(BandStored.defaultsKey, null) ?: return emptyMap()
+        return try {
+            val o = org.json.JSONObject(text)
+            val out = LinkedHashMap<String, String>()
+            for (k in o.keys()) out[k] = o.optString(k, "")
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveStoredEffects(effects: Map<String, String>) {
+        val o = org.json.JSONObject()
+        effects.forEach { (k, v) -> o.put(k, v) }
+        prefs.edit().putString(BandStored.defaultsKey, o.toString()).apply()
+    }
+
     fun getWakeupPreambleMs(): Int =
         prefs.getInt("wakeup_preamble_ms", TransmitTiming.DEFAULT_WAKEUP_PRELUDE_MS)
             .coerceIn(TransmitTiming.MIN_WAKEUP_PRELUDE_MS, TransmitTiming.MAX_WAKEUP_PRELUDE_MS)
@@ -1565,6 +1584,8 @@ class MagicStore(context: Context) {
     // use the save executor, the sync state and externalAuthoritative declared above.
     init {
         load()
+        // What the Lab stored on the band earlier: the engine plays calls of it from the start.
+        BandStored.load(getStoredEffects())
         if (presets.isEmpty()) {
             presets = PresetCatalog.asMagicPackets().mapIndexed { index, packet ->
                 packet.copy(id = index + 1L)

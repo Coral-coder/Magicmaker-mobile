@@ -207,7 +207,9 @@ object BandBlocks {
         is BandComposer.Motion.still -> "Steady"
         is BandComposer.Motion.rotate -> "Rotate"
         is BandComposer.Motion.shuffle -> "Shuffle"
-        is BandComposer.Motion.builtIn -> builtIn(m.id)?.name ?: ("Built-in " + "%02X".format(m.id))
+        is BandComposer.Motion.builtIn ->
+            if (BandStored.ids.contains(m.id)) BandStored.name(m.id) + " (on the band)"
+            else builtIn(m.id)?.name ?: ("Built-in " + "%02X".format(m.id))
         is BandComposer.Motion.custom -> recipes.firstOrNull { it.bytes.contentEquals(m.raw) }?.name ?: run {
             // A built-in with its knobs turned: name the built-in.
             val b = m.raw

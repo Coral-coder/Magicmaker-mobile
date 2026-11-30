@@ -436,6 +436,46 @@ class BandBlocksTest {
         assertEquals("rotate is not a sequence", null, BandScenes.scenes("8301E90600250EFB30B0"))
     }
 
+    // 11. Stored effects: store, then call - the call plays what was stored; unknown ids do not play.
+    @Test
+    fun storedEffectsStoreThenCallPlaysWhatWasStored() {
+        val look = "8301E100E90A00250FB5B2B9B6A430B3"
+        BandStored.remember(0x60, null)
+        try {
+            val prog = BandStored.program(look)
+            val store = prog?.let { BandStored.storePacket(it, 0x60) }
+            val call = BandStored.callPacket(look, 0x60)
+            assertTrue("stored nil", prog != null && store != null && call != null)
+            prog!!; store!!; call!!
+            assertTrue("store packet fits: $store", prog.size == 17 && HexUtils.legacyAdvertiseRejectReason(store) == null)
+            assertFalse("a store packet plays nothing", BandCheck.check(store).plays)
+            assertFalse("calling an effect that was never stored does not play", BandCheck.check(call).plays)
+            BandStored.remember(0x60, prog)
+            assertTrue("remembered", BandStored.known(0x60).contentEqualsNullable(prog))
+            assertTrue("the call plays once stored: ${BandCheck.check(call).headline}", BandCheck.check(call).plays && BandCheck.check(call).lit)
+            val a = BandComposer.locate(look)
+            val b = BandComposer.locate(call)
+            if (a != null && b != null) {
+                assertEquals("the call plays the stored program",
+                    BandFrameGenerator.timeline(a.body)?.main, BandFrameGenerator.timeline(b.body)?.main)
+            }
+            assertEquals("the call keeps the buzz", 3, BandComposer.buzz(call))
+            assertTrue("named: ${BandBlocks.motionName(BandComposer.motion(call))}",
+                BandBlocks.motionName(BandComposer.motion(call)).contains("Stored 1"))
+            assertEquals("too long to store", null,
+                BandStored.program("8301E91800250FB5B2B9B6A4DE550A7F001E6605324D0A46340F5A1B14"))
+            // The saved form round-trips (Android keeps it in MagicStore).
+            val saved = BandStored.snapshot()
+            BandStored.remember(0x60, null)
+            assertFalse("forgotten again", BandCheck.check(call).plays)
+            BandStored.load(saved)
+            assertTrue("loaded", BandStored.known(0x60).contentEqualsNullable(prog))
+        } finally {
+            BandStored.remember(0x60, null)
+        }
+        assertEquals("nothing left stored", emptyList<BandEngine.StoredEffect>(), BandEngine.storedEffects())
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

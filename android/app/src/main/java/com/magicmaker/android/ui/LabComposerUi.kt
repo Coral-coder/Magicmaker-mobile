@@ -44,6 +44,7 @@ import com.magicmaker.android.core.BandMotion
 import com.magicmaker.android.core.BandParam
 import com.magicmaker.android.core.BandParams
 import com.magicmaker.android.core.BandScenes
+import com.magicmaker.android.core.BandStored
 import com.magicmaker.android.core.HexUtils
 import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.core.ProgramStep
@@ -55,12 +56,22 @@ import com.magicmaker.android.core.StepField
  * / BandBlocks): one packet, a live "what the band will do" verdict, the plain controls (start,
  * colours, motion, timing, buzz, who gets it) and under them every program step, each editable.
  * Mirror of iOS LabComposerPanel. Nothing here transmits; every change hands the whole new packet
- * to [onChange].
+ * to [onChange]. [onSendOther] sends a packet other than the one being built (a "store on the
+ * band" packet): hex, label; [onStoredChange] runs after the app's record of what the band holds
+ * changed, so the caller can save it (BandStored.snapshot()).
  */
 @Composable
-fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
+fun LabComposerUi(
+    hex: String,
+    extended: Boolean,
+    onChange: (String) -> Unit,
+    onSendOther: ((String, String) -> Unit)? = null,
+    onStoredChange: () -> Unit = {},
+) {
     val packet = remember(hex) { HexUtils.canonicalHex(hex).uppercase() }
-    val check = remember(packet) { BandCheck.check(packet, true) }
+    // Bumped when a stored effect is remembered or forgotten: the verdict and the menu follow.
+    var storedRev by remember { mutableIntStateOf(0) }
+    val check = remember(packet, storedRev) { BandCheck.check(packet, true) }
     val hasEffect = remember(packet) { BandComposer.locate(packet) != null }
     var undo by remember { mutableStateOf("") }
     var help by remember { mutableStateOf("") }
@@ -92,7 +103,8 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
         if (hasEffect) {
             ColoursSection(packet, help, { help = it }, { message = it }, ::apply)
-            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, say = { message = it }, apply = ::apply, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) })
+            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, say = { message = it }, apply = ::apply, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) },
+                storedRev = storedRev, onSendOther = onSendOther, onStoredChange = { storedRev++; onStoredChange() })
             TimingSection(packet, help, { help = it }, ::apply)
             BuzzSection(packet, help, { help = it }, ::apply)
             ReachSection(packet, help, { help = it }, ::apply)
@@ -264,7 +276,8 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
 @Composable
 private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit,
                           say: (String) -> Unit, apply: (String?, String) -> Unit,
-                          setParam: (Int, Int, Int?, String) -> Unit) {
+                          setParam: (Int, Int, Int?, String) -> Unit,
+                          storedRev: Int, onSendOther: ((String, String) -> Unit)?, onStoredChange: () -> Unit) {
     val motion = remember(packet) { BandComposer.motion(packet) }
     val facts = remember(packet) { BandMotion.facts(packet) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -290,6 +303,7 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
             }
         }
         ScenesRows(packet, say, apply)
+        StoredRow(packet, storedRev, say, apply, onSendOther, onStoredChange)
         // What the motion sets up, in words: one row per parameter it changed.
         if (facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -345,6 +359,64 @@ private fun ScenesRows(packet: String, say: (String) -> Unit, apply: (String?, S
             val next = BandScenes.starting(packet)
             if (next != null) apply(next, "Two scenes that take turns — set each one's colours and time below")
             else say("These colours are too long for a sequence — pick a simpler layout first")
+        }
+    }
+}
+
+/** STORED ON BAND: keep this program on the band (opcode 14) and call a kept one from any packet. */
+@Composable
+private fun StoredRow(packet: String, storedRev: Int, say: (String) -> Unit, apply: (String?, String) -> Unit,
+                      onSendOther: ((String, String) -> Unit)?, onStoredChange: () -> Unit) {
+    val sendOther = onSendOther ?: return
+    var open by remember { mutableStateOf(false) }
+    val known = remember(storedRev, open) { BandStored.ids.filter { BandStored.known(it) != null } }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel)
+                .clickable { open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("STORED ON BAND", style = techLabel(), color = AppColors.TextDim)
+            Spacer(Modifier.weight(1f).widthIn(min = 4.dp))
+            Text("KEEP 17 BYTES ON THE BAND · CALL THEM LATER", style = techLabel(), color = AppColors.CyanDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(AppColors.Panel)) {
+            BandStored.ids.forEach { id ->
+                DropdownMenuItem(
+                    text = { Text("Send this to the band as " + BandStored.name(id), style = techLabel(), color = AppColors.TextPrimary) },
+                    onClick = {
+                        open = false
+                        val program = BandStored.program(packet)
+                        val store = program?.let { BandStored.storePacket(it, id) }
+                        if (program == null || store == null) {
+                            say("Too long to store: the band keeps 17 program bytes (colours + motion, without the buzz)")
+                        } else {
+                            sendOther(store, "Store " + BandStored.name(id))
+                            BandStored.remember(id, program)
+                            onStoredChange()
+                            say(BandStored.name(id) + " sent to the band — now use it in any packet")
+                        }
+                    },
+                )
+                if (id in known) {
+                    DropdownMenuItem(
+                        text = { Text("Use " + BandStored.name(id) + " in this packet", style = techLabel(), color = AppColors.TextPrimary) },
+                        onClick = {
+                            open = false
+                            apply(BandStored.callPacket(packet, id), "This packet now runs " + BandStored.name(id) + " — add steps after it")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Forget " + BandStored.name(id), style = techLabel(), color = Color(0xFFFF5252)) },
+                        onClick = {
+                            open = false
+                            BandStored.remember(id, null)
+                            onStoredChange()
+                            say(BandStored.name(id) + " forgotten by the app")
+                        },
+                    )
+                }
+            }
         }
     }
 }

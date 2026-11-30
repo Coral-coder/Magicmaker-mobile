@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.magicmaker.android.MagicMakerApp
+import com.magicmaker.android.core.BandStored
 import com.magicmaker.android.core.HexUtils
 import com.magicmaker.android.core.LabPacketBuilder
 import com.magicmaker.android.core.LabPacketTools
@@ -87,6 +88,10 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
                 previewHex = built
                 app.store.saveLabHex(built)
             },
+            // A "store on the band" packet goes out the same way as the Lab's own packet, without
+            // replacing it (the label is for parity with iOS; Android's transmit takes none).
+            onSendOther = { other, _ -> MagicMakerForegroundService.transmit(ctx, other) },
+            onStoredChange = { app.store.saveStoredEffects(BandStored.snapshot()) },
         )
 
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)

@@ -74,6 +74,20 @@ object BandEngine {
     val builtInGradientCount: Int
         get() = Tables.gradients.split(" ").count { it.isNotEmpty() }
 
+    /** One effect assumed to be stored on the band: its key, its id and its 17 program bytes. */
+    class StoredEffect(val key: Int, val id: Int, val bytes: ByteArray)
+
+    /**
+     * Effects assumed to be stored on the band (by an earlier `14` packet): every engine run
+     * starts with them in the band's stored-effect slots.
+     */
+    private val storedLock = Any()
+    private var storedList: List<StoredEffect> = emptyList()
+    fun storedEffects(): List<StoredEffect> = synchronized(storedLock) { storedList }
+    fun setStoredEffects(list: List<StoredEffect>) {
+        synchronized(storedLock) { storedList = list.toList() }
+    }
+
     /** The frames the band plays for an E9 body, or null when the band ignores it. */
     fun render(body: ByteArray): Frames? {
         if (body.size < 2) return null
@@ -397,7 +411,15 @@ internal class BandMachine {
     private var runDepth = 0
     private var opsLeft = 0
 
-    init { engineInit() }
+    init {
+        engineInit()
+        // Effects the app has stored on the band (opcode 14) are there for a call to find.
+        BandEngine.storedEffects().take(15).forEachIndexed { n, e ->
+            val slot = u32(L.userMacros + 20L * n)
+            wr(slot, e.key and 0x3F); wr(u32(slot + 1), e.id and 0x7F); wr(u32(slot + 2), 0x11)
+            for (i in 0 until 17) wr(u32(slot + 3 + i), if (i < e.bytes.size) e.bytes[i].toInt() and 0xFF else 0)
+        }
+    }
 
     // Band-specific 32-bit identity word; zero in the reference environment.
     private val deviceWord: Long = 0L
