@@ -25,11 +25,35 @@ object BandBlocks {
         SolidTarget(4, "Top-left only"),
     )
 
+    data class BuzzPattern(val id: Int, val name: String, val detail: String)
+
+    /**
+     * The band's vibration patterns, exactly as its firmware stores them (pulse lengths and
+     * strengths). There are eleven; B0 stops the motor and BC–BF do nothing.
+     */
+    val buzzPatterns: List<BuzzPattern> = listOf(
+        BuzzPattern(0, "No buzz", "B0 stops / no vibration."),
+        BuzzPattern(1, "Short tap", "One 85 ms tap."),
+        BuzzPattern(2, "Double tap", "Two 85 ms taps, 250 ms apart (0.4 s)."),
+        BuzzPattern(3, "Triple tap", "Three 85 ms taps, 250 ms apart (0.8 s)."),
+        BuzzPattern(4, "Rising three", "85 ms, 200 ms, 300 ms buzzes (0.8 s)."),
+        BuzzPattern(5, "Six-tap burst", "Six quick 85 ms taps (1 s)."),
+        BuzzPattern(6, "Short-long-short", "Three short, three long, three short (2 s)."),
+        BuzzPattern(7, "Long swell", "Strength ramps up and down twice (1.7 s)."),
+        BuzzPattern(8, "Pulsing swell", "Ten pulses that grow then fade (1.2 s)."),
+        BuzzPattern(9, "Short buzz", "One 150 ms buzz."),
+        BuzzPattern(10, "Medium buzz", "One 350 ms buzz."),
+        BuzzPattern(11, "Long buzz", "One 700 ms buzz."),
+    )
+
+    /** (value, label) for a buzz picker. */
+    val buzzOptions: List<Pair<Int, String>> =
+        buzzPatterns.map { it.id to (if (it.id == 0) it.name else it.name + " · " + it.detail) }
+
     fun buzzLabel(pattern: Int): String {
         val p = pattern and 0x0F
-        if (p == 0) return "No buzz"
-        for (v in LabPacketBuilder.vibrationPatterns) if (v.id == p) return "Buzz · " + v.label
-        return "Buzz · pattern $p"
+        for (b in buzzPatterns) if (b.id == p) return b.name
+        return "Nothing (B" + "%X".format(p) + " is ignored)"
     }
 
     // MARK: - Built-in effects (program step 48 xx)
@@ -227,7 +251,7 @@ object BandBlocks {
         val t = BandComposer.Timing(startDelay = 0, hold = 0, speed = 0, fade = 2, repeats = 5)
         fun make(name: String, layout: BandComposer.Layout, colours: List<Int>, motion: BandComposer.Motion): Look =
             Look(name, BandComposer.compose(layout = layout, colours = colours, motion = motion, buzz = 0,
-                timing = t, reach = BandComposer.Reach.plain, channel = 0))
+                timing = t, reach = BandComposer.Reach.plain, channel = 1))
         val out = ArrayList<Look>()
         out.add(make("One colour", BandComposer.Layout.all, listOf(0x16), BandComposer.Motion.still))
         out.add(make("Centre + corners", BandComposer.Layout.centreRing, listOf(0x1B, 0x15), BandComposer.Motion.still))
@@ -239,7 +263,7 @@ object BandBlocks {
         out.add(make("Twinkle sparks", BandComposer.Layout.all, listOf(0x19), BandComposer.Motion.builtIn(0xA8)))
         out.add(make("Your gradient, travelling", BandComposer.Layout.none, emptyList(),
             BandComposer.Motion.custom(byteArrayOf(0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1.toByte(), 0xD0.toByte(), 0x0E,
-                0xFF.toByte(), 0xD0.toByte(), 0x4D, 0xF4.toByte(), 0xD0.toByte(), 0x4E, 0x19, 0xD1.toByte(), 0x46, 0x06, 0x0F))))
+                0xFF.toByte(), 0xD1.toByte(), 0x4D, 0xF4.toByte(), 0x19, 0xD1.toByte(), 0x46, 0x06, 0x0F))))
         out.add(make("Rainbow", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0x97)))
         out.add(make("Rainbow chase", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0xA6)))
         out.add(make("Rainbow wheel", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0xB0)))

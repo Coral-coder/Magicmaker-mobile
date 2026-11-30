@@ -207,7 +207,7 @@ object BandComposer {
             StepField.Kind.leds ->
                 BandBlocks.solidTargets.map { Option(it.field, it.label) }
             StepField.Kind.buzz ->
-                (0..15).map { Option(it, BandBlocks.buzzLabel(it)) }
+                BandBlocks.buzzOptions.map { Option(it.first, it.second) }
             StepField.Kind.arrange ->
                 listOf(Option(0x30, "Rotate · colours circle the band"), Option(0x31, "Shuffle · colours swap places"))
             StepField.Kind.subEffect ->
@@ -458,8 +458,7 @@ object BandComposer {
         for (r in recs) {
             if (r.type == 0xE9) break
             if (r.type == 0xCC) {
-                if (r.value.size >= 4 && (r.value[3].toInt() and 0xFF) >= 0x80) return Reach.everyone
-                return Reach.close
+                return if ((rangeDbm(hex) ?: -90) <= -90) Reach.everyone else Reach.close
             }
         }
         return Reach.plain
@@ -477,12 +476,141 @@ object BandComposer {
         return join(kept)
     }
 
-    /** The channel marker in front of the effect: 1...3 (E1/E2/E3 00) or 0 for none. */
+    // MARK: - The wake record in full (checked on the band firmware)
+
+    /**
+     * The fields of the CC wake record in front of the effect. The record lights nothing: it sets
+     * how strong the signal must be for the effects that follow, and how long the band stays
+     * engaged afterwards.
+     */
+    enum class WakeField(val rawValue: String) {
+        hold("hold"),               // value 0 low 3 bits (bit 3 forces 30 min)
+        duration("duration"),       // value 0 high nibble
+        repeatGap("repeatGap"),     // value 1 high nibble
+        wakeChannel("wakeChannel"); // value 1 low nibble
+
+        val label: String
+            get() = when (this) {
+                hold -> "Stays engaged"
+                duration -> "Wake length"
+                repeatGap -> "Repeat gap"
+                wakeChannel -> "Wake channel"
+            }
+
+        val options: List<Option>
+            get() = when (this) {
+                hold -> listOf(Option(1, "30 s"), Option(2, "1 min"), Option(3, "5 min"), Option(4, "10 min"),
+                    Option(5, "15 min"), Option(6, "20 min"), Option(0, "30 min"))
+                duration -> listOf(Option(1, "80 ms"), Option(2, "160 ms"), Option(5, "320 ms"), Option(6, "800 ms"),
+                    Option(0, "1.6 s"), Option(4, "8 s"))
+                repeatGap -> listOf(Option(0, "None"), Option(1, "5 min"), Option(2, "10 min"), Option(3, "15 min"),
+                    Option(4, "30 min"))
+                wakeChannel -> listOf(Option(0, "0"), Option(1, "1"), Option(2, "2"))
+            }
+    }
+
+    /** One RANGE choice: the signal strength a band needs, and its name. */
+    data class RangeOption(val dbm: Int, val label: String)
+
+    /** Signal strengths offered for RANGE, strongest requirement last. −90 accepts every band. */
+    val rangeOptions: List<RangeOption> = listOf(
+        RangeOption(-90, "Every band in range"), RangeOption(-80, "Most of a room (−80 dBm)"),
+        RangeOption(-70, "A few metres (−70 dBm)"), RangeOption(-60, "About a metre (−60 dBm)"),
+        RangeOption(-50, "Arm's length (−50 dBm)"), RangeOption(-40, "A hand away (−40 dBm)"),
+        RangeOption(-30, "Almost touching (−30 dBm)"), RangeOption(-20, "Touching (−20 dBm)"),
+    )
+
+    private fun wakeIndex(recs: List<RawRecord>): Int? {
+        for ((i, r) in recs.withIndex()) {
+            if (r.type == 0xE9) return null
+            if (r.type == 0xCC) return i
+        }
+        return null
+    }
+
+    /**
+     * The weakest signal (dBm) at which a band still plays the effect, or null when the packet has
+     * no wake record (the band then uses its own setting, normally −90: every band). A 3-byte
+     * wake record has no strength byte, so the band reads the next record's type byte instead
+     * (E1 → −31, E9 → −23): that is why scanned park packets only work up close.
+     */
+    fun rangeDbm(hex: String): Int? {
+        val recs = records(hex) ?: return null
+        val i = wakeIndex(recs) ?: return null
+        val r = recs[i]
+        var byte = 0
+        if (r.value.size >= 4) {
+            byte = r.value[3].toInt() and 0xFF
+        } else if (i + 1 < recs.size) {
+            byte = recs[i + 1].type and 0xFF
+        }
+        val signed = if (byte >= 0x80) byte - 256 else byte
+        return if (signed in -89..-11) signed else -90
+    }
+
+    /**
+     * Set the signal strength the effect needs (−90 … −11 dBm), adding a wake record when there
+     * is none; null removes the wake record. The record's other fields are kept.
+     */
+    fun settingRange(hex: String, dbm: Int?): String? {
+        val recs = (records(hex) ?: return null).toMutableList()
+        val level = dbm ?: return settingReach(hex, Reach.plain)
+        val byte: Byte = if (level <= -90 || level > -11) 0x80.toByte() else level.toByte()
+        val i = wakeIndex(recs)
+        if (i != null) {
+            val v = ArrayList<Byte>(recs[i].value.take(3))
+            while (v.size < 3) v.add(if (v.size == 1) 0x01 else 0x00)
+            v.add(byte)
+            recs[i] = RawRecord(0xCC, 0x04, v.toByteArray())
+        } else {
+            recs.add(0, RawRecord(0xCC, 0x04, byteArrayOf(0x00, 0x01, 0x00, byte)))
+        }
+        return join(recs)
+    }
+
+    fun wakeValue(hex: String, field: WakeField): Int? {
+        val recs = records(hex) ?: return null
+        val i = wakeIndex(recs) ?: return null
+        if (recs[i].value.size < 2) return null
+        val v0 = recs[i].value[0].toInt() and 0xFF
+        val v1 = recs[i].value[1].toInt() and 0xFF
+        return when (field) {
+            WakeField.hold -> if (v0 and 0x08 != 0) 0 else v0 and 0x07
+            WakeField.duration -> v0 shr 4
+            WakeField.repeatGap -> v1 shr 4
+            WakeField.wakeChannel -> v1 and 0x0F
+        }
+    }
+
+    fun settingWake(hex: String, field: WakeField, value: Int): String? {
+        val recs = (records(hex) ?: return null).toMutableList()
+        val i = wakeIndex(recs) ?: return null
+        if (recs[i].value.size < 2) return null
+        val v = recs[i].value.copyOf()
+        val v0 = v[0].toInt() and 0xFF
+        val v1 = v[1].toInt() and 0xFF
+        when (field) {
+            WakeField.hold -> v[0] = ((v0 and 0xF0) or (value and 0x07)).toByte()
+            WakeField.duration -> v[0] = ((v0 and 0x0F) or ((value and 0x0F) shl 4)).toByte()
+            WakeField.repeatGap -> v[1] = ((v1 and 0x0F) or ((value and 0x0F) shl 4)).toByte()
+            WakeField.wakeChannel -> v[1] = ((v1 and 0xF0) or (value and 0x0F)).toByte()
+        }
+        recs[i] = RawRecord(0xCC, recs[i].lengthByte, v)
+        return join(recs)
+    }
+
+    /**
+     * The repeat guard in front of the effect: 0 none, 1...3 = E1/E2/E3, 4 = E0. Bands that just
+     * took a packet with a marker ignore every packet with the SAME marker for 5 s; a different
+     * marker (or none) plays at once.
+     * (Older name: the channel marker.)
+     */
     fun channel(hex: String): Int {
         val recs = records(hex) ?: return 0
         for (r in recs) {
             if (r.type == 0xE9) break
             if (r.type in 0xE1..0xE3 && r.value.isEmpty()) return r.type - 0xE0
+            if (r.type == 0xE0 && r.value.isEmpty()) return 4
         }
         return 0
     }
@@ -491,10 +619,10 @@ object BandComposer {
         val recs = records(hex) ?: return null
         val effectAt = recs.indexOfFirst { it.type == 0xE9 }.let { if (it < 0) recs.size else it }
         val kept = ArrayList<RawRecord>()
-        recs.forEachIndexed { i, r -> if (!(r.type in 0xE1..0xE3 && r.value.isEmpty() && i < effectAt)) kept.add(r) }
-        if (channel in 1..3) {
+        recs.forEachIndexed { i, r -> if (!(r.type in 0xE0..0xE3 && r.value.isEmpty() && i < effectAt)) kept.add(r) }
+        if (channel in 1..4) {
             val at = kept.indexOfFirst { it.type == 0xE9 }.let { if (it < 0) kept.size else it }
-            kept.add(at, RawRecord(0xE0 + channel, 0, ByteArray(0)))
+            kept.add(at, RawRecord(0xE0 + (channel and 3), 0, ByteArray(0)))
         }
         return join(kept)
     }
@@ -592,11 +720,20 @@ data class BandCheck(
             val steps = BandProgramDecoder.explain(body)
             val buzzes = steps.any { it.title == "Vibration" }
             val reach = BandComposer.reach(hex)
-            if (reach == BandComposer.Reach.close) {
-                notes.add(
-                    if (wakeAll) "Close-range wake record: WAKE ALL BANDS (Settings) widens it when sending."
-                    else "Close-range wake record: only a band held right at the transmitter reacts.",
-                )
+            val dbm = BandComposer.rangeDbm(hex)
+            if (reach == BandComposer.Reach.close && dbm != null) {
+                val short = recs.any { it.type == 0xCC && it.value.size < 4 }
+                if (short) {
+                    notes.add(
+                        if (wakeAll) "Close-range wake record ($dbm dBm): WAKE ALL BANDS (Settings) widens it when sending."
+                        else "Close-range wake record: only a band within $dbm dBm (a few cm) reacts.",
+                    )
+                } else {
+                    notes.add("Only bands that hear this at $dbm dBm or stronger react.")
+                }
+            }
+            if (BandComposer.channel(hex) == 0) {
+                notes.add("No repeat guard: the effect may restart on every repeat of the broadcast. Add one in WHO GETS IT.")
             }
             if (steps.any { it.title == "Band match" }) {
                 notes.add("Has a band-match step: only specific bands continue past it.")

@@ -535,6 +535,7 @@ class MagicMakerForegroundService : Service() {
             { store.getCommandBurstMs() },
             { store.getStarlightBurstMs() },
             { store.getTxInterleave() },
+            sendFilter = { hex -> filterForSend(hex) },
         )
         startSyncEngine()
         bleScanner = BleScanner(
@@ -716,6 +717,17 @@ class MagicMakerForegroundService : Service() {
         }
     }
 
+    /**
+     * The once-per-send rewrite (strip/widen CC03, then the RE-FIRE EVERY SEND guard rotation).
+     * Call it once per user send: every call takes the next marker. BleAdvertiser's own
+     * transmitFilter runs per burst (many times in an interleaved send), so it stays the pure
+     * forTransmit, which leaves an already-filtered packet unchanged.
+     */
+    private fun filterForSend(hex: String): String =
+        PacketFilters.forSending(
+            HexUtils.canonicalHex(hex), store.getStripCC03(), store.getWakeAllBands(), store.getRefireEverySend(),
+        )
+
     private fun runReplayStep(steps: List<Pair<String, Long>>, index: Int) {
         if (replayCancel || index >= steps.size) {
             finishReplay()
@@ -893,7 +905,7 @@ class MagicMakerForegroundService : Service() {
                 val adv = bleAdvertiser
                 if (keepAwakeEnabled && !starlight && adv != null) {
                     // The band is already awake: the packet alone, for the full command interval.
-                    adv.burst(txHex, store.getCommandBurstMs(), onDone)
+                    adv.burst(if (starlight) txHex else filterForSend(txHex), store.getCommandBurstMs(), onDone)
                 } else if (transmitter != null) transmitter?.send(txHex, onDone) else onDone()
             },
             afterComplete = {

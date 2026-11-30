@@ -401,7 +401,7 @@ private fun BuzzSection(packet: String, help: String, setHelp: (String) -> Unit,
     val current = remember(packet) { BandComposer.buzz(packet) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionHeader("5 · BUZZ", "buzz", "The vibration pattern at the end of the program.", help, setHelp)
-        ChoiceRow("Buzz", BandBlocks.buzzLabel(current), (0..15).map { it to BandBlocks.buzzLabel(it) }, current) { picked ->
+        ChoiceRow("Buzz", BandBlocks.buzzLabel(current), BandBlocks.buzzOptions, current) { picked ->
             apply(BandComposer.settingBuzz(packet, picked), BandBlocks.buzzLabel(picked))
         }
     }
@@ -409,18 +409,27 @@ private fun BuzzSection(packet: String, help: String, setHelp: (String) -> Unit,
 
 @Composable
 private fun ReachSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
-    val reaches = BandComposer.Reach.values().toList()
-    val reach = remember(packet) { BandComposer.reach(packet) }
+    val dbm = remember(packet) { BandComposer.rangeDbm(packet) }
     val channel = remember(packet) { BandComposer.channel(packet) }
+    val ranges = listOf(0 to "No wake record") + BandComposer.rangeOptions.map { it.dbm to it.label }
+    val rangeName = dbm?.let { now -> BandComposer.rangeOptions.firstOrNull { it.dbm == now }?.label ?: "$now dBm" } ?: "No wake record"
+    val guards = listOf(0 to "None", 1 to "Marker E1", 2 to "Marker E2", 3 to "Marker E3", 4 to "Marker E0")
+    val fields = if (dbm == null) emptyList() else BandComposer.WakeField.values().toList()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionHeader("6 · WHO GETS IT", "reach",
-            "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. A channel marker makes bands on that channel take it once every 5 s.", help, setHelp)
-        ChoiceRow("Range", reach.label, reaches.mapIndexed { i, r -> i to r.label }, reaches.indexOf(reach)) { picked ->
-            if (picked in reaches.indices) apply(BandComposer.settingReach(packet, reaches[picked]), "Range: " + reaches[picked].label)
+            "RANGE is how strong the signal must be for a band to react: every band, or only ones close to the transmitter. STAYS ENGAGED is how long the band keeps listening afterwards. REPEAT GUARD: bands ignore a packet whose marker they took in the last 5 s, so one broadcast plays once instead of restarting; RE-FIRE EVERY SEND (Settings) changes the marker on each send so sending again always plays.", help, setHelp)
+        ChoiceRow("Range", rangeName, ranges, dbm ?: 0) { picked ->
+            apply(BandComposer.settingRange(packet, if (picked == 0) null else picked), "Range changed")
         }
-        val chOptions = listOf(0 to "No channel", 1 to "Channel 1", 2 to "Channel 2", 3 to "Channel 3")
-        ChoiceRow("Channel", chOptions.first { it.first == channel }.second, chOptions, channel) { picked ->
-            apply(BandComposer.settingChannel(packet, picked), if (picked == 0) "No channel" else "Channel $picked")
+        for (f in fields) {
+            val now = BandComposer.wakeValue(packet, f) ?: 0
+            val options = f.options.map { it.value to it.label }
+            ChoiceRow(f.label, f.options.firstOrNull { it.value == now }?.label ?: "$now", options, now) { picked ->
+                apply(BandComposer.settingWake(packet, f, picked), f.label + " changed")
+            }
+        }
+        ChoiceRow("Repeat guard", guards.firstOrNull { it.first == channel }?.second ?: "?", guards, channel) { picked ->
+            apply(BandComposer.settingChannel(packet, picked), if (picked == 0) "No repeat guard" else "Repeat guard set")
         }
     }
 }

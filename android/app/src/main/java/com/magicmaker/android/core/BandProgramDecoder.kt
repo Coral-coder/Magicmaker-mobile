@@ -121,9 +121,16 @@ object BandProgramDecoder {
             0x22 -> Ins(4, "Random parameter", "${BandParams.name(b(1))} = a random value from ${b(2)} to ${b(3)}.")
             0x23 -> Ins(5, "Random parameter", "Set parameter ${hx(b(1))} to a random, quantised value.")
             0x10 -> Ins(6, "LED order", "Set which colour each LED takes (arrangement table).")
-            0x11 -> Ins(2, "Vibration", "Trigger a buzz.")
+            0x11 -> {
+                val level = if ((b(1) and 0x0F) <= 3) b(1) and 0x0F else 1
+                Ins(2, "Temporary brightness", "LED brightness level $level for ${((b(1) shr 4) + 1) * 15} s (not shown in the preview).")
+            }
             0xB0 -> Ins(1, "No buzz", "Tail / no vibration.")
-            in 0xB1..0xBF -> Ins(1, "Vibration", "Buzz pattern ${op and 0x0F}.")
+            in 0xB1..0xBF -> {
+                val n = op and 0x0F
+                if (n > 11) Ins(1, "No-op", "B${"%X".format(n)} is not a vibration pattern; the band ignores it.")
+                else Ins(1, "Vibration", BandBlocks.buzzPatterns[n].name + ": " + BandBlocks.buzzPatterns[n].detail)
+            }
             0x12 -> { val n = b(1) and 0x0F; Ins(n + 2, "Gradient colours", "Define a $n-colour gradient to sweep across the LEDs.") }
             0x28 -> { val n = b(1); Ins(maxOf(2, n + 2), "Gradient data", "Define a gradient ($n bytes) to sweep across the LEDs.") }
             0x29 -> { val n = b(1) and 0x0F; Ins(n + 2, "Gradient palette", "Define a $n-colour palette gradient.") }

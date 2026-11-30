@@ -666,6 +666,15 @@ class MagicStore(context: Context) {
         ServiceState.bumpStoreRevision()
     }
 
+    /** RE-FIRE EVERY SEND: rotate the repeat guard on each send so a re-send within 5 s still plays
+     * (PacketFilters.forSending). Default on. */
+    fun getRefireEverySend(): Boolean = prefs.getBoolean("tx_refire_every_send", true)
+
+    fun saveRefireEverySend(on: Boolean) {
+        prefs.edit().putBoolean("tx_refire_every_send", on).apply()
+        ServiceState.bumpStoreRevision()
+    }
+
     fun saveTxInterleave(on: Boolean) {
         prefs.edit().putBoolean("tx_interleave", on).apply()
         ServiceState.bumpStoreRevision()

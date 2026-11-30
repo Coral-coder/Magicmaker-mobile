@@ -231,6 +231,51 @@ class BandBlocksTest {
             BandMotion.facts("8301E91100480F555958F44882D146040FD0650AB3").any { it.param == 0x64 && it.text.contains("Oscillator 3") })
     }
 
+    // 7. The wake record and the repeat guard.
+    @Test
+    fun wakeRecordAndRepeatGuard() {
+        val base = "8301E90900250FB5B2B9B6A4B0"
+        assertEquals("no wake record: no range", null, BandComposer.rangeDbm(base))
+        val baseBody = BandComposer.locate(base)!!.body
+        for (o in BandComposer.rangeOptions) {
+            val e = BandComposer.settingRange(base, o.dbm)
+            assertNotNull("range nil", e)
+            e!!
+            assertEquals("range ${o.dbm} in $e", o.dbm, BandComposer.rangeDbm(e))
+            assertTrue("range changed the effect", BandComposer.locate(e)?.body.contentEqualsNullable(baseBody))
+            for (f in BandComposer.WakeField.values()) {
+                for (opt in f.options) {
+                    val w = BandComposer.settingWake(e, f, opt.value)
+                    assertNotNull("wake nil", w)
+                    w!!
+                    assertEquals("wake ${f.rawValue}=${opt.value} in $w", opt.value, BandComposer.wakeValue(w, f))
+                    assertEquals("wake ${f.rawValue}=${opt.value} kept the range in $w", o.dbm, BandComposer.rangeDbm(w))
+                }
+            }
+            assertEquals("removing the wake record restores the packet", base, BandComposer.settingRange(e, null))
+        }
+        assertEquals("CC03 before E1 reads -31", -31, BandComposer.rangeDbm("8301CC03000100E100E90500250EFBB0"))
+        assertEquals("CC03 before E9 reads -23", -23, BandComposer.rangeDbm("8301CC03000100E90500250EFBB0"))
+        assertEquals("CC04 80 reads -90", -90, BandComposer.rangeDbm("8301CC0400010080E90500250EFBB0"))
+        for (ch in 0..4) {
+            val e = BandComposer.settingChannel(base, ch) ?: ""
+            assertEquals("guard $ch", ch, BandComposer.channel(e))
+        }
+        val g = "8301E100E90500250EFBB0"
+        val seen = HashSet<String>()
+        for (turn in 0 until 4) seen.add(PacketFilters.rotatingGuard(g, turn))
+        assertEquals("the guard rotates through four markers", 4, seen.size)
+        assertEquals("no guard: unchanged", base, PacketFilters.rotatingGuard(base, 1))
+        assertEquals("no effect: unchanged", "8301CC03000100", PacketFilters.rotatingGuard("8301CC03000100", 1))
+        // forSending takes the next marker on every call; forTransmit stays pure; refire off = forTransmit.
+        val s1 = PacketFilters.forSending(g, stripCC03 = false, wakeAll = true)
+        val s2 = PacketFilters.forSending(g, stripCC03 = false, wakeAll = true)
+        assertTrue("two sends carry different guards: $s1 $s2", s1 != s2)
+        assertEquals("forTransmit is pure", g, PacketFilters.forTransmit(g, stripCC03 = false, wakeAll = true))
+        assertEquals("refire off: unchanged", g, PacketFilters.forSending(g, stripCC03 = false, wakeAll = true, refire = false))
+        assertEquals("forTransmit leaves a sent packet alone", s1, PacketFilters.forTransmit(s1, stripCC03 = false, wakeAll = true))
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

@@ -1131,7 +1131,8 @@ final class TxEngine: ObservableObject {
         // Settings → WAKE ALL BANDS / STRIP CC03 (PacketFilters): what actually goes on air. The
         // original `canonical` is kept for classification and dedup so a widened wake still reads
         // as a ping.
-        let txHex = PacketFilters.forSending(canonical)
+        // A replayed log step (`raw`) goes out as recorded: no repeat-guard rotation.
+        let txHex = raw ? PacketFilters.forTransmit(canonical) : PacketFilters.forSending(canonical)
         if let reason = HexUtils.legacyAdvertiseRejectReason(txHex) {
             finishSend(done, failure: reason, afterMs: 0)
             return

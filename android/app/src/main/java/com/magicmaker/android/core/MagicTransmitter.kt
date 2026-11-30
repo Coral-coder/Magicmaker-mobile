@@ -15,6 +15,12 @@ class MagicTransmitter(
     private val commandBurstMs: () -> Int = { TransmitTiming.COMMAND_BURST_MS },
     private val starlightBurstMs: () -> Int = { TransmitTiming.STARLIGHT_BURST_MS },
     private val interleaveMode: () -> Boolean = { false },
+    /**
+     * Applied exactly once to each band command, before it is split into wake/command bursts
+     * (PacketFilters.forSending: the repeat-guard rotation). Not the per-burst BleAdvertiser filter:
+     * an interleaved send bursts the same packet many times and must keep one marker throughout.
+     */
+    private val sendFilter: (String) -> String = { it },
 ) {
     /** Set true to bail out of an in-flight interleave/sequence so a newer command can take over. */
     @Volatile
@@ -82,7 +88,8 @@ class MagicTransmitter(
         sendAt(0)
     }
 
-    private fun sendBandCommand(hex: String, onComplete: () -> Unit) {
+    private fun sendBandCommand(hexIn: String, onComplete: () -> Unit) {
+        val hex = sendFilter(hexIn)
         val wake = wakeupPreludeMs().coerceIn(
             TransmitTiming.MIN_WAKEUP_PRELUDE_MS,
             TransmitTiming.MAX_WAKEUP_PRELUDE_MS,

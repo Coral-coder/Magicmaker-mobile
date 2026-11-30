@@ -74,6 +74,43 @@ object PacketFilters {
         return if (HexUtils.legacyAdvertiseRejectReason(wide) == null) wide else canonical
     }
 
+    private val sendCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * `canonical` with the repeat guard in front of its effect (a zero-length E0…E3 record)
+     * changed to marker `turn and 3`. Bands ignore a packet whose marker they took in the last 5 s,
+     * so a different marker on each send makes every send play. Packets without a guard or without
+     * an effect are returned unchanged.
+     */
+    fun rotatingGuard(canonical: String, turn: Int): String {
+        val b = HexUtils.hexToBytes(canonical)
+        if (b.size < 4 || (b[0].toInt() and 0xFF) != 0x83 || (b[1].toInt() and 0xFF) != 0x01) return canonical
+        var i = 2
+        var marker = -1
+        while (i + 1 < b.size) {
+            val type = b[i].toInt() and 0xFF
+            val n = b[i + 1].toInt() and 0x1F
+            if (type == 0xE9) {
+                if (marker < 0) return canonical
+                b[marker] = (0xE0 + (turn and 3)).toByte()
+                return HexUtils.bytesToHex(b).uppercase()
+            }
+            if (type in 0xE0..0xE3 && n == 0 && marker < 0) marker = i
+            i += 2 + n
+        }
+        return canonical
+    }
+
+    /**
+     * [forTransmit], plus the repeat-guard rotation when `refire` (RE-FIRE EVERY SEND) is on. Call
+     * it once per send, not to preview and not per advertisement burst: every call takes the next
+     * marker.
+     */
+    fun forSending(canonical: String, stripCC03: Boolean, wakeAll: Boolean, refire: Boolean = true): String {
+        val hex = forTransmit(canonical, stripCC03, wakeAll)
+        return if (refire) rotatingGuard(hex, sendCount.incrementAndGet()) else hex
+    }
+
     /** Every enabled transmit rewrite for one canonical packet. */
     fun forTransmit(canonical: String, stripCC03: Boolean, wakeAll: Boolean): String {
         val stripped = if (stripCC03) stripCC03(canonical) else canonical
