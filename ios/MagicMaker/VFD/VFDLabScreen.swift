@@ -84,6 +84,8 @@ private enum VFDLabKeys {
     /// The builder's packet before its last change (UNDO), and which "?" explanation is open.
     static let composerUndo: String = "composerUndo"
     static let help: String = "help"
+    /// Which gallery covers the body: "" (none), "looks" or "motions".
+    static let gallery: String = "gallery"
     static let interval: String = "intervalMs"
     static let intervalDrag: String = "intervalDrag"
     static let intervalDraft: String = "intervalDraft"
@@ -1815,6 +1817,10 @@ extension VFDLabScreen {
     /// Everything in the Lab's ScrollView. Returns the next free row.
     fileprivate static func body(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                  _ c: Int, _ y: Int, _ w: Int) -> Int {
+        let gallery: String = m.ui.string(VFDLabKeys.gallery)
+        if !gallery.isEmpty {
+            return galleryPage(ctx, fb, L, m, gallery, c, y, w)
+        }
         var r: Int = composerGroup(ctx, fb, L, m, c, y, w)
         r = editGroup(ctx, fb, L, m, c, r, w)
         return extrasGroup(ctx, fb, L, m, c, r, w)
@@ -2764,7 +2770,11 @@ extension VFDLabScreen {
             index += 1
         }
         let value: String = selected >= 0 ? list[selected].name : "Your own packet"
-        let y: Int = helpLabel(fb, L, m, c, top, w, "1 · START FROM", "start", VFDLabHelp.start)
+        var y: Int = helpLabel(fb, L, m, c, top, w, "1 · START FROM", "start", VFDLabHelp.start)
+        ghostButton(fb, c, y, "SEE THEM ALL PLAY", action: {
+            VFDLabScreen.openGallery(ctx, "looks")
+        })
+        y += VFDW.ctrlH + VFDW.gap
         return pickerRow(fb, c, y, w, "LOOK", value, action: {
             let options: [(Int, String)] = VFDLabOptions.indexed(list.map { (s: VFDLabStart) -> String in s.name })
             VFDLabScreen.openPicker(ctx, "START FROM", options, selected, { (picked: Int) -> Void in
@@ -2821,7 +2831,11 @@ extension VFDLabScreen {
 
     fileprivate static func motionSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                           _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        let y: Int = helpLabel(fb, L, m, c, top, w, "3 · MOTION", "motion", VFDLabHelp.motion)
+        var y: Int = helpLabel(fb, L, m, c, top, w, "3 · MOTION", "motion", VFDLabHelp.motion)
+        ghostButton(fb, c, y, "SEE EVERY MOTION PLAY", action: {
+            VFDLabScreen.openGallery(ctx, "motions")
+        })
+        y += VFDW.ctrlH + VFDW.gap
         let motion: BandComposer.Motion = BandComposer.motion(hex)
         let choices: [BandBlocks.MotionChoice] = BandBlocks.motions
         let selected: Int = choices.firstIndex(where: { (ch: BandBlocks.MotionChoice) -> Bool in ch.motion == motion }) ?? -1
@@ -3123,6 +3137,135 @@ extension VFDLabScreen {
             }
         }
         return out
+    }
+}
+
+// MARK: - Gallery (live band faces to pick from)
+
+/// Timelines and tile lists for the gallery, kept between frames (the body is drawn 60 times a second).
+@MainActor
+private final class VFDLabGalleryCache {
+    static let shared: VFDLabGalleryCache = VFDLabGalleryCache()
+
+    var timelines: [String: BandTimeline] = [:]
+    var dark: Set<String> = []
+    var tilesKey: String = ""
+    var tiles: [VFDLabStart] = []
+
+    init() {}
+
+    /// The five LEDs of `hex` at `time`, looping with a short dark gap; nil = off.
+    func leds(_ hex: String, _ time: Double) -> [VFDRGB?] {
+        if dark.contains(hex) { return Array(repeating: nil, count: 5) }
+        var tl: BandTimeline? = timelines[hex]
+        if tl == nil {
+            if timelines.count > 300 { timelines.removeAll() }
+            tl = BandFrameGenerator.timeline(fromHex: hex)
+            if let made = tl {
+                timelines[hex] = made
+            } else {
+                dark.insert(hex)
+                return Array(repeating: nil, count: 5)
+            }
+        }
+        guard let t = tl else { return Array(repeating: nil, count: 5) }
+        let loop: Double = Double(max(1, t.totalMs + 600))
+        let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
+        return t.leds(atMs: ms).map { (c: BandRGB) -> VFDRGB? in
+            if c.isOff { return nil }
+            let d = c.display
+            return VFDRGB(unitRed: d.r, green: d.g, blue: d.b)
+        }
+    }
+}
+
+extension VFDLabScreen {
+    fileprivate static func openGallery(_ ctx: VFDContext, _ kind: String) {
+        labUI(ctx).setString(VFDLabKeys.gallery, kind)
+    }
+
+    /// The gallery's tiles: the starting looks, or this packet with each motion applied.
+    fileprivate static func galleryTiles(_ kind: String, _ hex: String, _ extended: Bool) -> [VFDLabStart] {
+        let cache: VFDLabGalleryCache = VFDLabGalleryCache.shared
+        let key: String = kind + "|" + hex + "|" + (extended ? "x" : "s")
+        if cache.tilesKey == key { return cache.tiles }
+        var out: [VFDLabStart] = []
+        if kind == "motions" {
+            for ch in BandBlocks.motions {
+                guard let h = BandComposer.settingMotion(hex, ch.motion) else { continue }
+                var own: Bool = false
+                if case BandComposer.Motion.builtIn(let id) = ch.motion {
+                    own = !(BandBlocks.builtIn(id)?.usesColours ?? true)
+                }
+                out.append(VFDLabStart(name: own ? ch.name + " (own colours)" : ch.name, hex: h))
+            }
+        } else {
+            out = starts(extended)
+        }
+        cache.tilesKey = key
+        cache.tiles = out
+        return out
+    }
+
+    /// The whole body while a gallery is open: ← BACK, then a grid of tiles, each a small band face
+    /// playing its packet and its name. A tap takes the tile.
+    fileprivate static func galleryPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                        _ kind: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let ui: VFDUIState = m.ui
+        var y: Int = top
+        let backEnd: Int = ghostButton(fb, c, y, "← BACK", action: {
+            ui.setString(VFDLabKeys.gallery, "")
+        })
+        let title: String = kind == "motions" ? "MOTION — TAP ONE" : "START FROM — TAP ONE"
+        fb.textFit(backEnd + 6, y + VFDW.ctrlText, title, c + w - backEnd - 6, .small, VFDInk.highlight)
+        y += VFDW.ctrlH + VFDW.gap + 2
+        let tiles: [VFDLabStart] = galleryTiles(kind, hex, m.extended)
+        let face: Int = 29
+        let cols: Int = max(2, min(4, w / 62))
+        let gap: Int = 4
+        let tileW: Int = (w - (cols - 1) * gap) / cols
+        let tileH: Int = 4 + face + 3 + 2 * VFDW.line + 2
+        let cache: VFDLabGalleryCache = VFDLabGalleryCache.shared
+        var index: Int = 0
+        for tile in tiles {
+            let col: Int = index % cols
+            let row: Int = index / cols
+            let x: Int = c + col * (tileW + gap)
+            let ty: Int = y + row * (tileH + gap)
+            if rowVisible(fb, ty, tileH) {
+                let selected: Bool = tile.hex == hex
+                fb.box(x, ty, tileW, tileH, selected ? VFDInk.highlight : VFDInk.dim)
+                let fx: Int = x + (tileW - face) / 2
+                let fy: Int = ty + 4
+                let leds: [VFDRGB?] = cache.leds(tile.hex, ctx.time)
+                var z: Int = 0
+                for spot in VFDLabGeo.zoneSpot {
+                    let lx: Int = fx + 2 + spot.c * 9
+                    let ly: Int = fy + 2 + spot.r * 9
+                    if z < leds.count, let rgb = leds[z] {
+                        VFDW.led(fb, lx, ly, 0, size: 7, fill: rgb)
+                    } else {
+                        VFDW.led(fb, lx, ly, nil, size: 7)
+                    }
+                    z += 1
+                }
+                var r: Int = fy + face + 3
+                for ln in VFDLabText.wrapLines(VFDW.upper(tile.name), tileW - 6, maxLines: 2) {
+                    fb.textFit(x + 3, r, ln, tileW - 6, .small, selected ? VFDInk.highlight : VFDInk.text)
+                    r += VFDW.line
+                }
+                let picked: VFDLabStart = tile
+                VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(index)", action: {
+                    ui.setString(VFDLabKeys.gallery, "")
+                    VFDLabScreen.setPacket(ctx, picked.hex, kind == "motions" ? "Motion: " + picked.name : "Started from " + picked.name)
+                })
+            }
+            index += 1
+        }
+        fb.wantsAnimation = true
+        let rows: Int = (tiles.count + cols - 1) / cols
+        return y + rows * (tileH + gap) + VFDW.gap
     }
 }
 

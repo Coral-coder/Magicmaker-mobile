@@ -153,6 +153,7 @@
 		81EB70F1D9C52E1DD224AB5C /* BandProgramInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */; };
 		44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */; };
 		C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */; };
+		F376629F1433D1C7B6DC1AE0 /* LabComposerPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -312,6 +313,7 @@
 		D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandProgramInspectorView.swift; sourceTree = "<group>"; };
 		F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandComposer.swift; sourceTree = "<group>"; };
 		6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBlocks.swift; sourceTree = "<group>"; };
+		D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabComposerPanel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -524,6 +526,7 @@
 				34CA1B7663A093E2EDDEC8BD /* BandFirmwareCheckView.swift */,
 				D943DFA43697430932A2A111 /* BandFaceView.swift */,
 				D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */,
+				D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -781,6 +784,7 @@
 				81EB70F1D9C52E1DD224AB5C /* BandProgramInspectorView.swift in Sources */,
 				44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */,
 				C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */,
+				F376629F1433D1C7B6DC1AE0 /* LabComposerPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

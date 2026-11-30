@@ -78,17 +78,11 @@ struct LabScreen: View {
             LabModeBar(extended: $extended)
             LabScreenDivider()
             MMSectionTitle("PACKET BUILDER")
-            Text("Pick what the band should do, set the colors, and the card below tells you exactly what you're sending.")
-                .font(MMTheme.techLabel(9))
-                .foregroundStyle(MMTheme.textDim)
-                .fixedSize(horizontal: false, vertical: true)
-            LabBuilderPanel(
+            LabComposerPanel(
+                hex: hex,
                 extended: extended,
-                loadedHex: hex,
-                loadTick: builderLoadTick,
                 savedSerial: store.getStarlightSerial(),
-                onHexChanged: { built in previewHex = built },
-                onHexBuilt: { built in useBuiltHex(built) }
+                onChange: { built, _ in useBuiltHex(built) }
             )
         }
     }

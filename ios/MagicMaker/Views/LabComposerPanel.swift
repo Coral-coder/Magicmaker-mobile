@@ -1,0 +1,718 @@
+import SwiftUI
+
+// The Lab's packet builder (standard theme), rebuilt on the band's own reading of a packet
+// (BandComposer / BandCheck / BandBlocks): one packet, a verdict that is always on screen, the
+// simple controls (look, colours, motion, timing, buzz, who gets it) and under them every step of
+// the program, each one editable. Explanations sit behind the "?" of each section.
+//
+// Nothing here transmits; every change hands the whole new packet to `onChange`.
+
+struct LabComposerPanel: View {
+    /// The Lab's packet (the hex field).
+    let hex: String
+    let extended: Bool
+    let savedSerial: String
+    /// The whole packet after a change, and a few words on what changed.
+    let onChange: (String, String) -> Void
+
+    @State private var undo: String = ""
+    @State private var help: String = ""
+    @State private var gallery: LabGalleryRequest? = nil
+    @State private var editing: LabStepTarget? = nil
+    @State private var adding: Bool = false
+    @State private var message: String? = nil
+
+    private var packet: String { HexUtils.canonicalHex(hex).uppercased() }
+
+    var body: some View {
+        let p: String = packet
+        let check: BandCheck = BandCheck.check(p, wakeAll: PacketFilters.wakeAllEnabled)
+        let hasEffect: Bool = BandComposer.locate(p) != nil
+        VStack(alignment: .leading, spacing: 10) {
+            checkCard(check, p)
+            if let msg = message {
+                Text(msg.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.cyan)
+            }
+            startSection(p)
+            if hasEffect {
+                coloursSection(p)
+                motionSection(p)
+                timingSection(p)
+                buzzSection(p)
+                reachSection(p)
+                stepsSection(p)
+            } else if !p.isEmpty {
+                LabPacketAnatomyView(hex: p, extended: extended, savedSerial: savedSerial, builderType: .raw,
+                                     onEdit: { edited, title in apply(edited, "Edited " + title) })
+            }
+            actionRow(p, hasEffect)
+        }
+        .sheet(item: $gallery) { request in
+            LabGallerySheet(request: request, onPick: { tile in
+                gallery = nil
+                apply(tile.hex, tile.change)
+            }, onCancel: { gallery = nil })
+        }
+        .sheet(item: $editing) { target in
+            LabStepEditorSheet(packet: target.packet, index: target.index, onApply: { edited, what in
+                editing = nil
+                apply(edited, what)
+            }, onCancel: { editing = nil })
+        }
+        .confirmationDialog("ADD A STEP", isPresented: $adding, titleVisibility: .visible) {
+            ForEach(BandBlocks.addableSteps.indices, id: \.self) { i in
+                Button(BandBlocks.addableSteps[i].name) {
+                    let choice = BandBlocks.addableSteps[i]
+                    if let next = BandComposer.appendingStep(packet, choice.bytes) {
+                        apply(next, "Added " + choice.name)
+                    } else {
+                        message = "No room for another step (31 bytes at most)"
+                    }
+                }
+            }
+        }
+    }
+
+    private func apply(_ edited: String?, _ what: String) {
+        guard let next = edited else {
+            message = "That change does not fit in the packet"
+            return
+        }
+        let now: String = packet
+        let clean: String = HexUtils.canonicalHex(next).uppercased()
+        if clean.isEmpty || clean == now { return }
+        undo = now
+        message = what
+        onChange(clean, what)
+    }
+
+    // MARK: - Verdict
+
+    private func checkCard(_ check: BandCheck, _ p: String) -> some View {
+        let tone: Color = check.level == .bad ? MMTheme.error : (check.level == .ok ? MMTheme.cyan : MMTheme.amber)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("WHAT THE BAND WILL DO").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+            Text(check.headline.uppercased())
+                .font(MMTheme.techHeader())
+                .foregroundStyle(tone)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(check.notes.indices, id: \.self) { i in
+                Text(check.notes[i])
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(MMTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("\(p.count / 2) BYTES").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tone.opacity(0.7), lineWidth: 1))
+    }
+
+    // MARK: - Section header with its "?"
+
+    private func header(_ title: String, _ id: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(title).font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                Spacer(minLength: 0)
+                Button {
+                    help = help == id ? "" : id
+                } label: {
+                    Image(systemName: help == id ? "questionmark.circle.fill" : "questionmark.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(MMTheme.cyanDim)
+                        .frame(width: 30, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if help == id {
+                Text(text)
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(MMTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// A row that opens a list of choices: "LABEL  value ⌄".
+    private func choiceRow(_ label: String, _ value: String, _ options: [(value: Int, label: String)], _ current: Int,
+                           _ pick: @escaping (Int) -> Void) -> some View {
+        Menu {
+            ForEach(options.indices, id: \.self) { i in
+                Button {
+                    pick(options[i].value)
+                } label: {
+                    if options[i].value == current {
+                        Label(options[i].label, systemImage: "checkmark")
+                    } else {
+                        Text(options[i].label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                Text(value.uppercased())
+                    .font(MMTheme.techLabel(10))
+                    .foregroundStyle(MMTheme.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 32)
+            .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.panelLine, lineWidth: 1))
+        }
+    }
+
+    // MARK: - 1 Start
+
+    private func startSection(_ p: String) -> some View {
+        let tiles: [LabGalleryTile] = LabComposerPanel.startTiles(extended)
+        let current: LabGalleryTile? = tiles.first(where: { $0.hex == p })
+        return VStack(alignment: .leading, spacing: 6) {
+            header("1 · START FROM", "start", "Pick a whole effect to begin with. Every tile is playing exactly what the band would show. Then change anything below.")
+            Button {
+                gallery = LabGalleryRequest(id: "looks", title: "START FROM", tiles: tiles, selectedHex: p)
+            } label: {
+                HStack(spacing: 10) {
+                    LabBandTile(hex: p).frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text((current?.name ?? "Your own packet").uppercased())
+                            .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textPrimary)
+                        Text("TAP TO BROWSE \(tiles.count) LOOKS").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.cyanDim)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "square.grid.2x2").foregroundStyle(MMTheme.cyanDim)
+                }
+                .padding(8)
+                .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    static func startTiles(_ extended: Bool) -> [LabGalleryTile] {
+        var out: [LabGalleryTile] = BandBlocks.looks.map {
+            LabGalleryTile(name: $0.name, hex: HexUtils.canonicalHex($0.hex).uppercased(), change: "Started from " + $0.name)
+        }
+        out.append(LabGalleryTile(name: "Wake ping only", hex: HexUtils.canonicalHex(PacketBuilder.wakeupPing).uppercased(),
+                                  change: "Started from the wake ping"))
+        if extended {
+            for e in LabPacketBuilder.experiments {
+                out.append(LabGalleryTile(name: "Experiment: " + e.name, hex: HexUtils.canonicalHex(e.hex).uppercased(),
+                                          change: "Started from an experiment"))
+            }
+        }
+        return out
+    }
+
+    // MARK: - 2 Colours
+
+    private func coloursSection(_ p: String) -> some View {
+        let cur = BandComposer.colours(p)
+        let layouts: [BandComposer.Layout] = BandComposer.Layout.allCases
+        let options: [(value: Int, label: String)] = layouts.indices.map { (value: $0, label: layouts[$0].label) }
+        var layoutName: String = BandComposer.Layout.none.label
+        var selected: Int = layouts.firstIndex(of: .none) ?? -1
+        if let now = cur {
+            if let layout = now.layout {
+                layoutName = layout.label
+                selected = layouts.firstIndex(of: layout) ?? -1
+            } else {
+                layoutName = "Custom · \(now.colours.count) colour" + (now.colours.count == 1 ? "" : "s")
+                selected = -1
+            }
+        }
+        let have: [Int] = cur?.colours ?? []
+        let fields: [StepField] = (cur?.step.fields ?? []).filter { $0.kind == .palette }
+        return VStack(alignment: .leading, spacing: 6) {
+            header("2 · COLOURS", "colours", "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these.")
+            choiceRow("Layout", layoutName, options, selected) { picked in
+                guard picked >= 0, picked < layouts.count else { return }
+                let seed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
+                apply(BandComposer.settingColours(p, layouts[picked], seed), "Layout: " + layouts[picked].label)
+            }
+            if let now = cur {
+                ForEach(fields.indices, id: \.self) { k in
+                    if k < now.colours.count {
+                        let slot: String = now.layout?.slotLabel(k) ?? fields[k].label
+                        LabPaletteStrip(label: slot, selected: now.colours[k]) { picked in
+                            apply(BandComposer.setting(p, now.step, fields[k], to: picked), slot + ": " + BandBlocks.colourLabel(picked))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 3 Motion
+
+    private func motionSection(_ p: String) -> some View {
+        let motion: BandComposer.Motion = BandComposer.motion(p)
+        return VStack(alignment: .leading, spacing: 6) {
+            header("3 · MOTION", "motion", "What the colours do over time. Each tile plays this packet with that motion. Rotate and Shuffle move your colours; the built-ins are effects stored in the band, and the ones marked OWN COLOURS ignore yours.")
+            Button {
+                var tiles: [LabGalleryTile] = []
+                for ch in BandBlocks.motions {
+                    guard let h = BandComposer.settingMotion(p, ch.motion) else { continue }
+                    var own: Bool = false
+                    if case .builtIn(let id) = ch.motion { own = !(BandBlocks.builtIn(id)?.usesColours ?? true) }
+                    tiles.append(LabGalleryTile(name: own ? ch.name + " · own colours" : ch.name, hex: h, change: "Motion: " + ch.name))
+                }
+                gallery = LabGalleryRequest(id: "motions", title: "MOTION", tiles: tiles, selectedHex: p)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(MMTheme.cyanDim).frame(width: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(BandBlocks.motionName(motion).uppercased())
+                            .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textPrimary).lineLimit(1)
+                        Text("TAP TO SEE EVERY MOTION PLAY").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.cyanDim)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "square.grid.2x2").foregroundStyle(MMTheme.cyanDim)
+                }
+                .padding(8)
+                .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - 4 Timing
+
+    private func timingRow(_ p: String, _ t: BandComposer.Timing, _ label: String, _ kind: StepField.Kind, _ current: Int,
+                           _ change: @escaping (inout BandComposer.Timing, Int) -> Void) -> some View {
+        let options = BandComposer.options(StepField(offset: 0, kind: kind, label: label))
+        var value: String = options.first(where: { $0.value == current })?.label ?? ""
+        if value.isEmpty {
+            value = kind == .startDelay ? "After " + BandComposer.seconds(current * 20) : "\(current)"
+        }
+        return choiceRow(label, value, options, current) { picked in
+            var next: BandComposer.Timing = t
+            change(&next, picked)
+            apply(BandComposer.settingTiming(p, next), label + " changed")
+        }
+    }
+
+    private func timingSection(_ p: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header("4 · TIMING", "timing", "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end, Start delays the beginning, Hold keeps the last image into the fade.")
+            if let t = BandComposer.timing(p) {
+                timingRow(p, t, "Speed", .speed, t.speed) { $0.speed = $1 }
+                timingRow(p, t, "Plays", .repeats, t.repeats) { $0.repeats = $1 }
+                timingRow(p, t, "Fade", .fade, t.fade) { $0.fade = $1 }
+                timingRow(p, t, "Start", .startDelay, t.startDelay) { $0.startDelay = $1 }
+                timingRow(p, t, "Hold", .hold, t.hold) { $0.hold = $1 }
+                Text(t.summary.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+            }
+        }
+    }
+
+    // MARK: - 5 Buzz, 6 reach
+
+    private func buzzSection(_ p: String) -> some View {
+        let current: Int = BandComposer.buzz(p)
+        let options: [(value: Int, label: String)] = (0...15).map { (value: $0, label: BandBlocks.buzzLabel($0)) }
+        return VStack(alignment: .leading, spacing: 6) {
+            header("5 · BUZZ", "buzz", "The vibration pattern at the end of the program.")
+            choiceRow("Buzz", BandBlocks.buzzLabel(current), options, current) { picked in
+                apply(BandComposer.settingBuzz(p, picked), BandBlocks.buzzLabel(picked))
+            }
+        }
+    }
+
+    private func reachSection(_ p: String) -> some View {
+        let reaches: [BandComposer.Reach] = BandComposer.Reach.allCases
+        let reach: BandComposer.Reach = BandComposer.reach(p)
+        let reachOptions: [(value: Int, label: String)] = reaches.indices.map { (value: $0, label: reaches[$0].label) }
+        let channel: Int = BandComposer.channel(p)
+        let channelOptions: [(value: Int, label: String)] = [(0, "No channel"), (1, "Channel 1"), (2, "Channel 2"), (3, "Channel 3")]
+        return VStack(alignment: .leading, spacing: 6) {
+            header("6 · WHO GETS IT", "reach", "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. A channel marker makes bands on that channel take it once every 5 s.")
+            choiceRow("Range", reach.label, reachOptions, reaches.firstIndex(of: reach) ?? -1) { picked in
+                guard picked >= 0, picked < reaches.count else { return }
+                apply(BandComposer.settingReach(p, reaches[picked]), "Range: " + reaches[picked].label)
+            }
+            choiceRow("Channel", channelOptions.first(where: { $0.value == channel })?.label ?? "?", channelOptions, channel) { picked in
+                apply(BandComposer.settingChannel(p, picked), picked == 0 ? "No channel" : "Channel \(picked)")
+            }
+        }
+    }
+
+    // MARK: - 7 Steps
+
+    private func stepsSection(_ p: String) -> some View {
+        let steps: [ProgramStep] = BandComposer.steps(p)
+        return VStack(alignment: .leading, spacing: 4) {
+            header("7 · EVERY STEP — TAP TO CHANGE", "steps", "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes.")
+            ForEach(steps.indices, id: \.self) { i in
+                Button {
+                    editing = LabStepTarget(id: "\(i):" + p, packet: p, index: i)
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(steps[i].hex.isEmpty ? "—" : steps[i].hex)
+                            .font(MMTheme.techLabel(9))
+                            .foregroundStyle(MMTheme.cyan)
+                            .frame(width: 74, alignment: .leading)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(steps[i].title.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textPrimary)
+                            Text(steps[i].detail)
+                                .font(MMTheme.techLabel(8))
+                                .foregroundStyle(MMTheme.textDim)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "pencil").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 4))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func actionRow(_ p: String, _ hasEffect: Bool) -> some View {
+        HStack(spacing: 8) {
+            if hasEffect {
+                Button { adding = true } label: {
+                    Text("ADD A STEP").font(MMTheme.techLabel()).frame(minHeight: 30)
+                }
+                .buttonStyle(.bordered)
+                .tint(MMTheme.cyan)
+            }
+            if !undo.isEmpty && undo != p {
+                Button {
+                    let before: String = undo
+                    apply(before, "Undid the last change")
+                } label: {
+                    Text("UNDO").font(MMTheme.techLabel()).frame(minHeight: 30)
+                }
+                .buttonStyle(.bordered)
+                .tint(MMTheme.cyanDim)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - A band face playing one packet
+
+/// A small band face that plays `hex` exactly as the band would (its frames, repeats, fade), on a loop.
+struct LabBandTile: View {
+    let hex: String
+    private let timeline: BandTimeline?
+
+    init(hex: String) {
+        self.hex = hex
+        self.timeline = BandFrameGenerator.timeline(fromHex: hex)
+    }
+
+    var body: some View {
+        let loop: Int = max(1, (timeline?.totalMs ?? 0) + 600)
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+            let ms: Int = Int((context.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(dividingBy: Double(loop)))
+            let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
+            BandFaceView(leds: leds, spill: false)
+                .aspectRatio(1, contentMode: .fit)
+        }
+    }
+}
+
+// MARK: - Gallery
+
+struct LabGalleryTile: Equatable {
+    let name: String
+    let hex: String
+    /// What picking it is called in the builder's message line.
+    let change: String
+}
+
+struct LabGalleryRequest: Identifiable {
+    let id: String
+    let title: String
+    let tiles: [LabGalleryTile]
+    let selectedHex: String
+}
+
+/// A grid of live band faces, one per choice. Tap one to take it.
+private struct LabGallerySheet: View {
+    let request: LabGalleryRequest
+    let onPick: (LabGalleryTile) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                    ForEach(request.tiles.indices, id: \.self) { i in
+                        tile(request.tiles[i])
+                    }
+                }
+                .padding(12)
+            }
+            .background(MMTheme.navy)
+            .navigationTitle(request.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("CLOSE") { onCancel() } }
+            }
+        }
+    }
+
+    private func tile(_ t: LabGalleryTile) -> some View {
+        let selected: Bool = t.hex == request.selectedHex
+        return Button {
+            onPick(t)
+        } label: {
+            VStack(spacing: 4) {
+                LabBandTile(hex: t.hex).frame(height: 76)
+                Text(t.name.uppercased())
+                    .font(MMTheme.techLabel(8))
+                    .foregroundStyle(selected ? MMTheme.cyan : MMTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .top)
+            }
+            .padding(6)
+            .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? MMTheme.cyan : MMTheme.panelLine, lineWidth: selected ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Palette strip
+
+/// One colour of the packet: its name and a scrolling row of the band's 32 palette entries in their
+/// true colours, the current one ringed.
+struct LabPaletteStrip: View {
+    let label: String
+    let selected: Int
+    let onPick: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                Text(BandBlocks.colourLabel(selected).uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textPrimary)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<32, id: \.self) { i in
+                            swatch(i).id(i)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                    .padding(.horizontal, 2)
+                }
+                .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            }
+        }
+    }
+
+    private func swatch(_ i: Int) -> some View {
+        let special: Bool = i >= 0x1D
+        let fill: Color = i == 0x1D ? Color(red: 0.08, green: 0.12, blue: 0.2) : starlightGlowColor(i)
+        return Button {
+            onPick(i)
+        } label: {
+            ZStack {
+                Circle().fill(fill).frame(width: 26, height: 26)
+                if special {
+                    Text(i == 0x1D ? "OFF" : (i == 0x1E ? "OWN" : "RND"))
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .overlay(Circle().stroke(selected == i ? Color.white : Color.clear, lineWidth: 2))
+            .padding(1)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Step editor
+
+struct LabStepTarget: Identifiable {
+    let id: String
+    let packet: String
+    let index: Int
+}
+
+/// One step of the program: every part it has with the right control, its raw bytes, and REMOVE.
+/// The sheet keeps its own copy of the packet so several parts can be changed before APPLY, with
+/// the band's verdict shown for the packet as it would be.
+private struct LabStepEditorSheet: View {
+    let index: Int
+    let original: String
+    let onApply: (String, String) -> Void
+    let onCancel: () -> Void
+
+    @State private var draft: String
+    @State private var typed: String = ""
+    @State private var problem: String? = nil
+
+    init(packet: String, index: Int, onApply: @escaping (String, String) -> Void, onCancel: @escaping () -> Void) {
+        self.index = index
+        self.original = packet
+        self.onApply = onApply
+        self.onCancel = onCancel
+        _draft = State(initialValue: packet)
+    }
+
+    private var step: ProgramStep? {
+        let steps: [ProgramStep] = BandComposer.steps(draft)
+        return index >= 0 && index < steps.count ? steps[index] : nil
+    }
+
+    var body: some View {
+        let check: BandCheck = BandCheck.check(draft, wakeAll: PacketFilters.wakeAllEnabled)
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        LabBandTile(hex: draft).frame(width: 64, height: 64)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(check.headline.uppercased())
+                                .font(MMTheme.techLabel(9))
+                                .foregroundStyle(check.level == .bad ? MMTheme.error : MMTheme.cyan)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let s = step {
+                                Text(s.detail).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                if let s = step {
+                    ForEach(s.fields.indices, id: \.self) { k in
+                        fieldSection(s, s.fields[k])
+                    }
+                    Section("ITS BYTES") {
+                        TextField(s.hex, text: $typed)
+                            .font(MMTheme.techLabel())
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.characters)
+                        Button("USE THESE BYTES") { useTyped(s) }
+                        if let p = problem {
+                            Text(p).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.error)
+                        }
+                    }
+                    if s.start >= 2 && s.length > 0 {
+                        Section {
+                            Button("REMOVE THIS STEP", role: .destructive) {
+                                if let next = BandComposer.removingStep(draft, s) {
+                                    onApply(next, "Removed " + s.title)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle((step?.title ?? "STEP").uppercased())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("CANCEL") { onCancel() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("APPLY") { onApply(draft, "Changed " + (step?.title ?? "a step")) }
+                        .disabled(draft == original)
+                }
+            }
+            .onAppear { typed = step?.hex ?? "" }
+        }
+    }
+
+    @ViewBuilder private func fieldSection(_ s: ProgramStep, _ f: StepField) -> some View {
+        let current: Int = BandComposer.value(draft, s, f) ?? 0
+        Section(f.label.uppercased()) {
+            switch f.kind {
+            case .palette:
+                LabPaletteStrip(label: f.label, selected: current) { picked in set(s, f, picked) }
+            case .value:
+                LabByteField(value: current) { v in set(s, f, v) }
+            default:
+                let options = BandComposer.options(f)
+                Picker(f.label, selection: Binding(get: { current }, set: { v in set(s, f, v) })) {
+                    if !options.contains(where: { $0.value == current }) {
+                        Text(String(format: "%02X", current)).tag(current)
+                    }
+                    ForEach(options.indices, id: \.self) { i in
+                        Text(options[i].label).tag(options[i].value)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+    }
+
+    private func set(_ s: ProgramStep, _ f: StepField, _ value: Int) {
+        if let next = BandComposer.setting(draft, s, f, to: value) {
+            draft = next
+            typed = step?.hex ?? typed
+            problem = nil
+        }
+    }
+
+    private func useTyped(_ s: ProgramStep) {
+        let digits: String = typed.uppercased().filter { "0123456789ABCDEF".contains($0) }
+        if digits.isEmpty || digits.count % 2 != 0 {
+            problem = "Type whole bytes: two hex digits each."
+            return
+        }
+        guard let next = BandComposer.replacingStep(draft, s, with: HexUtils.hexToBytes(digits)) else {
+            problem = "That does not fit (31 bytes at most)."
+            return
+        }
+        draft = next
+        problem = nil
+    }
+}
+
+/// One byte as two hex digits, with − and +.
+private struct LabByteField: View {
+    let value: Int
+    let onChange: (Int) -> Void
+
+    @State private var text: String = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { onChange(max(0, value - 1)) } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.plain)
+            TextField("00", text: $text)
+                .font(MMTheme.techLabel())
+                .frame(width: 44)
+                .multilineTextAlignment(.center)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.characters)
+                .onSubmit { commit() }
+            Button { onChange(min(255, value + 1)) } label: { Image(systemName: "plus.circle") }
+                .buttonStyle(.plain)
+            Text("= \(value)").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+            Spacer(minLength: 0)
+            Button("SET") { commit() }.font(MMTheme.techLabel(9))
+        }
+        .onAppear { text = String(format: "%02X", value) }
+        .onChange(of: value) { _, v in text = String(format: "%02X", v) }
+    }
+
+    private func commit() {
+        let digits: String = String(text.uppercased().filter { "0123456789ABCDEF".contains($0) }.prefix(2))
+        if let v = Int(digits, radix: 16) { onChange(v) }
+    }
+}

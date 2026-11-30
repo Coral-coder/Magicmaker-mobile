@@ -20,6 +20,12 @@ struct BandPreviewView: View {
     var body: some View {
         let model = BandEffectModel.from(hex)
         let timeline: BandTimeline? = BandFrameGenerator.timeline(fromHex: hex)
+        // A packet with a light effect is described by the band's own verdict and what it is made
+        // of, not by a guess from its shape.
+        let canonical: String = HexUtils.canonicalHex(hex).uppercased()
+        let hasEffect: Bool = !compact && BandComposer.locate(canonical) != nil
+        let verdict: BandCheck? = hasEffect ? BandCheck.check(canonical, wakeAll: PacketFilters.wakeAllEnabled) : nil
+        let madeOf: String = hasEffect ? BandPreviewView.madeOf(canonical) : ""
         let loopMs: Int = max(1, (timeline?.totalMs ?? 0) + BandPreviewView.gapMs)
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let elapsed: Double = max(0, context.date.timeIntervalSince(start))
@@ -47,14 +53,25 @@ struct BandPreviewView: View {
                             .truncationMode(.middle)
                     } else {
                     Text(title).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
-                    Text(model.kind == .none ? "NO EFFECT" : BandLedAnimation.kindName(model.kind))
-                        .font(MMTheme.techHeader())
-                        .foregroundStyle(model.kind == .none ? MMTheme.textDim : MMTheme.cyan)
-                    let approx: Bool = !(timeline?.exact ?? true)
-                    Text(model.note.uppercased() + (approx ? " · APPROX." : ""))
-                        .font(MMTheme.techLabel(9))
-                        .foregroundStyle(approx ? MMTheme.amber : MMTheme.textDim)
-                        .lineLimit(2)
+                    if let v = verdict {
+                        Text(v.headline.uppercased())
+                            .font(MMTheme.techHeader())
+                            .foregroundStyle(v.level == .bad ? MMTheme.error : MMTheme.cyan)
+                            .lineLimit(2)
+                        Text(madeOf.uppercased())
+                            .font(MMTheme.techLabel(9))
+                            .foregroundStyle(MMTheme.textDim)
+                            .lineLimit(2)
+                    } else {
+                        Text(model.kind == .none ? "NO EFFECT" : BandLedAnimation.kindName(model.kind))
+                            .font(MMTheme.techHeader())
+                            .foregroundStyle(model.kind == .none ? MMTheme.textDim : MMTheme.cyan)
+                        let approx: Bool = !(timeline?.exact ?? true)
+                        Text(model.note.uppercased() + (approx ? " · APPROX." : ""))
+                            .font(MMTheme.techLabel(9))
+                            .foregroundStyle(approx ? MMTheme.amber : MMTheme.textDim)
+                            .lineLimit(2)
+                    }
                     if let tl = timeline {
                         Text(BandPreviewView.timingText(tl))
                             .font(MMTheme.techLabel(9))
@@ -87,6 +104,13 @@ struct BandPreviewView: View {
         if tl.fadeMs > 220 { out += " · FADE " + s(tl.fadeMs) }
         if tl.preDelayMs > 0 { out += " · +\(tl.preDelayMs)MS DELAY" }
         return out
+    }
+
+    /// "Five LEDs · Rotate": the colour layout and the motion of an effect packet.
+    static func madeOf(_ canonical: String) -> String {
+        let cur = BandComposer.colours(canonical)
+        let layout: String = cur?.layout?.label ?? (cur == nil ? "Own colours" : "Custom colours")
+        return layout + " · " + BandBlocks.motionName(BandComposer.motion(canonical))
     }
 }
 

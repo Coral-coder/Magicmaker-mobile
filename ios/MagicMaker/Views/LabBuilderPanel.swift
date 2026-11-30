@@ -809,7 +809,7 @@ struct LabPacketSummary {
 /// The packet as labelled byte groups (Android `PacketAnatomy`). Tap a block to read its
 /// explanation and edit it (`LabSegmentEditorSheet`); colour blocks also show a swatch of the
 /// palette colour they encode. An applied edit goes back through `onEdit(packet, block title)`.
-private struct LabPacketAnatomyView: View {
+struct LabPacketAnatomyView: View {
     let hex: String
     let extended: Bool
     let savedSerial: String
