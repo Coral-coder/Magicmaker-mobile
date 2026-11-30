@@ -36,6 +36,44 @@ object BandEngine {
         return BandRGB(Tables.palette[index * 3], Tables.palette[index * 3 + 1], Tables.palette[index * 3 + 2])
     }
 
+    /**
+     * The engine's parameter file P[0…0x66] (raw bytes) right after the program of an E9 body has
+     * run, or null when the band ignores the body. Compared with [defaultParameters] it says exactly
+     * what the program set up.
+     */
+    fun parameters(body: ByteArray): IntArray? {
+        if (body.size < 3 || body.size - 2 > 28) return null
+        val m = BandMachine()
+        if (!m.load(IntArray(body.size - 2) { body[it + 2].toInt() and 0xFF })) return null
+        return m.parameterFile()
+    }
+
+    /** The parameter file of an engine that has run nothing (a program of one no-op). */
+    val defaultParameters: IntArray by lazy {
+        val m = BandMachine()
+        m.load(intArrayOf(0x70))
+        m.parameterFile()
+    }
+
+    /** The bytes of built-in effect `id` (0x80…0xB9), or null. */
+    fun builtInProgram(id: Int): ByteArray? {
+        for (m in Tables.macros.split(" ")) {
+            val b = Tables.hex(m)
+            if (b.size >= 2 && b[0] == id) return ByteArray(b.size - 2) { b[it + 2].toByte() }
+        }
+        return null
+    }
+
+    /** Built-in gradient `k` (selector 0x80 | k) as palette indices, or null. */
+    fun builtInGradient(k: Int): List<Int>? {
+        val list = Tables.gradients.split(" ").filter { it.isNotEmpty() }
+        if (k < 0 || k >= list.size) return null
+        return Tables.hex(list[k]).toList()
+    }
+
+    val builtInGradientCount: Int
+        get() = Tables.gradients.split(" ").count { it.isNotEmpty() }
+
     /** The frames the band plays for an E9 body, or null when the band ignores it. */
     fun render(body: ByteArray): Frames? {
         if (body.size < 2) return null
@@ -143,7 +181,7 @@ internal object Tables {
     val greenCurve: IntArray = hex("00010102030507090c1014181d232930373f47505a646f7a8693a0aebdccdced")
 
     // Built-in macros: [id][len][bytes…], stored back to back (ids 0x80…0xB9).
-    private const val macros: String =
+    const val macros: String =
         "80092c2d50025988c048a2 8107500259880c48a2 8209d4100a0b0b0b0b5064 8309785038d04cb8d039fa " +
             "840578d1150d0f 850578d1150c0e 8606d10efffe4885 87064896d10effff 8809d04df0d13d060b48a0 " +
             "8909d04df0d13d060b48a1 8a07553d3e41424647 8b07523d3e4bd037f0 8c085042d037f2d04107 " +
@@ -159,7 +197,7 @@ internal object Tables {
             "b1020ef5 b2020ef9 b3020ee4 b4020ef6 b5020eed b6020ef2 b7020ee8 b8020ef4 b9020efc"
 
     // Built-in gradients (palette indices), selector 0x80|k, and where each list sits.
-    private const val gradients: String =
+    const val gradients: String =
         "15141219170408 0a05060e 040214 151d0d1d041d191d141d 0f131011 1514121916040d 151c04 191c15 0c17 " +
             "08070605 140d15 151612 15041d1d 1c161d1d 0d151d1d 14040d 151904 0d1604 0d1215 0d1412 0d0613 0e0314 " +
             "121408 031606 080d04 161904 040106 140d 0e12 0d12 1404 150d 0416 0815 0d03 1708"
@@ -1342,6 +1380,9 @@ internal class BandMachine {
     }
 
     // MARK: Program load
+
+    /** P[0…0x66] as stored. */
+    fun parameterFile(): IntArray = IntArray(0x67) { rd(addr(L.p, it)) }
 
     /** Write the program into its slot and run it once; false when the band ignores it. */
     fun load(prog: IntArray): Boolean {

@@ -26,6 +26,11 @@ data class StepField(
     val offset: Int,
     val kind: Kind,
     val label: String,
+    /**
+     * For a plain value that is written to an engine parameter: which one (so the right choices
+     * can be offered and the value read in words).
+     */
+    val param: Int? = null,
 ) {
     enum class Kind {
         startDelay,   // header byte 0, low 6 bits: x 20 ms
@@ -79,7 +84,7 @@ object BandProgramDecoder {
             val s = step(prog, i)
             val len = maxOf(1, minOf(s.length, prog.size - i))
             out.add(ProgramStep(2 + i, len, hex(prog.copyOfRange(i, i + len)), s.title, s.detail,
-                fields(prog[i].toInt() and 0xFF, len, s.title)))
+                fields(prog, i, len)))
             i += len
         }
         return out
@@ -109,11 +114,11 @@ object BandProgramDecoder {
             in 0xA0..0xAF -> Ins(1, "Reset clock", "Reset the motion clock to ${op and 0x0F}.")
             0x0D, 0x7C -> Ins(1, "Random speed", "Start the motion clock at a random point/speed.")
             0x01, 0x36, 0x37 -> Ins(2, "Reseed random", "Reseed the random generator (changes random colours).")
-            0x02 -> Ins(3, "Set parameter", "Set engine parameter ${hx(b(1))} from parameter ${hx(b(2))}.")
+            0x02 -> Ins(3, "Set parameter", "${BandParams.name(b(1))} = the value of ${BandParams.driverName(b(2))}.")
             0x06 -> Ins(3, "Blend parameter", "Blend parameter ${hx(b(1))} toward ${b(2)}.")
             0x2E, 0x2F -> Ins(3, "Adjust parameter", "${if (op == 0x2F) "Clamp" else "Wrap"}-adjust parameter ${hx(b(1))} by ${b(2).toByte()}.")
             0x0A -> { val n = minOf(b(2) and 0x0F, 8); Ins(n + 3, "Pick from list", "Set parameter ${hx(b(1))} to one of $n values.") }
-            0x22 -> Ins(4, "Random parameter", "Set parameter ${hx(b(1))} to a random value in a range.")
+            0x22 -> Ins(4, "Random parameter", "${BandParams.name(b(1))} = a random value from ${b(2)} to ${b(3)}.")
             0x23 -> Ins(5, "Random parameter", "Set parameter ${hx(b(1))} to a random, quantised value.")
             0x10 -> Ins(6, "LED order", "Set which colour each LED takes (arrangement table).")
             0x11 -> Ins(2, "Vibration", "Trigger a buzz.")
@@ -133,17 +138,36 @@ object BandProgramDecoder {
             0x33 -> Ins(3, "Band match", "Only continue on a specific band (ignored by generic bands).")
             0x44, 0x45 -> Ins(2, "Wait", "Pause for ${b(1)} motion steps, then carry on.")
             0x46, 0x47 -> Ins(1, "Wait until", "Pause until a condition holds, then carry on.")
-            0x48 -> Ins(2, "Call effect", "Run a built-in sub-effect (#${hx(b(1))}).")
-            0x4A -> Ins(3, "Call effect", "Run a built-in sub-effect (#${hx(b(1))}).")
-            in 0x50..0x5F -> { val n = op and 0x07; Ins(n + 2, "Parameters", "Copy ${n + 1} parameter/argument byte(s).") }
+            0x48 -> Ins(2, "Call effect",
+                "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + ".")
+            0x4A -> Ins(3, "Call effect",
+                "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + ", with one argument.")
+            in 0x50..0x5F -> {
+                val n = op and 0x07
+                if (op and 0x08 != 0) {
+                    val vals = (0..n).joinToString(" ") { hx(b(1 + it)) }
+                    Ins(n + 2, "Arguments", "Hand ${n + 1} value(s) to the built-in effect called next: $vals.")
+                } else {
+                    val names = (0..n).joinToString(", ") { BandParams.name(b(1 + it)) }
+                    Ins(n + 2, "Take arguments", "Put the handed-over value(s) into: $names.")
+                }
+            }
             in 0x60..0x6F -> Ins(1, "Quick colour", "Light one zone from the opcode's bits.")
             0x70, 0x00, 0x34, 0x7D, 0x7E, 0x7F -> Ins(1, "No-op", "Does nothing.")
             in 0x71..0x79 -> Ins(1, "Preset", "Set a brightness / colour-source preset.")
-            0x7A -> Ins(2, "Set mask", "Set which LEDs are lit (mask ${hx(b(1))}).")
+            0x7A -> Ins(2, "Set mask", "LED mask = ${BandParams.valueText(0x31, b(1))}.")
             0x7B -> Ins(2, "Set hold", "Set the arrangement hold time.")
             in 0x80..0x87 -> { val four = op == 0x84; Ins(if (four) 4 else 3, "Condition", "Continue only if a parameter test passes.") }
             in 0xC0..0xCF -> { val n = op and 0x0F; Ins(n + 3, "Set parameters", "Write ${n + 1} parameter(s) indirectly.") }
-            in 0xD0..0xDF -> { val n = op and 0x0F; Ins(n + 3, "Set parameters", "Write ${n + 1} engine parameter(s) (motion curve/timing).") }
+            in 0xD0..0xDF -> {
+                val n = op and 0x0F
+                val parts = ArrayList<String>()
+                for (k in 0..n) if (i + 2 + k < p.size) {
+                    val id = b(1) + k
+                    parts.add(BandParams.name(id) + " = " + BandParams.valueText(id, b(2 + k)))
+                }
+                Ins(n + 3, "Set parameters", if (parts.isEmpty()) "Write ${n + 1} engine parameter(s)." else parts.joinToString("; "))
+            }
             in 0xF0..0xFF -> Ins(1, "Wait", "Pause for a number of motion steps.")
             else -> Ins(1, "Data", "Engine operand / rarely-used instruction (0x${hx(op)}).")
         }
@@ -165,8 +189,10 @@ object BandProgramDecoder {
         }
     }
 
-    /** The editable parts of a step with opcode `op` and `length` bytes. */
-    private fun fields(op: Int, length: Int, title: String): List<StepField> {
+    /** The editable parts of the step at `i` of program `p`, `length` bytes long. */
+    private fun fields(p: ByteArray, i: Int, length: Int): List<StepField> {
+        val op = p[i].toInt() and 0xFF
+        fun b(k: Int): Int = if (i + k < p.size) p[i + k].toInt() and 0xFF else 0
         return when (op) {
             0x0E -> {
                 if (length < 2) emptyList()
@@ -178,6 +204,10 @@ object BandProgramDecoder {
                 if (count <= 0) emptyList()
                 else (0 until count).map { StepField(1 + it, StepField.Kind.palette, ledLabel(it, count)) }
             }
+            0x12, 0x29 -> {
+                if (length <= 2) emptyList()
+                else (2 until length).map { StepField(it, StepField.Kind.palette, "Gradient colour ${it - 1}") }
+            }
             0x30, 0x31 -> listOf(StepField(0, StepField.Kind.arrange, "Movement"))
             in 0xB0..0xBF -> listOf(StepField(0, StepField.Kind.buzz, "Vibration"))
             0x48, 0x4A -> {
@@ -186,9 +216,35 @@ object BandProgramDecoder {
                 if (length >= 3) out.add(StepField(2, StepField.Kind.value, "Argument"))
                 out
             }
-            in 0xC0..0xDF -> {
+            in 0xD0..0xDF -> {
+                // Direct writes: value k goes to parameter (first + k).
                 val out = ArrayList<StepField>()
-                if (length >= 2) out.add(StepField(1, StepField.Kind.value, "First parameter number"))
+                if (length >= 3) {
+                    val first = b(1)
+                    for (k in 2 until length) {
+                        val id = first + (k - 2)
+                        out.add(StepField(k, StepField.Kind.value, BandParams.name(id), id))
+                    }
+                }
+                out
+            }
+            in 0xC0..0xCF -> {
+                val out = ArrayList<StepField>()
+                if (length >= 2) out.add(StepField(1, StepField.Kind.value, "First pointer parameter"))
+                if (length >= 3) for (k in 2 until length) out.add(StepField(k, StepField.Kind.value, "Value ${k - 1}"))
+                out
+            }
+            in 0x58..0x5F -> {
+                if (length <= 1) emptyList()
+                else (1 until length).map { StepField(it, StepField.Kind.value, "Argument $it") }
+            }
+            in 0x50..0x57 -> {
+                if (length <= 1) emptyList()
+                else (1 until length).map { StepField(it, StepField.Kind.value, "Argument $it goes to parameter") }
+            }
+            0x02, 0x06, 0x2E, 0x2F, 0x22, 0x23, 0x0A -> {
+                val out = ArrayList<StepField>()
+                out.add(StepField(1, StepField.Kind.value, "Parameter number"))
                 if (length >= 3) for (k in 2 until length) out.add(StepField(k, StepField.Kind.value, "Value ${k - 1}"))
                 out
             }

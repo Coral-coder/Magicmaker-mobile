@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -29,14 +30,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.magicmaker.android.core.BandBlocks
 import com.magicmaker.android.core.BandCheck
 import com.magicmaker.android.core.BandComposer
+import com.magicmaker.android.core.BandEngine
 import com.magicmaker.android.core.BandFrameGenerator
 import com.magicmaker.android.core.BandLayout
+import com.magicmaker.android.core.BandMotion
+import com.magicmaker.android.core.BandParam
+import com.magicmaker.android.core.BandParams
 import com.magicmaker.android.core.HexUtils
 import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.core.ProgramStep
@@ -61,6 +67,7 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
     var gallery by remember { mutableStateOf<GalleryRequest?>(null) }
     var editStep by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var paramGroup by remember { mutableStateOf<BandParam.Group?>(null) }
 
     fun apply(edited: String?, what: String) {
         if (edited == null) { message = "That change does not fit in the packet"; return }
@@ -71,6 +78,12 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         onChange(clean)
     }
 
+    fun setParam(id: Int, value: Int) {
+        val next = BandMotion.setting(packet, id, value)
+        if (next != null) apply(next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+        else message = "No room left in the packet for that — remove a step first"
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CheckCard(check, packet)
         message?.let { Text(it.uppercase(), style = techLabel(), color = AppColors.Cyan) }
@@ -78,11 +91,12 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
         if (hasEffect) {
             ColoursSection(packet, help, { help = it }, ::apply)
-            MotionSection(packet, help, { help = it }, openGallery = { gallery = it })
+            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, setParam = ::setParam)
             TimingSection(packet, help, { help = it }, ::apply)
             BuzzSection(packet, help, { help = it }, ::apply)
             ReachSection(packet, help, { help = it }, ::apply)
             StepsSection(packet, help, { help = it }, onTap = { editStep = it })
+            ParametersSection(packet, help, { help = it }, paramGroup, { paramGroup = it }, ::setParam)
         } else if (packet.isNotBlank()) {
             PacketAnatomy(packet, onEdit = { edited -> apply(edited, "Edited a block") })
         }
@@ -233,8 +247,10 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
 }
 
 @Composable
-private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit) {
+private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit,
+                          setParam: (Int, Int) -> Unit) {
     val motion = remember(packet) { BandComposer.motion(packet) }
+    val facts = remember(packet) { BandMotion.facts(packet) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionHeader("3 · MOTION", "motion",
             "What the colours do over time. Each tile plays this packet with that motion. Rotate and Shuffle move your colours; the built-ins are effects stored in the band, and the ones marked OWN COLOURS ignore yours.", help, setHelp)
@@ -255,6 +271,102 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
             Column(Modifier.weight(1f)) {
                 Text(BandBlocks.motionName(motion).uppercase(), style = techLabel(), color = AppColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("TAP TO SEE EVERY MOTION PLAY", style = techLabel(), color = AppColors.CyanDim)
+            }
+        }
+        // What the motion sets up, in words: one row per parameter it changed.
+        if (facts.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                facts.forEach { f -> ParamRow(f.param, f.value, set = true, setParam = setParam) }
+            }
+        }
+    }
+}
+
+// MARK: parameters
+
+/** One engine parameter as a menu of its choices: "NAME  value". */
+@Composable
+private fun ParamRow(id: Int, value: Int, set: Boolean, setParam: (Int, Int) -> Unit) {
+    val options = remember(id) { BandParams.options(id) }
+    var open by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(AppColors.Panel.copy(alpha = if (set) 1f else 0.5f))
+                .clickable { open = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(BandParams.name(id).uppercase(), style = techLabel(), color = if (set) AppColors.Cyan else AppColors.TextDim, modifier = Modifier.weight(1f))
+            Text(BandParams.valueText(id, value), style = techLabel(), color = AppColors.TextPrimary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(AppColors.Panel)) {
+            options.forEach { o ->
+                val current = o.value == value
+                DropdownMenuItem(
+                    text = { Text(o.label, style = techLabel(), color = if (current) AppColors.Cyan else AppColors.TextPrimary) },
+                    leadingIcon = if (current) { { Icon(Icons.Default.Check, null, tint = AppColors.Cyan, modifier = Modifier.size(14.dp)) } } else null,
+                    onClick = { open = false; setParam(id, o.value) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Type a byte…", style = techLabel(), color = AppColors.TextPrimary) },
+                onClick = { open = false; typed = "%02X".format(value); typing = true },
+            )
+        }
+    }
+    if (typing) {
+        fun commit() {
+            val digits = typed.uppercase().filter { it.isDigit() || it in 'A'..'F' }.take(2)
+            if (digits.length == 2) setParam(id, digits.toInt(16))
+            typing = false
+        }
+        AlertDialog(
+            onDismissRequest = { typing = false },
+            confirmButton = { TextButton(onClick = { commit() }) { Text("SET", style = techLabel()) } },
+            dismissButton = { TextButton(onClick = { typing = false }) { Text("CANCEL", style = techLabel()) } },
+            title = { Text("TYPE A BYTE", style = techHeader(), color = AppColors.Cyan) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Two hex digits. 00–7F is a fixed amount, 80 and up follows a driver.", style = techLabel(), color = AppColors.TextPrimary)
+                    OutlinedTextField(
+                        typed, { t -> typed = t.uppercase().filter { it.isDigit() || it in 'A'..'F' }.take(2) },
+                        label = { Text("00–FF", style = techLabel()) }, singleLine = true,
+                        textStyle = techLabel().copy(color = AppColors.TextPrimary),
+                    )
+                }
+            },
+            containerColor = AppColors.Navy,
+        )
+    }
+}
+
+@Composable
+private fun ParametersSection(packet: String, help: String, setHelp: (String) -> Unit, openGroup: BandParam.Group?,
+                              setOpenGroup: (BandParam.Group?) -> Unit, setParam: (Int, Int) -> Unit) {
+    val now = remember(packet) { BandComposer.locate(packet)?.let { BandEngine.parameters(it.body) } }
+    val idle = BandEngine.defaultParameters
+    val groups = remember { BandParam.Group.values().filter { it != BandParam.Group.internalState } }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionHeader("8 · EVERY PARAMETER", "params",
+            "The engine's own settings. Every effect works by setting these: what each LED shows, brightness, three oscillators, gradients, patterns. Set any of them here; a value can be fixed or FOLLOW an oscillator, a pattern or random.", help, setHelp)
+        if (now != null && now.isNotEmpty()) {
+            groups.forEach { g ->
+                val params = BandParams.inGroup(g).filter { it.id < now.size }
+                val changed = params.count { now[it.id] != idle[it.id] }
+                val isOpen = openGroup == g
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel)
+                        .clickable { setOpenGroup(if (isOpen) null else g) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(if (isOpen) Icons.Default.Remove else Icons.Default.Add, null, tint = AppColors.CyanDim, modifier = Modifier.size(14.dp))
+                    Text(g.rawValue.uppercase(), style = techLabel(), color = AppColors.TextPrimary, modifier = Modifier.weight(1f))
+                    Text(if (changed > 0) "$changed SET" else "${params.size}", style = techLabel(), color = if (changed > 0) AppColors.Cyan else AppColors.TextDim)
+                }
+                if (isOpen) {
+                    params.forEach { p -> ParamRow(p.id, now[p.id], set = now[p.id] != idle[p.id], setParam = setParam) }
+                }
             }
         }
     }
@@ -546,7 +658,13 @@ private fun StepFieldEditor(draft: String, step: ProgramStep, field: StepField, 
     when (field.kind) {
         StepField.Kind.palette -> LabPaletteStrip(field.label, current) { v -> BandComposer.setting(draft, step, field, v)?.let(onChange) }
         StepField.Kind.value -> {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val param = field.param
+            val choices = if (param != null) BandComposer.options(field).map { it.value to it.label } else emptyList()
+            if (param != null && choices.isNotEmpty()) {
+                ChoiceRow(field.label, BandParams.valueText(param, current), choices, current) { v ->
+                    BandComposer.setting(draft, step, field, v)?.let(onChange)
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(field.label.uppercase(), style = techLabel(), color = AppColors.TextDim)
                 IconButton(onClick = { BandComposer.setting(draft, step, field, (current - 1).coerceAtLeast(0))?.let(onChange) }) { Icon(Icons.Default.Remove, null, tint = AppColors.CyanDim) }
                 Text("%02X".format(current), style = techLabel(), color = AppColors.TextPrimary)

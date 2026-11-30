@@ -122,12 +122,52 @@ object BandBlocks {
         val note: String,
     )
 
+    /**
+     * Motions built straight from engine parameters (each checked on the band engine and
+     * firmware). They are ordinary steps: every value in them can be changed afterwards.
+     */
+    data class Recipe(
+        val name: String,
+        val note: String,
+        val bytes: ByteArray,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is Recipe && name == other.name && note == other.note && bytes.contentEquals(other.bytes)
+
+        override fun hashCode(): Int = (name.hashCode() * 31 + note.hashCode()) * 31 + bytes.contentHashCode()
+    }
+
+    private fun recipe(name: String, note: String, vararg b: Int): Recipe =
+        Recipe(name, note, ByteArray(b.size) { b[it].toByte() })
+
+    val recipes: List<Recipe> by lazy {
+        listOf(
+            recipe("Pulse", "Brightness follows a 2 s sine.", 0xD1, 0x3D, 0x02, 0x0A, 0xD0, 0x37, 0xF0),
+            recipe("Pulse, fast", "Brightness follows a 0.6 s sine.", 0xD1, 0x3D, 0x02, 0x03, 0xD0, 0x37, 0xF0),
+            recipe("Heartbeat", "Brightness follows half-sine bumps.", 0xD1, 0x3D, 0x04, 0x06, 0xD0, 0x37, 0xF0),
+            recipe("Strobe", "On / off every 0.2 s.", 0xD1, 0x3D, 0x07, 0x01, 0xD0, 0x37, 0xF0),
+            recipe("Slow blink", "On / off every 2 s.", 0xD1, 0x3D, 0x07, 0x0A, 0xD0, 0x37, 0xF0),
+            recipe("Fade in, once", "Brightness ramps up over 4 s and stays.", 0xD1, 0x3D, 0x86, 0x14, 0xD0, 0x37, 0xF0),
+            recipe("Fade out, once", "Brightness ramps down over 4 s.", 0xD1, 0x3D, 0xC6, 0x14, 0xD0, 0x37, 0xF0),
+            recipe("Flicker", "Brightness follows smooth noise.", 0xD1, 0x3D, 0x0A, 0x02, 0xD0, 0x37, 0xF0),
+            recipe("Random flashes", "Brightness follows random pulses.", 0xD1, 0x3D, 0x08, 0x03, 0xD0, 0x37, 0xF0),
+            recipe("Random brightness", "A new brightness every step.", 0xD0, 0x37, 0x84),
+            recipe("Crossfade", "Centre and corners swap colours smoothly.", 0x58, 0xF4, 0x48, 0x82, 0xD1, 0x46, 0x02, 0x0F),
+            recipe("Crossfade wave", "The swap ripples from LED to LED.", 0x58, 0xF4, 0x48, 0x82, 0xD1, 0x46, 0x02, 0x0F, 0xD0, 0x65, 0x0A),
+            recipe("LEDs take turns", "The LED mask follows a ramp.", 0xD0, 0x31, 0xF0),
+            recipe("Twinkle", "Sparks start at random and fade.", 0x59, 0x20, 0x60, 0x48, 0xAE),
+            recipe("Twinkle, busy", "More sparks, quicker fade.", 0x59, 0x70, 0x40, 0x48, 0xAE),
+            recipe("Flash pattern", "Brightness follows an on/off bit pattern.", 0x5B, 0x04, 0x08, 0xAA, 0x00, 0x48, 0x9D),
+        )
+    }
+
     /** The motions the simple builder offers, most useful first. */
     val motions: List<MotionChoice> = run {
         val out = ArrayList<MotionChoice>()
         out.add(MotionChoice(BandComposer.Motion.still, "Steady", "The colours just glow, then fade."))
         out.add(MotionChoice(BandComposer.Motion.rotate, "Rotate", "Your colours circle the band."))
         out.add(MotionChoice(BandComposer.Motion.shuffle, "Shuffle", "Your colours swap places."))
+        for (r in recipes) out.add(MotionChoice(BandComposer.Motion.custom(r.bytes), r.name, r.note))
         for (b in builtIns) if (b.featured) {
             out.add(MotionChoice(BandComposer.Motion.builtIn(b.id), b.name,
                 if (b.usesColours) "Moves your colours." else "Brings its own colours."))
@@ -144,7 +184,7 @@ object BandBlocks {
         is BandComposer.Motion.rotate -> "Rotate"
         is BandComposer.Motion.shuffle -> "Shuffle"
         is BandComposer.Motion.builtIn -> builtIn(m.id)?.name ?: ("Built-in " + "%02X".format(m.id))
-        is BandComposer.Motion.custom -> "Custom (" + HexUtils.bytesToHex(m.raw).uppercase() + ")"
+        is BandComposer.Motion.custom -> recipes.firstOrNull { it.bytes.contentEquals(m.raw) }?.name ?: "Custom"
     }
 
     // MARK: - Steps a person can add
@@ -197,6 +237,9 @@ object BandBlocks {
         out.add(make("Breathe", BandComposer.Layout.all, listOf(0x08), BandComposer.Motion.builtIn(0xA2)))
         out.add(make("Sparkle", BandComposer.Layout.five, listOf(0x1B, 0x16, 0x1B, 0x16, 0x1B), BandComposer.Motion.builtIn(0xAE)))
         out.add(make("Twinkle sparks", BandComposer.Layout.all, listOf(0x19), BandComposer.Motion.builtIn(0xA8)))
+        out.add(make("Your gradient, travelling", BandComposer.Layout.none, emptyList(),
+            BandComposer.Motion.custom(byteArrayOf(0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1.toByte(), 0xD0.toByte(), 0x0E,
+                0xFF.toByte(), 0xD0.toByte(), 0x4D, 0xF4.toByte(), 0xD0.toByte(), 0x4E, 0x19, 0xD1.toByte(), 0x46, 0x06, 0x0F))))
         out.add(make("Rainbow", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0x97)))
         out.add(make("Rainbow chase", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0xA6)))
         out.add(make("Rainbow wheel", BandComposer.Layout.none, emptyList(), BandComposer.Motion.builtIn(0xB0)))

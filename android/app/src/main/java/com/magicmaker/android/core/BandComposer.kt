@@ -186,7 +186,7 @@ object BandComposer {
     /** One choice a field offers. */
     data class Option(val value: Int, val label: String)
 
-    /** The choices a field offers, as (value, label). Empty for `.value` (any byte 00...FF). */
+    /** The choices a field offers, as (value, label). Empty for a plain `.value` (any byte 00...FF). */
     fun options(field: StepField): List<Option> {
         return when (field.kind) {
             StepField.Kind.startDelay ->
@@ -212,7 +212,10 @@ object BandComposer {
                 listOf(Option(0x30, "Rotate · colours circle the band"), Option(0x31, "Shuffle · colours swap places"))
             StepField.Kind.subEffect ->
                 BandBlocks.builtIns.map { Option(it.id, it.label) }
-            StepField.Kind.value -> emptyList()
+            StepField.Kind.value -> {
+                val id = field.param
+                if (id != null) BandParams.options(id) else emptyList()
+            }
         }
     }
 

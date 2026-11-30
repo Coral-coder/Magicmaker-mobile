@@ -1,0 +1,385 @@
+package com.magicmaker.android.core
+
+// The band engine's parameter file, named. Every effect — the built-in ones included — works by
+// writing these 103 bytes: which source each LED reads, how bright, three oscillators, two
+// gradients, four sequences, the blend / chase / twinkle settings. This file says what every
+// parameter is, how to read a value written to it, and which values make sense, so the Lab can show
+// a motion as "Brightness follows oscillator 1 · Oscillator 1: sine, 2 s" instead of hex, and let
+// any parameter be set directly.
+//
+// Behaviour: docs/BAND_ENGINE.md §5–6 (checked against the band firmware through BandEngine).
+// Mirror of iOS BandParams.swift (docs/BAND_PARAMETERS.md is generated from that list).
+
+data class BandParam(
+    val id: Int,
+    val name: String,
+    val group: Group,
+    val kind: Kind,
+    val doc: String,
+) {
+    enum class Group(val rawValue: String) {
+        brightness("Brightness"),
+        sources("What each LED shows"),
+        osc1("Oscillator 1"),
+        osc2("Oscillator 2"),
+        osc3("Oscillator 3"),
+        gradients("Gradients"),
+        blend("Blend, chase, twinkle"),
+        sequences("Sequences (patterns)"),
+        clock("Clock & arrangement"),
+        maths("Distance & maths"),
+        slots("Colour slots (RGB)"),
+        internalState("Engine state");
+
+        val blurb: String
+            get() = when (this) {
+                brightness -> "Overall brightness and the two colour scalers. Each can be a fixed level or follow an oscillator, a pattern or random."
+                sources -> "Each LED reads one source: its colour slot, a blend, a gradient, the chase, twinkle or shimmer."
+                osc1, osc2, osc3 -> "A repeating wave (0–255) other parameters can follow: its shape, speed, range and phase."
+                gradients -> "Two colour ramps the gradient sources read: which colours, where it starts, how far each LED is along it."
+                blend -> "Settings of the blend, chase, twinkle and shimmer sources."
+                sequences -> "Four step patterns other parameters can follow: two on/off bit patterns and two value lists."
+                clock -> "The motion clock and how rotate / shuffle advance."
+                maths -> "A distance falloff and a small calculator, for parameters that depend on others."
+                slots -> "The five colours as raw RGB (written by the colour steps; each channel is stored halved)."
+                internalState -> "Counters and scratch values the engine keeps; rarely written directly."
+            }
+    }
+
+    /** How a byte written to the parameter is read. */
+    enum class Kind {
+        level,        // operand: 00–7F = fixed (x2), 80–FF = follows another parameter
+        source,       // an LED source id
+        oscMode,      // oscillator shape + flags
+        selector,     // gradient selector
+        seqControl,   // sequence length + one-shot flag
+        pointer,      // the number of another parameter
+        plain,        // just a number
+    }
+
+    val code: String get() = "%02X".format(id)
+}
+
+object BandParams {
+    const val count: Int = 0x67
+
+    /** An id with its name (a driver, an LED source, an oscillator shape). */
+    data class Named(val id: Int, val name: String)
+
+    val all: List<BandParam> by lazy {
+        val out = ArrayList<BandParam>()
+        fun add(id: Int, name: String, g: BandParam.Group, k: BandParam.Kind, doc: String) {
+            out.add(BandParam(id, name, g, k, doc))
+        }
+        val level = BandParam.Kind.level
+        val plain = BandParam.Kind.plain
+        // Brightness
+        add(0x37, "Brightness", BandParam.Group.brightness, level, "How bright every LED is. Make it follow an oscillator for a pulse, a pattern for a flash sequence.")
+        add(0x38, "Centre level", BandParam.Group.brightness, level, "Scales indirect source A (the centre in the centre + corners layout).")
+        add(0x39, "Corner level", BandParam.Group.brightness, level, "Scales indirect sources B–E (the corners).")
+        add(0x31, "LED mask", BandParam.Group.brightness, level, "Which LEDs are lit, one bit each (bit 1 = centre … bit 5 = top-left). FC lights all.")
+        // Sources
+        val ledNames = listOf("Centre LED", "Top-right LED", "Bottom-right LED", "Bottom-left LED", "Top-left LED")
+        for (i in 0 until 5) {
+            add(0x10 + i, ledNames[i] + " shows", BandParam.Group.sources, BandParam.Kind.source, "The source this LED reads.")
+        }
+        val indirect = listOf("A", "B", "C", "D", "E")
+        for (i in 0 until 5) {
+            add(0x15 + i, "Indirect source " + indirect[i], BandParam.Group.sources, BandParam.Kind.source,
+                "What indirect source ${indirect[i]} really is. A is scaled by Centre level, B–E by Corner level.")
+        }
+        // Oscillators
+        fun osc(n: Int, base: Int, g: BandParam.Group, phase: Boolean) {
+            add(base, "Oscillator $n shape", g, BandParam.Kind.oscMode, "The wave: sine, triangle, saw, square, random pulse, noise, random walk — plus one-shot, inverted, duty and timing flags.")
+            add(base + 1, "Oscillator $n period", g, level, "How long one cycle takes, in motion steps (a step is 100 ms unless the step period is changed).")
+            add(base + 2, "Oscillator $n low", g, level, "The value at the bottom of the wave.")
+            add(base + 3, "Oscillator $n high", g, level, "The value at the top of the wave.")
+            if (phase) add(base + 4, "Oscillator $n phase", g, plain, "Where in the cycle it starts (0–255 = 0–100 %).")
+        }
+        osc(1, 0x3D, BandParam.Group.osc1, phase = false)
+        osc(2, 0x41, BandParam.Group.osc2, phase = true)
+        osc(3, 0x46, BandParam.Group.osc3, phase = true)
+        add(0x4B, "Oscillator duty", BandParam.Group.osc1, level, "For oscillators with the duty flag: how much of the cycle is the rising part.")
+        // Gradients
+        add(0x0E, "Gradient 1 colours", BandParam.Group.gradients, BandParam.Kind.selector, "Which colour list gradient 1 uses: a built-in gradient, your own, or the whole palette.")
+        add(0x4D, "Gradient 1 position", BandParam.Group.gradients, level, "Where along the gradient the first LED sits. Follow an oscillator to make the colours travel.")
+        add(0x4E, "Gradient 1 spread", BandParam.Group.gradients, level, "How far along the gradient each next LED is. 0 = all LEDs the same colour.")
+        add(0x0F, "Gradient 2 colours", BandParam.Group.gradients, BandParam.Kind.selector, "Which colour list gradient 2 uses.")
+        add(0x4F, "Gradient 2 position", BandParam.Group.gradients, level, "Where along gradient 2 the first LED sits.")
+        add(0x50, "Gradient 2 spread", BandParam.Group.gradients, level, "How far along gradient 2 each next LED is.")
+        for (i in 0 until 5) add(0x1A + i, "Your gradient A colour ${i + 1}", BandParam.Group.gradients, plain, "A palette colour of your gradient A (selector FF).")
+        for (i in 0 until 5) add(0x1F + i, "Your gradient B colour ${i + 1}", BandParam.Group.gradients, plain, "A palette colour of your gradient B (selector FE); the same bytes hold RGB gradient C.")
+        // Blend, chase, twinkle
+        add(0x64, "Blend position", BandParam.Group.blend, level, "For the blend sources: how far from colour A to colour B. Follow an oscillator for a crossfade.")
+        add(0x65, "Per-LED offset / chance", BandParam.Group.blend, level, "Blend: how much further along each next LED is. Chase: the gap between lit LEDs. Twinkle / shimmer: how often a spark starts.")
+        add(0x66, "Chase groups / decay", BandParam.Group.blend, level, "Chase: how many positions the chase cycles through. Twinkle / shimmer: how slowly a spark fades.")
+        // Sequences
+        val seqNames = listOf("Bit pattern 1", "Bit pattern 2", "Value list 1", "Value list 2")
+        for (k in 0 until 4) {
+            add(0x51 + k, seqNames[k] + " speed", BandParam.Group.sequences, level, "How long the whole pattern takes, in motion steps.")
+            add(0x0A + k, seqNames[k] + " length", BandParam.Group.sequences, BandParam.Kind.seqControl, "How many steps the pattern has (1–127); +80 makes it play once and hold.")
+            add(0x06 + k, seqNames[k] + " data at", BandParam.Group.sequences, BandParam.Kind.pointer, "The parameter number where the pattern's bytes start.")
+        }
+        for (i in 0 until 10) add(0x24 + i, "Pattern data ${i + 1}", BandParam.Group.sequences, plain, "Free bytes the patterns read (bit patterns: 8 steps a byte, first step = top bit).")
+        // Clock & arrangement
+        add(0x01, "Step period (ms)", BandParam.Group.clock, plain, "How long one motion step lasts. 100 unless changed.")
+        add(0x36, "Arrangement hold", BandParam.Group.clock, level, "How long the colours stay put before Rotate / Shuffle moves them.")
+        add(0x2E, "Tap counter", BandParam.Group.clock, plain, "Used by tap tempo.")
+        // Distance & maths
+        add(0x32, "Distance: position", BandParam.Group.maths, level, "The point the distance falloff is measured from.")
+        add(0x34, "Distance: target", BandParam.Group.maths, level, "The point it is measured to.")
+        add(0x35, "Distance: width", BandParam.Group.maths, level, "How wide the falloff is.")
+        add(0x3A, "Calculator: operation", BandParam.Group.maths, plain, "0 ×, 1 ÷, 2 +, 3 −, 4 remainder, 5 ×/256, 6 larger, 7 smaller.")
+        add(0x3B, "Calculator: first value", BandParam.Group.maths, level, "First input.")
+        add(0x3C, "Calculator: second value", BandParam.Group.maths, level, "Second input.")
+        add(0x4C, "Inverter input", BandParam.Group.maths, level, "The value the inverse and is-zero drivers read.")
+        // Slots
+        val ch = listOf("red", "green", "blue")
+        for (s in 0 until 5) for (c in 0 until 3) {
+            add(0x55 + 3 * s + c, "Slot ${s + 1} " + ch[c], BandParam.Group.slots, level, "Half the colour channel (7F = full).")
+        }
+        // Engine state
+        add(0x00, "Step counter", BandParam.Group.internalState, plain, "Counts motion steps.")
+        add(0x02, "Step counter ÷ 10", BandParam.Group.internalState, plain, "Counts every tenth step.")
+        add(0x03, "Seed byte", BandParam.Group.internalState, plain, "A random byte fixed when the effect starts (or from the Party ID).")
+        add(0x04, "Random byte", BandParam.Group.internalState, plain, "A new random byte every step.")
+        for (i in listOf(0x05, 0x33)) add(i, "Unused " + hx(i), BandParam.Group.internalState, plain, "Not read by the engine.")
+        for (i in 0x2F..0x30) add(i, "Saved state " + hx(i), BandParam.Group.internalState, plain, "Used by save / restore colours.")
+        out.sortedBy { it.id }
+    }
+
+    fun param(id: Int): BandParam? {
+        for (p in all) if (p.id == id) return p
+        return null
+    }
+
+    fun name(id: Int): String = param(id)?.name ?: ("Parameter " + hx(id and 0xFF))
+
+    fun inGroup(g: BandParam.Group): List<BandParam> = all.filter { it.group == g }
+
+    // MARK: - Drivers (what a "follows" value reads)
+
+    /** The values a level can follow: computed drivers first, the most useful on top. */
+    val drivers: List<Named> = listOf(
+        Named(0x70, "Oscillator 1"), Named(0x72, "Oscillator 2"), Named(0x74, "Oscillator 3"),
+        Named(0x71, "Oscillator 1 phase (ramp)"), Named(0x73, "Oscillator 2 phase (ramp)"), Named(0x75, "Oscillator 3 phase (ramp)"),
+        Named(0x68, "Bit pattern 1 (hard steps)"), Named(0x69, "Bit pattern 1 (smooth)"),
+        Named(0x6A, "Bit pattern 2 (hard steps)"), Named(0x6B, "Bit pattern 2 (smooth)"),
+        Named(0x6C, "Value list 1 (hard steps)"), Named(0x6D, "Value list 1 (smooth)"),
+        Named(0x6E, "Value list 2 (hard steps)"), Named(0x6F, "Value list 2 (smooth)"),
+        Named(0x76, "Random, new every read"), Named(0x04, "Random, new every step"), Named(0x03, "Seed byte (fixed per play)"),
+        Named(0x7A, "Inverse of the inverter input"), Named(0x79, "Full when the inverter input is zero"),
+        Named(0x77, "Distance falloff (straight)"), Named(0x7D, "Distance falloff (rounded)"), Named(0x78, "Calculator result"),
+        Named(0x00, "Step counter"), Named(0x7C, "Always full"), Named(0x7B, "Always 1"),
+    )
+
+    fun driverName(id: Int): String {
+        for (d in drivers) if (d.id == id) return d.name
+        if (id <= 0x66) return name(id)
+        return "driver " + hx(id)
+    }
+
+    // MARK: - Reading a value
+
+    val sourceNames: List<Named> = listOf(
+        Named(0x00, "Colour slot 1"), Named(0x01, "Colour slot 2"), Named(0x02, "Colour slot 3"), Named(0x03, "Colour slot 4"), Named(0x04, "Colour slot 5"),
+        Named(0x05, "Indirect source A"), Named(0x06, "Indirect source B"), Named(0x07, "Indirect source C"), Named(0x08, "Indirect source D"), Named(0x09, "Indirect source E"),
+        Named(0x0A, "Blend A → B"), Named(0x0B, "Blend B → A"),
+        Named(0x0C, "Gradient 1, hard steps"), Named(0x0D, "Gradient 1, smooth"),
+        Named(0x0E, "Gradient 2, hard steps"), Named(0x0F, "Gradient 2, smooth"),
+        Named(0x10, "Chase"), Named(0x11, "Off (black)"), Named(0x12, "Twinkle"), Named(0x13, "Shimmer"),
+    )
+
+    val oscShapes: List<Named> = listOf(
+        Named(2, "Sine"), Named(9, "Triangle"), Named(6, "Saw (ramp up)"), Named(7, "Square (on / off)"), Named(4, "Half sine (bumps)"),
+        Named(5, "Cosine"), Named(8, "Random pulses"), Named(10, "Smooth noise"), Named(11, "Random walk"), Named(0, "Flat (off)"),
+    )
+
+    fun oscModeText(v: Int): String {
+        var s = "shape ${v and 15}"
+        for (o in oscShapes) if (o.id == (v and 15)) s = o.name
+        if (v and 0x80 != 0) s += ", plays once"
+        if (v and 0x40 != 0) s += ", inverted"
+        if (v and 0x10 != 0) s += ", duty"
+        if (v and 0x20 != 0) s += ", period in ms"
+        return s
+    }
+
+    fun selectorText(v: Int): String = when (v) {
+        0xFF -> "Your gradient A"
+        0xFE -> "Your gradient B"
+        0x7F -> "Your RGB gradient"
+        else -> if (v and 0x80 != 0) "Built-in gradient ${(v and 0x7F) + 1}" else "The whole palette"
+    }
+
+    fun levelText(v: Int): String {
+        if (v and 0x80 != 0) return "follows " + driverName(v and 0x7F)
+        if (v == 0x7F) return "full (7F)"
+        return "${v * 100 / 0x7F} % (" + hx(v) + ")"
+    }
+
+    /** Parameters whose level is a time: an oscillator period or a pattern speed. */
+    private fun isPeriod(id: Int): Boolean = id == 0x3E || id == 0x42 || id == 0x47 || (id in 0x51..0x54)
+
+    /** A value written to parameter `id`, in words. */
+    fun valueText(id: Int, v: Int): String {
+        val p = param(id) ?: return hx(v)
+        return when (p.kind) {
+            BandParam.Kind.level -> {
+                if (isPeriod(id)) {
+                    if (v and 0x80 != 0) "follows " + driverName(v and 0x7F)
+                    else "${v * 2} steps (" + hx(v) + ")"
+                } else levelText(v)
+            }
+            BandParam.Kind.source -> {
+                for (s in sourceNames) if (s.id == v) return s.name
+                "source " + hx(v)
+            }
+            BandParam.Kind.oscMode -> oscModeText(v)
+            BandParam.Kind.selector -> selectorText(v)
+            BandParam.Kind.seqControl -> "${v and 0x7F} steps" + (if (v and 0x80 != 0) ", plays once" else ", repeats")
+            BandParam.Kind.pointer -> "parameter " + hx(v) + " (" + name(v) + ")"
+            BandParam.Kind.plain -> "$v (" + hx(v) + ")"
+        }
+    }
+
+    // MARK: - Choices for a picker
+
+    /** Sensible values for parameter `id`, as (byte, label). Any byte can still be typed. */
+    fun options(id: Int): List<BandComposer.Option> {
+        val p = param(id) ?: return emptyList()
+        val out = ArrayList<BandComposer.Option>()
+        when (p.kind) {
+            BandParam.Kind.source ->
+                for (s in sourceNames) out.add(BandComposer.Option(s.id, s.name))
+            BandParam.Kind.oscMode -> {
+                for (s in oscShapes) out.add(BandComposer.Option(s.id, s.name))
+                for (s in oscShapes) if (s.id != 0) out.add(BandComposer.Option(s.id or 0x80, s.name + ", plays once"))
+                for (s in oscShapes) if (s.id != 0) out.add(BandComposer.Option(s.id or 0x40, s.name + ", inverted"))
+                for (s in oscShapes) if (s.id != 0) out.add(BandComposer.Option(s.id or 0xC0, s.name + ", once, inverted"))
+            }
+            BandParam.Kind.selector -> {
+                for (k in 0 until BandEngine.builtInGradientCount) out.add(BandComposer.Option(0x80 or k, "Built-in gradient ${k + 1}"))
+                out.add(BandComposer.Option(0x00, "The whole palette"))
+                out.add(BandComposer.Option(0xFF, "Your gradient A"))
+                out.add(BandComposer.Option(0xFE, "Your gradient B"))
+                out.add(BandComposer.Option(0x7F, "Your RGB gradient"))
+            }
+            BandParam.Kind.seqControl -> {
+                for (n in listOf(2, 4, 8, 16, 24, 32)) out.add(BandComposer.Option(n, "$n steps, repeats"))
+                for (n in listOf(2, 4, 8, 16, 24, 32)) out.add(BandComposer.Option(n or 0x80, "$n steps, plays once"))
+            }
+            BandParam.Kind.level -> {
+                if (isPeriod(id)) {
+                    for (v in listOf(1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 60, 90, 0x7F)) {
+                        out.add(BandComposer.Option(v, "${v * 2} steps · " + BandComposer.seconds(v * 200)))
+                    }
+                } else {
+                    for (v in listOf(0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x7F)) out.add(BandComposer.Option(v, levelText(v)))
+                }
+                for (d in drivers) out.add(BandComposer.Option(0x80 or d.id, "Follows " + d.name))
+            }
+            BandParam.Kind.pointer ->
+                for (v in 0x24..0x2D) out.add(BandComposer.Option(v, "parameter " + hx(v)))
+            BandParam.Kind.plain -> {}
+        }
+        return out
+    }
+
+    private fun hx(v: Int): String = "%02X".format(v)
+}
+
+// MARK: - A motion in words, and setting any parameter
+
+/** One thing a program set up: a parameter that differs from an idle engine. */
+data class BandMotionFact(
+    val param: Int,
+    val name: String,
+    val value: Int,
+    val text: String,
+    val group: BandParam.Group,
+)
+
+object BandMotion {
+    /**
+     * Parameters that only say "this LED shows its own colour" in the plain layouts, and the RGB
+     * slots themselves: they are the COLOURS, not the motion.
+     */
+    private fun isColourPlumbing(id: Int, value: Int): Boolean {
+        if (id in 0x55..0x63) return true
+        if (id in 0x10..0x14 && value in 0x05..0x09) return true
+        return false
+    }
+
+    /**
+     * Everything the effect's program set up, in words: each parameter it leaves different from
+     * an idle engine (colour plumbing left out unless `includeColours`).
+     */
+    fun facts(hex: String, includeColours: Boolean = false): List<BandMotionFact> {
+        val loc = BandComposer.locate(hex) ?: return emptyList()
+        val now = BandEngine.parameters(loc.body) ?: return emptyList()
+        val idle = BandEngine.defaultParameters
+        val out = ArrayList<BandMotionFact>()
+        for (g in BandParam.Group.values()) {
+            if (g == BandParam.Group.internalState) continue
+            for (p in BandParams.inGroup(g)) {
+                if (p.id >= now.size || now[p.id] == idle[p.id]) continue
+                if (!includeColours && isColourPlumbing(p.id, now[p.id])) continue
+                out.add(BandMotionFact(p.id, p.name, now[p.id], BandParams.valueText(p.id, now[p.id]), g))
+            }
+        }
+        return out
+    }
+
+    /** The current value of parameter `id` once the program has run (null when the band ignores it). */
+    fun value(hex: String, id: Int): Int? {
+        val loc = BandComposer.locate(hex) ?: return null
+        val now = BandEngine.parameters(loc.body) ?: return null
+        if (id < 0 || id >= now.size) return null
+        return now[id]
+    }
+
+    /**
+     * The packet with parameter `id` set to `value`: an existing direct write of it is changed in
+     * place, otherwise a `D0 id value` step is added at the end of the program (before the buzz).
+     * null when it does not fit, or when the program overrides it again afterwards.
+     */
+    fun setting(hex: String, id: Int, to: Int): String? {
+        val loc = BandComposer.locate(hex) ?: return null
+        val body = loc.body
+        val want = to and 0xFF
+        val write = byteArrayOf(0xD0.toByte(), (id and 0xFF).toByte(), want.toByte())
+        var edited: String? = null
+        var found = false
+        // The last top-level Dx step that writes this parameter.
+        for (s in BandComposer.steps(hex).asReversed()) {
+            if (s.start < 2 || s.length < 3) continue
+            val op = body[s.start].toInt() and 0xFF
+            if (op and 0xF0 != 0xD0) continue
+            val first = body[s.start + 1].toInt() and 0xFF
+            val n = minOf((op and 0x0F) + 1, s.length - 2)
+            if (id >= first && id < first + n) {
+                val at = s.start + 2 + (id - first)
+                edited = BandComposer.replacingBody(hex, at, at + 1, byteArrayOf(want.toByte()))
+                found = true
+                break
+            }
+        }
+        if (!found || edited == null) {
+            edited = BandComposer.appendingStep(hex, write)
+        }
+        if (edited != null && value(edited, id) == want) return edited
+        // An in-place edit can be overridden later in the program: fall back to a write at the end.
+        val appended = BandComposer.appendingStep(hex, write)
+        if (appended != null && value(appended, id) == want) return appended
+        return null
+    }
+
+    /** One line for a motion nobody named: its facts joined, or "" when it sets nothing up. */
+    fun summary(hex: String): String {
+        val f = facts(hex)
+        if (f.isEmpty()) return ""
+        return f.take(4).joinToString(" · ") { it.name + " " + it.text } +
+            (if (f.size > 4) " · +${f.size - 4} more" else "")
+    }
+}
