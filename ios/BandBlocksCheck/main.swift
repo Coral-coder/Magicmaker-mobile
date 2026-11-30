@@ -435,6 +435,19 @@ do {
     expect(ringCell.2 > 120 && ringCell.2 > ringCell.0, "puck: the ring is blue \(ringCell)")
     expect(artCell.0 > 120 && artCell.1 > 120, "puck: the artwork is lit white \(artCell)")
     expect(plainCell.0 + plainCell.1 + plainCell.2 < 90, "puck: the plain face is dark \(plainCell)")
+    // Three rings: lit on the outline, dark in the middle of the big circle; and it can get large.
+    style.silhouette = .rings; style.silhouetteSize = 0.6
+    let rings = BandFaceRender.render([white, blue, blue, blue, blue], style)
+    var brightest = 0
+    for x in 0..<n { let c = at(rings, x, n / 2 + 4); brightest = max(brightest, c.0 + c.1 + c.2) }
+    let hollow = at(rings, n / 2, n / 2 + 4)
+    expect(brightest > 300 && hollow.0 + hollow.1 + hollow.2 < brightest / 2, "rings: outline lit (\(brightest)), middle hollow \(hollow)")
+    style.silhouette = .classic; style.silhouetteSize = 1.0
+    let large = BandFaceRender.render([white, blue, blue, blue, blue], style)
+    let far = at(large, n / 2, n - 14)
+    expect(far.0 > 120, "artwork at full size reaches the bottom of the face \(far)")
+    style.silhouetteSize = 0.25
+    if let packed = style.packed(), let back = BandFaceStyle(packed: packed) { expect(back == style, "style survives packing for the watch") } else { expect(false, "style packing") }
     style.silhouetteOpacity = 0.3
     let seeThrough = BandFaceRender.render([white, blue, blue, blue, blue], style)
     let lit = at(seeThrough, n / 2, n - 13)

@@ -13,13 +13,16 @@ enum WatchContextBuilder {
         if let vm {
             status = WatchContextBuilder.status(vm)
         }
-        return WatchContext(
+        var context = WatchContext(
             at: Date().timeIntervalSince1970,
             favorites: favorites(vm),
             status: status,
             theme: theme(),
             lastSend: lastSend
         )
+        // The band preview's style, so the watch's MAGICBAND+ page draws the same face.
+        context.face = BandFaceStyle.current.packed()
+        return context
     }
 
     /// `at` and the status only (the snapshot part of a send or stop reply).

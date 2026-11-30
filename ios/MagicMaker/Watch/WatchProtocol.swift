@@ -15,6 +15,8 @@ enum WatchProtocol {
     static let keyFavorites: String = "favorites"
     static let keyStatus: String = "status"
     static let keyTheme: String = "theme"
+    /// The band preview's style (BandFaceStyle.packed), so the watch draws the same face.
+    static let keyFace: String = "face"
     static let keyLastSend: String = "lastSend"
     static let keyOp: String = "op"
     static let keyId: String = "id"
@@ -192,6 +194,7 @@ struct WatchContext: Equatable {
     var status: WatchStatus?
     var theme: WatchThemeColors?
     var lastSend: WatchSendResult?
+    var face: Data? = nil
 
     init(at: Double, favorites: [WatchFavorite]? = nil, status: WatchStatus? = nil,
          theme: WatchThemeColors? = nil, lastSend: WatchSendResult? = nil) {
@@ -208,6 +211,7 @@ struct WatchContext: Equatable {
         if let status, let data = WatchProtocol.encode(status) { d[WatchProtocol.keyStatus] = data }
         if let theme, let data = WatchProtocol.encode(theme) { d[WatchProtocol.keyTheme] = data }
         if let lastSend, let data = WatchProtocol.encode(lastSend) { d[WatchProtocol.keyLastSend] = data }
+        if let face { d[WatchProtocol.keyFace] = face }
         return d
     }
 
@@ -220,6 +224,7 @@ struct WatchContext: Equatable {
         self.status = WatchProtocol.decode(WatchStatus.self, d[WatchProtocol.keyStatus])
         self.theme = WatchProtocol.decode(WatchThemeColors.self, d[WatchProtocol.keyTheme])
         self.lastSend = WatchProtocol.decode(WatchSendResult.self, d[WatchProtocol.keyLastSend])
+        self.face = d[WatchProtocol.keyFace] as? Data
     }
 }
 

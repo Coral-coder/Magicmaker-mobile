@@ -164,6 +164,7 @@
 		61C39885346095D39EF2ADBE /* EffectLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = C957025DCE40FAA6158E9AC4 /* EffectLink.swift */; };
 		EAC69BF9AE8D27F0857CEFD2 /* EffectPlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */; };
 		BBC6AE7143191179E759E875 /* BandShowOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */; };
+		0EE79BBF56FD98FD30EC888B /* BandFaceRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CA25FA6A563B570D568645 /* BandFaceRender.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -857,6 +858,7 @@
 				1AC932E4644331F57A392436 /* BandEngine.swift in Sources */,
 				CB1AEB30A2916D25C893900B /* BandFaceView.swift in Sources */,
 				A0D822D747124413015C071F /* WatchAwakeSession.swift in Sources */,
+				0EE79BBF56FD98FD30EC888B /* BandFaceRender.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

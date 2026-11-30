@@ -306,6 +306,10 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
             self.theme = theme
             changed = true
         }
+        if let face: Data = c.face, takePart(WatchProtocol.keyFace, at: c.at), let style = BandFaceStyle(packed: face) {
+            // The iPhone's band preview style: the MAGICBAND+ page draws the same face.
+            if style != BandFaceStyle.current { BandFaceStyle.setCurrent(style) }
+        }
         if c.at > updatedAt {
             updatedAt = c.at
         }

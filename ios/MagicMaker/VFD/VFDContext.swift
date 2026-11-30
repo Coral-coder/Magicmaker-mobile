@@ -680,18 +680,10 @@ enum VFDStub {
 /// The band preview's style (SETTINGS → BAND PREVIEW), read once and kept in step with changes.
 @MainActor
 enum VFDBandFace {
-    private static var loaded: BandFaceStyle? = nil
-
-    static var style: BandFaceStyle {
-        if let s = loaded { return s }
-        let s: BandFaceStyle = BandFaceStyle.load()
-        loaded = s
-        return s
-    }
+    static var style: BandFaceStyle { return BandFaceStyle.current }
 
     static func set(_ s: BandFaceStyle) {
-        loaded = s
-        s.save()
+        BandFaceStyle.setCurrent(s)
     }
 
     /// Draw the diffused face (BandFaceRender.size cells square) at (x, y) for five LED colours.

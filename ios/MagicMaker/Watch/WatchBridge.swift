@@ -285,6 +285,7 @@ final class WatchBridge: NSObject, ObservableObject, WCSessionDelegate, @uncheck
         let status: WatchStatus?
         let theme: WatchThemeColors?
         let lastSend: WatchSendResult?
+        let face: Data?
     }
 
     /// The context without `at`, the last heard packet's time rounded down to 30 s: a park full
@@ -299,7 +300,7 @@ final class WatchBridge: NSObject, ObservableObject, WCSessionDelegate, @uncheck
             status = WatchBridge.withoutTelemetry(full)
         }
         let body = DigestBody(favorites: context.favorites, status: status, theme: context.theme,
-                              lastSend: context.lastSend)
+                              lastSend: context.lastSend, face: context.face)
         return WatchProtocol.encode(body)
     }
 

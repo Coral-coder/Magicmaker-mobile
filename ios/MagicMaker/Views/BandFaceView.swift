@@ -39,7 +39,30 @@ struct BandFaceView: View {
                      blue: d.b / max(m, 0.001) * k + 0.82 * (1 - k))
     }
 
+    /// The face in the style chosen in SETTINGS → BAND PREVIEW (BandFaceRender), as an image; nil
+    /// for the classic look drawn below.
+    private static func styled(_ leds: [BandRGB], _ style: BandFaceStyle) -> CGImage? {
+        if style.kind == .dots { return nil }
+        var unit: [(r: Double, g: Double, b: Double)?] = []
+        for led in leds.prefix(5) {
+            if led.isOff { unit.append(nil) } else { let d = led.display; unit.append((d.r, d.g, d.b)) }
+        }
+        while unit.count < 5 { unit.append(nil) }
+        let n: Int = 96
+        let bytes: [UInt8] = BandFaceRender.render(unit, style, size: n)
+        guard bytes.count == n * n * 3, let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: n * 3,
+                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
     static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool) {
+        if let image = styled(leds, BandFaceStyle.current) {
+            let side: CGFloat = min(size.width, size.height)
+            let rect = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
+            ctx.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
+            return
+        }
         let s: CGFloat = min(size.width, size.height)
         let ox: CGFloat = (size.width - s) / 2
         let oy: CGFloat = (size.height - s) / 2

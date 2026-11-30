@@ -334,6 +334,7 @@ extension VFDSettingsScreen {
             var items: [VFDMenuItem] = []
             items.append(VFDMenuItem("NONE", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .none } }))
             items.append(VFDMenuItem("THREE CIRCLES", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .classic } }))
+            items.append(VFDMenuItem("THREE RINGS", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .rings } }))
             if hasMine {
                 items.append(VFDMenuItem("MY IMAGE", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .custom } }))
             }

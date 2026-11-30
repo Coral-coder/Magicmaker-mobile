@@ -17,9 +17,10 @@ struct BandFaceStyle: Equatable {
         }
     }
     enum Silhouette: Int, CaseIterable {
-        case none = 0, classic, custom
+        case none = 0, classic, custom, rings
         var label: String {
             switch self {
+            case .rings: return "Three rings"
             case .none: return "None"
             case .classic: return "Three circles"
             case .custom: return "My image"
@@ -38,7 +39,7 @@ struct BandFaceStyle: Equatable {
     /// 0 = the silhouette cannot be seen, 1 = solid.
     var silhouetteOpacity: Double = 0.6
     /// Size of the silhouette on the face, 0...1.
-    var silhouetteSize: Double = 0.5
+    var silhouetteSize: Double = 0.25
     /// The user's own silhouette: size x size coverage values (0 = clear, 255 = shape), or empty.
     var customMask: [UInt8] = []
     /// false: the shape is a lit emblem on the face. true: a STENCIL, like a carved pumpkin - light
@@ -60,35 +61,78 @@ struct BandFaceStyle: Equatable {
 
     private static let key: String = "band.face.style.v1"
 
-    static func load() -> BandFaceStyle {
-        var s = BandFaceStyle()
-        guard let d = UserDefaults.standard.dictionary(forKey: key) else { return s }
-        if let v = d["kind"] as? Int, let k = Kind(rawValue: v) { s.kind = k }
-        if let v = d["spread"] as? Double { s.spread = v }
-        if let v = d["ring"] as? Double { s.ring = v }
-        if let v = d["gain"] as? Double { s.gain = v }
-        if let v = d["sil"] as? Int, let k = Silhouette(rawValue: v) { s.silhouette = k }
-        if let v = d["silOpacity"] as? Double { s.silhouetteOpacity = v }
-        if let v = d["silSize"] as? Double { s.silhouetteSize = v }
-        if let v = d["stencil"] as? Bool { s.stencil = v }
-        if let v = d["invert"] as? Bool { s.invert = v }
-        if let v = d["cut"] as? Double { s.cut = v }
-        if let v = d["hardness"] as? Double { s.hardness = v }
-        if let v = d["tint"] as? Double { s.tint = v }
-        if let v = d["backlight"] as? Double { s.backlight = v }
-        if let v = d["rgb"] as? Data, v.count == BandFaceRender.size * BandFaceRender.size * 3 { s.customRGB = [UInt8](v) }
-        if let v = d["mask"] as? Data, v.count == BandFaceRender.size * BandFaceRender.size { s.customMask = [UInt8](v) }
-        return s
-    }
-
-    func save() {
+    /// The style as a property list (what is saved, and what the iPhone sends the watch).
+    func dictionary() -> [String: Any] {
         var d: [String: Any] = ["kind": kind.rawValue, "spread": spread, "ring": ring, "gain": gain,
                                 "sil": silhouette.rawValue, "silOpacity": silhouetteOpacity, "silSize": silhouetteSize,
                                 "stencil": stencil, "invert": invert, "cut": cut, "hardness": hardness,
-                                "tint": tint, "backlight": backlight]
-        if customRGB.count == BandFaceRender.size * BandFaceRender.size * 3 { d["rgb"] = Data(customRGB) }
-        if customMask.count == BandFaceRender.size * BandFaceRender.size { d["mask"] = Data(customMask) }
-        UserDefaults.standard.set(d, forKey: BandFaceStyle.key)
+                                "tint": tint, "backlight": backlight, "sizeV": 2]
+        let cells: Int = BandFaceRender.size * BandFaceRender.size
+        if customMask.count == cells { d["mask"] = Data(customMask) }
+        if customRGB.count == cells * 3 { d["rgb"] = Data(customRGB) }
+        return d
+    }
+
+    init() {}
+
+    init(dictionary d: [String: Any]) {
+        if let v = d["kind"] as? Int, let k = Kind(rawValue: v) { kind = k }
+        if let v = d["spread"] as? Double { spread = v }
+        if let v = d["ring"] as? Double { ring = v }
+        if let v = d["gain"] as? Double { gain = v }
+        if let v = d["sil"] as? Int, let k = Silhouette(rawValue: v) { silhouette = k }
+        if let v = d["silOpacity"] as? Double { silhouetteOpacity = v }
+        if let v = d["silSize"] as? Double {
+            // The size slider's range grew: an older saved value keeps the size it had.
+            silhouetteSize = (d["sizeV"] as? Int ?? 1) >= 2 ? v : min(1, max(0, (0.05 + 0.9 * v) / 2.4))
+        }
+        if let v = d["stencil"] as? Bool { stencil = v }
+        if let v = d["invert"] as? Bool { invert = v }
+        if let v = d["cut"] as? Double { cut = v }
+        if let v = d["hardness"] as? Double { hardness = v }
+        if let v = d["tint"] as? Double { tint = v }
+        if let v = d["backlight"] as? Double { backlight = v }
+        let cells: Int = BandFaceRender.size * BandFaceRender.size
+        if let v = d["mask"] as? Data, v.count == cells { customMask = [UInt8](v) }
+        if let v = d["rgb"] as? Data, v.count == cells * 3 { customRGB = [UInt8](v) }
+    }
+
+    /// The style as bytes (for the watch), and back.
+    func packed() -> Data? {
+        return try? PropertyListSerialization.data(fromPropertyList: dictionary(), format: .binary, options: 0)
+    }
+
+    init?(packed data: Data) {
+        guard let any = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let d = any as? [String: Any] else { return nil }
+        self.init(dictionary: d)
+    }
+
+    static func load() -> BandFaceStyle {
+        guard let d = UserDefaults.standard.dictionary(forKey: key) else { return BandFaceStyle() }
+        return BandFaceStyle(dictionary: d)
+    }
+
+    func save() {
+        UserDefaults.standard.set(dictionary(), forKey: BandFaceStyle.key)
+    }
+
+    // The style in use, read once and shared by every face on screen (any thread).
+    private static let currentLock: NSLock = NSLock()
+    private static var cached: BandFaceStyle? = nil
+
+    static var current: BandFaceStyle {
+        currentLock.lock(); defer { currentLock.unlock() }
+        if let c = cached { return c }
+        let s: BandFaceStyle = load()
+        cached = s
+        return s
+    }
+
+    /// Make `style` the one in use and save it.
+    static func setCurrent(_ style: BandFaceStyle) {
+        currentLock.lock(); cached = style; currentLock.unlock()
+        style.save()
     }
 }
 
@@ -137,14 +181,14 @@ enum BandFaceRender {
     }
 
     /// The three-circle silhouette: coverage 0...1 at a cell, for a scale (1 = default size).
-    private static func classic(_ size: Int, _ x: Double, _ y: Double, _ scale: Double) -> Double {
+    private static func classic(_ size: Int, _ x: Double, _ y: Double, _ scale: Double, shrink: Double = 0) -> Double {
         let c: Double = Double(size - 1) / 2.0
         let u: Double = Double(size) / 360.0 * scale
         func disc(_ px: Double, _ py: Double, _ r: Double) -> Double {
             let d: Double = ((x - px) * (x - px) + (y - py) * (y - py)).squareRoot()
             return min(1, max(0, r - d + 0.5))
         }
-        return max(disc(c, c + 10 * u, 34 * u), max(disc(c - 32 * u, c - 28 * u, 21 * u), disc(c + 32 * u, c - 28 * u, 21 * u)))
+        return max(disc(c, c + 10 * u, 34 * u - shrink), max(disc(c - 32 * u, c - 28 * u, 21 * u - shrink), disc(c + 32 * u, c - 28 * u, 21 * u - shrink)))
     }
 
     /// The user's mask (kept at the full size) sampled at a cell of an n-cell face, for a scale
@@ -174,7 +218,7 @@ enum BandFaceRender {
         let half: Double = Double(n) * 0.417, radius: Double = Double(n) * 0.16
         let unit: Double = Double(n) / 360.0
         let spread: Double = 0.45 + 1.1 * min(1, max(0, style.spread))
-        let silScale: Double = 0.55 + 0.9 * min(1, max(0, style.silhouetteSize))
+        let silScale: Double = 0.5 + 2.4 * min(1, max(0, style.silhouetteSize))
         let ringWidth: Double = (10.0 + 40.0 * min(1, max(0, style.ring))) * unit
         func gauss(_ x: Double, _ y: Double, _ p: (x: Double, y: Double), _ sigma: Double) -> Double {
             let d2: Double = (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y)
@@ -190,6 +234,9 @@ enum BandFaceRender {
                 switch style.silhouette {
                 case .none: m = 0
                 case .classic: m = classic(n, x, y, silScale)
+                case .rings:
+                    // The outline of the three circles: the shape less a slightly smaller one.
+                    m = max(0, classic(n, x, y, silScale) - classic(n, x, y, silScale, shrink: max(1.6, Double(n) * 0.035)))
                 case .custom: m = custom(n, style.customMask, x, y, silScale * 0.9)
                 }
                 if style.silhouette != .none {
