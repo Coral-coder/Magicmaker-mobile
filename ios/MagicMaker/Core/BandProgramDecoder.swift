@@ -1,0 +1,217 @@
+import Foundation
+
+// Explains an E9 effect body byte by byte: the header fields and every instruction in the program
+// (body[2...]). The "data" bytes a packet ends with are not opaque — they are real engine
+// instructions (set a colour, rotate, set a parameter, buzz …). This walks them exactly the way the
+// band does (opcode → size), so each byte gets a plain-language label.
+//
+// Behaviour and opcode sizes follow docs/BAND_ENGINE.md (the engine spec) and are the same the
+// shipped BandEngine renders. Pure Foundation; shared by the Lab and the firmware panel.
+
+/// One explained slice of the body.
+struct ProgramStep: Equatable {
+    /// Byte offset within the body (body[0] is the start byte).
+    var start: Int
+    var length: Int
+    /// The bytes, as hex.
+    var hex: String
+    /// Short label, e.g. "Solid colour" or "Rotate".
+    var title: String
+    /// One line of plain English.
+    var detail: String
+}
+
+enum BandProgramDecoder {
+    /// The header + program of an E9 body, as labelled steps. `body` is the E9 record's value bytes.
+    static func explain(body: [UInt8]) -> [ProgramStep] {
+        guard body.count >= 2 else {
+            return body.isEmpty ? [] : [ProgramStep(start: 0, length: body.count,
+                                                    hex: hex(body), title: "Too short",
+                                                    detail: "An effect body needs at least the two header bytes.")]
+        }
+        var out: [ProgramStep] = []
+        // Header byte 0: start & hold.
+        let b0 = Int(body[0])
+        let pre = (b0 & 0x3F) * 20
+        let head = [0, 500, 1000, 2000][b0 >> 6]
+        out.append(ProgramStep(start: 0, length: 1, hex: byte(body[0]), title: "Start / hold",
+                               detail: "\(pre == 0 ? "No delay" : "Wait \(pre) ms") before starting"
+                                     + (head == 0 ? "" : "; hold the last image \(ms(head)) into the fade")))
+        // Header byte 1: timing.
+        let b1 = Int(body[1])
+        let stepMs = b1 == 0 ? 100 : [50, 100, 250, 500][b1 >> 6]
+        let fade = b1 == 0 ? 0 : [0, 500, 1000, 2000][(b1 >> 4) & 3]
+        let reps = b1 == 0 ? 1 : max(1, b1 & 0x0F)
+        out.append(ProgramStep(start: 1, length: 1, hex: byte(body[1]), title: "Timing",
+                               detail: "\(stepMs) ms per frame · plays \(reps)×"
+                                     + (fade == 0 ? " · no fade" : " · \(ms(fade)) fade")))
+        // Program: body[2...].
+        let prog = Array(body.dropFirst(2))
+        if prog.isEmpty {
+            out.append(ProgramStep(start: 2, length: 0, hex: "", title: "No program",
+                                   detail: "Nothing after the header — the band ignores this packet."))
+            return out
+        }
+        var i = 0
+        var guardCount = 0
+        while i < prog.count && guardCount < 64 {
+            guardCount += 1
+            let s = step(prog, i)
+            let len = max(1, min(s.length, prog.count - i))
+            out.append(ProgramStep(start: 2 + i, length: len, hex: hex(Array(prog[i..<i + len])),
+                                   title: s.title, detail: s.detail))
+            i += len
+        }
+        return out
+    }
+
+    // MARK: - One instruction
+
+    private static func step(_ p: [UInt8], _ i: Int) -> (length: Int, title: String, detail: String) {
+        let op = p[i]
+        func b(_ k: Int) -> Int { i + k < p.count ? Int(p[i + k]) : 0 }
+
+        switch op {
+        case 0x0E:
+            let o = b(1); let field = o >> 5; let c = o & 0x1F
+            return (2, "Solid colour", "\(colourName(c)) on \(ledsForField(field))")
+        case 0x0F:
+            let f = b(1) >> 5
+            let n = max(1, min(f, 7))
+            let cols = (0..<min(f, 5)).map { colourName(b(1 + $0) & 0x1F) }.joined(separator: ", ")
+            return (n + 1, "Per-LED colours", cols.isEmpty ? "Set the LEDs" : "LEDs: \(cols)")
+        case 0x13:
+            return (6, "Packed RGB", "Five LEDs, a coarse red/green/blue each.")
+        case 0x30:
+            return (1, "Rotate", "The colours rotate around the band over time.")
+        case 0x31:
+            return (1, "Shuffle", "The colours shuffle between LEDs over time.")
+        case 0x09:
+            return (1, "Restart clock", "Restart the motion clock from zero.")
+        case 0x0B:
+            return (2, "Set clock", "Set the motion clock to \(b(1)).")
+        case 0x0C:
+            return (2, "Reset clock", "Reset the motion clock (100 ms period).")
+        case 0xA0...0xAF:
+            return (1, "Reset clock", "Reset the motion clock to \(Int(op) & 0x0F).")
+        case 0x0D, 0x7C:
+            return (1, "Random speed", "Start the motion clock at a random point/speed.")
+        case 0x01, 0x36, 0x37:
+            return (2, "Reseed random", "Reseed the random generator (changes random colours).")
+        case 0x02:
+            return (3, "Set parameter", "Set engine parameter \(hexb(b(1))) from parameter \(hexb(b(2))).")
+        case 0x06:
+            return (3, "Blend parameter", "Blend parameter \(hexb(b(1))) toward \(b(2)).")
+        case 0x2E, 0x2F:
+            return (3, "Adjust parameter", "\(op == 0x2F ? "Clamp" : "Wrap")-adjust parameter \(hexb(b(1))) by \(Int8(bitPattern: UInt8(b(2)))).")
+        case 0x0A:
+            let n = min(b(2) & 0x0F, 8)
+            return (n + 3, "Pick from list", "Set parameter \(hexb(b(1))) to one of \(n) values (chosen by random/sequence).")
+        case 0x22:
+            return (4, "Random parameter", "Set parameter \(hexb(b(1))) to a random value in a range.")
+        case 0x23:
+            return (5, "Random parameter", "Set parameter \(hexb(b(1))) to a random, quantised value.")
+        case 0x10:
+            return (6, "LED order", "Set which colour each LED takes (arrangement table).")
+        case 0x11:
+            return (2, "Vibration", "Trigger a buzz.")
+        case 0xB0:
+            return (1, "No buzz", "Tail / no vibration.")
+        case 0xB1...0xBF:
+            return (1, "Vibration", "Buzz pattern \(Int(op) & 0x0F).")
+        case 0x12:
+            let n = b(1) & 0x0F
+            return (n + 2, "Gradient colours", "Define a \(n)-colour gradient to sweep across the LEDs.")
+        case 0x28:
+            let n = b(1)
+            return (max(2, n + 2), "Gradient data", "Define a gradient (\(n) bytes) to sweep across the LEDs.")
+        case 0x29:
+            let n = b(1) & 0x0F
+            return (n + 2, "Gradient palette", "Define a \(n)-colour palette gradient.")
+        case 0x20:
+            return (1, "Resume now", "Resume a paused program immediately.")
+        case 0x21:
+            return (1, "Cancel wait", "Cancel a pending wait.")
+        case 0x24, 0x25, 0x26:
+            return (1, "Reset colours", "Reset the colour state.")
+        case 0x27:
+            return (1, "Engine init", "Re-initialise the engine.")
+        case 0x2A, 0x2B:
+            return (2, "Tap tempo", "Set the speed from a tap interval.")
+        case 0x2C:
+            return (1, "Save colours", "Remember the current colours.")
+        case 0x2D:
+            return (1, "Restore colours", "Restore the remembered colours.")
+        case 0x32:
+            return (5, "Band match", "Only continue on a specific band (ignored by generic bands).")
+        case 0x33:
+            return (3, "Band match", "Only continue on a specific band (ignored by generic bands).")
+        case 0x44, 0x45:
+            return (2, "Wait", "Pause for \(b(1)) motion steps, then carry on.")
+        case 0x46, 0x47:
+            return (1, "Wait until", "Pause until a condition holds, then carry on.")
+        case 0x48:
+            return (2, "Call effect", "Run a built-in sub-effect (#\(hexb(b(1)))).")
+        case 0x4A:
+            return (3, "Call effect", "Run a built-in sub-effect (#\(hexb(b(1)))).")
+        case 0x50...0x5F:
+            let n = Int(op) & 0x07
+            return (n + 2, "Parameters", "Copy \(n + 1) parameter/argument byte(s).")
+        case 0x60...0x6F:
+            return (1, "Quick colour", "Light one zone from the opcode's bits.")
+        case 0x70, 0x00, 0x34, 0x7D, 0x7E, 0x7F:
+            return (1, "No-op", "Does nothing.")
+        case 0x71...0x79:
+            return (1, "Preset", "Set a brightness / colour-source preset.")
+        case 0x7A:
+            return (2, "Set mask", "Set which LEDs are lit (mask \(hexb(b(1)))).")
+        case 0x7B:
+            return (2, "Set hold", "Set the arrangement hold time.")
+        case 0x80...0x87:
+            let four = op == 0x84
+            return (four ? 4 : 3, "Condition", "Continue only if a parameter test passes.")
+        case 0xC0...0xCF:
+            let n = Int(op) & 0x0F
+            return (n + 3, "Set parameters", "Write \(n + 1) parameter(s) indirectly.")
+        case 0xD0...0xDF:
+            let n = Int(op) & 0x0F
+            return (n + 3, "Set parameters", "Write \(n + 1) engine parameter(s) (motion curve/timing).")
+        case 0xF0...0xFF:
+            return (1, "Wait", "Pause for a number of motion steps.")
+        default:
+            return (1, "Data", "Engine operand / rarely-used instruction (0x\(hexb(Int(op)))).")
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// A palette index as a human name + its on-screen colour.
+    private static func colourName(_ index: Int) -> String {
+        switch index {
+        case 0x1D: return "off"
+        case 0x1E: return "the band's own colour"
+        case 0x1F: return "a random colour"
+        default:
+            if let rgb = BandEngine.paletteColour(index) { return "#\(rgb.hex6) (palette \(index))" }
+            return "palette \(index)"
+        }
+    }
+
+    private static func ledsForField(_ field: Int) -> String {
+        switch field {
+        case 1: return "LED 1 (top-right)"
+        case 2: return "LED 2 (bottom-right)"
+        case 3: return "LED 3 (bottom-left)"
+        case 4: return "LED 4 (top-left)"
+        case 6: return "LED 1"
+        default: return "all five LEDs"
+        }
+    }
+
+    private static func ms(_ v: Int) -> String {
+        v % 1000 == 0 ? "\(v / 1000) s" : String(format: "%.1f s", Double(v) / 1000)
+    }
+    private static func byte(_ b: UInt8) -> String { String(format: "%02X", b) }
+    private static func hexb(_ v: Int) -> String { String(format: "%02X", v & 0xFF) }
+    private static func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02X", $0) }.joined() }
+}

@@ -24,6 +24,19 @@ import Foundation
 // under emulation (ios/BandFrameCheck).
 
 enum BandEngine {
+    /// The on-screen colour of a 5-bit palette index, exactly as a solid of that index renders
+    /// (raw palette through the band's colour correction), or nil for the special indices that have
+    /// no fixed colour: 0x1D off, 0x1E the band's own colour, 0x1F random, and anything above 0x1D.
+    static func paletteColour(_ index: Int) -> BandRGB? {
+        guard index >= 0 && index <= 0x1C, (index + 1) * 3 <= Tables.palette.count else { return nil }
+        func clamp(_ v: UInt8) -> Int { v > 0xF9 ? 0xFF : Int(v) }
+        let r = clamp(Tables.palette[index * 3])
+        var g = clamp(Tables.palette[index * 3 + 1])
+        let b = clamp(Tables.palette[index * 3 + 2])
+        if g != 0xFF { g = Int(Tables.greenCurve[g >> 3]) }
+        return BandRGB(r: UInt8(r), g: UInt8(g), b: UInt8(b))
+    }
+
     /// The frames the band plays for an E9 body, or nil when the band ignores it.
     static func render(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame])? {
         guard body.count >= 2 else { return nil }

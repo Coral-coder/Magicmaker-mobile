@@ -149,6 +149,7 @@
 		CB1AEB30A2916D25C893900B /* BandFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D943DFA43697430932A2A111 /* BandFaceView.swift */; };
 		613ED0B210DAB8DB3A377E89 /* PacketFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */; };
 		A0D822D747124413015C071F /* WatchAwakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */; };
+		AA47A9F7DD345AD2025540D7 /* BandProgramDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -304,6 +305,7 @@
 		D943DFA43697430932A2A111 /* BandFaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceView.swift; sourceTree = "<group>"; };
 		CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketFilters.swift; sourceTree = "<group>"; };
 		B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAwakeSession.swift; sourceTree = "<group>"; };
+		695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandProgramDecoder.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -418,6 +420,7 @@
 				A968F5969B56E1E4F2AEA79A /* BandFirmwareImage.swift */,
 				006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */,
 				CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */,
+				695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -765,6 +768,7 @@
 				737E4C35F350217A9E37ECBB /* BandFirmwareCheckView.swift in Sources */,
 				3F90B832A9BB46FF800C4181 /* BandFaceView.swift in Sources */,
 				613ED0B210DAB8DB3A377E89 /* PacketFilters.swift in Sources */,
+				AA47A9F7DD345AD2025540D7 /* BandProgramDecoder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
