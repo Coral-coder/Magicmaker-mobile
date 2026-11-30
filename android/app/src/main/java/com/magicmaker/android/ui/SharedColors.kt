@@ -5,14 +5,44 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.magicmaker.android.core.BandEffectModel
+import com.magicmaker.android.core.RGB8
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 // Colour content both themes draw: the band LED animation of BandPreview, the wand glow colour
 // and the send pulse timing of StarlightWandView. The standard views and the VFD theme
 // (ui/vfd/VFDContext.kt: VFDColors, VFDAnim) call these, so both show the same colours at the
 // same moments.
+
+// How a band LED value looks on the band (port of iOS BandRGB.display, BandFrameGenerator.swift).
+// The band drives its LEDs with linear PWM and the eye sees brightness roughly as a 1/2.2 power, so
+// a dim LED value still glows (level = max^(1/2.2)); the hue keeps the LED's channel ratios,
+// deepened a little (ratio^1.35) the way the saturated diffuser reads in person instead of a pale
+// screen colour. Routed into every band face / preview so the LEDs read like the real diffuser.
+
+/** Display-mapped channels for linear inputs in 0..1 (max channel [m] already known > 0). */
+private fun displayChannels(r: Double, g: Double, b: Double): Triple<Float, Float, Float> {
+    val m: Double = maxOf(r, maxOf(g, b))
+    if (m <= 0.0) return Triple(0f, 0f, 0f)
+    val level: Double = m.pow(1.0 / 2.2)
+    fun ch(v: Double): Float = ((v / m).pow(1.35) * level).toFloat()
+    return Triple(ch(r), ch(g), ch(b))
+}
+
+/** This 8-bit band LED value as the opaque display colour it glows (full brightness). */
+fun RGB8.display(): Color {
+    val (r, g, b) = displayChannels(this.r / 255.0, this.g / 255.0, this.b / 255.0)
+    return Color(red = r, green = g, blue = b, alpha = 1f)
+}
+
+/** This colour's hue mapped to how the band's diffuser reads it; alpha is kept (dimming is left to
+ *  the caller, e.g. BandLedAnimation's per-effect opacity mixed over the VFD grid). */
+fun Color.display(): Color {
+    val (r, g, b) = displayChannels(red.toDouble(), green.toDouble(), blue.toDouble())
+    return Color(red = r, green = g, blue = b, alpha = alpha)
+}
 
 /** The band preview's animation: a 2.4 s loop over the five LED zones of a [BandEffectModel]. */
 internal object BandLedAnimation {

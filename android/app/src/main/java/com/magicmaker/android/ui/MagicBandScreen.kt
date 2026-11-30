@@ -17,14 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.magicmaker.android.core.AnimagictotlFrame
+import com.magicmaker.android.core.BandLayout
 import com.magicmaker.android.core.MagicBandSample
 import com.magicmaker.android.core.MagicBandSamples
 import com.magicmaker.android.core.RGB8
@@ -42,20 +39,6 @@ private const val BRIGHTNESS_PCT = 100
 
 /** 5 LEDs off — shown before anything is loaded or when a sequence fails to decode. */
 private val DARK_FRAME = AnimagictotlFrame(100, List(5) { RGB8(0, 0, 0) })
-
-/**
- * LED index -> position on the square face as a fraction (RENDER_SPEC §4 working layout, matching
- * the broadcast-side zones Z1..Z5): 0 bottom-left, 1 top-left, 2 centre, 3 top-right, 4 bottom-right.
- */
-private val LED_FRAC = listOf(
-    Offset(0.19f, 0.81f),
-    Offset(0.19f, 0.19f),
-    Offset(0.50f, 0.50f),
-    Offset(0.81f, 0.19f),
-    Offset(0.81f, 0.81f),
-)
-
-private fun RGB8.compose(): Color = Color(red = r / 255f, green = g / 255f, blue = b / 255f, alpha = 1f)
 
 /**
  * The MAGICBAND+ emulator tab: the five-LED face animating a decoded MAP sequence at full
@@ -138,30 +121,22 @@ fun MagicBandTab(modifier: Modifier = Modifier) {
     }
 }
 
-/** The square band face with its five lit LEDs in their true colour; an off LED is a dim disc. */
+/**
+ * The band face as it looks lit: the diffuser ring + Mickey-head silhouette of [drawBandFace],
+ * with the five LEDs placed by [BandLayout] (LED0 centre core, LED1…4 the corners clockwise from
+ * top-right) and coloured through the band's display mapping ([display]).
+ */
 @Composable
 fun BandFace(leds: List<RGB8>, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val w = size.minDimension
-        val face = Rect(w * 0.08f, w * 0.08f, w * 0.92f, w * 0.92f)
-        val ledR = w * 0.085f
-        drawRoundRect(Color(0xFF0B1424), topLeft = face.topLeft, size = face.size, cornerRadius = CornerRadius(w * 0.07f))
-        drawRoundRect(
-            Color(0xFF1E3A5F), topLeft = face.topLeft, size = face.size,
-            cornerRadius = CornerRadius(w * 0.07f), style = Stroke(width = w * 0.012f),
-        )
-        val dim = Color(0xFF14233A)
-        for (i in 0 until 5) {
-            val frac = LED_FRAC[i]
-            val p = Offset(face.left + frac.x * face.width, face.top + frac.y * face.height)
-            val raw = leds.getOrElse(i) { RGB8(0, 0, 0) }.scaled(BRIGHTNESS_PCT)
-            if (raw.lit) {
-                val c = raw.compose()
-                drawCircle(c.copy(alpha = 0.30f), radius = ledR * 2.2f, center = p) // halo
-                drawCircle(c, radius = ledR, center = p)
-            } else {
-                drawCircle(dim, radius = ledR, center = p)
-            }
+        // The display colour of the LED at a BandLayout grid spot, or null when off / absent.
+        fun at(col: Int, row: Int): Color? {
+            val i = BandLayout.spot.indexOfFirst { it.col == col && it.row == row }
+            val raw = leds.getOrNull(i)?.scaled(BRIGHTNESS_PCT) ?: return null
+            return if (raw.lit) raw.display() else null
         }
+        drawBandFace(
+            tr = at(2, 0), br = at(2, 2), bl = at(0, 2), tl = at(0, 0), core = at(1, 1),
+        )
     }
 }

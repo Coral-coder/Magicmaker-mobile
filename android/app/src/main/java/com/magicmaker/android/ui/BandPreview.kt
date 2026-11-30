@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,36 +48,18 @@ fun BandPreview(hex: String, modifier: Modifier = Modifier, compact: Boolean = f
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
-            val w = size.minDimension
-            val face = androidx.compose.ui.geometry.Rect(w * 0.08f, w * 0.08f, w * 0.92f, w * 0.92f)
-            val dim = Color(0xFF14233A)
-            val ledR = w * 0.085f
-
-            // The band face.
-            drawRoundRect(
-                Color(0xFF0B1424), topLeft = face.topLeft, size = face.size,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.07f),
-            )
-            drawRoundRect(
-                Color(0xFF1E3A5F), topLeft = face.topLeft, size = face.size,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.07f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.012f),
-            )
-
-            // Zones Z1..Z5 = bottom-left, top-left, centre, top-right, bottom-right.
-            val inset = w * 0.20f
-            val points = listOf(
-                Offset(face.left + inset, face.bottom - inset),
-                Offset(face.left + inset, face.top + inset),
-                Offset(face.center.x, face.center.y),
-                Offset(face.right - inset, face.top + inset),
-                Offset(face.right - inset, face.bottom - inset),
-            )
-            points.forEachIndexed { z, p ->
-                val c = BandLedAnimation.color(model, z, t) ?: dim
-                if (c != dim) drawCircle(c.copy(alpha = 0.30f), radius = ledR * 2.2f, center = p)
-                drawCircle(c, radius = ledR, center = p)
+            // The diffuser ring + Mickey-head face (drawBandFace), with each zone's animated colour
+            // routed through the band's display mapping. Zones Z1..Z5 = bottom-left, top-left,
+            // centre, top-right, bottom-right; its opacity (per-effect dimming) is folded into the
+            // emitted brightness before the mapping, then null means that zone is off.
+            fun zone(z: Int): Color? {
+                val c = BandLedAnimation.color(model, z, t) ?: return null
+                val a = c.alpha
+                return Color(red = c.red * a, green = c.green * a, blue = c.blue * a).display()
             }
+            drawBandFace(
+                tr = zone(3), br = zone(4), bl = zone(0), tl = zone(1), core = zone(2),
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

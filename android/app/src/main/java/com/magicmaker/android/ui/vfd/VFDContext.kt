@@ -13,6 +13,7 @@ import com.magicmaker.android.core.BandEffectModel
 import com.magicmaker.android.data.MagicStore
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.BandLedAnimation
+import com.magicmaker.android.ui.display
 import com.magicmaker.android.ui.WandPulse
 import com.magicmaker.android.ui.labSwatchColor
 import com.magicmaker.android.ui.starlightGlowColor
@@ -667,7 +668,9 @@ object VFDColors {
      *  else `VFDW.led(fb, x, y, 0, fill = rgb)`). */
     fun bandLED(model: BandEffectModel, zone: Int, time: Double): VFDRGB? {
         val led: Color = BandLedAnimation.color(model, zone, BandLedAnimation.phase(time)) ?: return null
-        return rgb(led, unlit)
+        // Route the LED colour through the band's display mapping so the dot-matrix band face reads
+        // vivid like the real diffuser; its opacity still mixes toward the unlit cell for dimming.
+        return rgb(led.display(), unlit)
     }
 
     /** Whether the BUZZ line is in its bright half at [time] (BandPreview's 6-per-loop blink). */
