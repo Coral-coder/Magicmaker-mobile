@@ -183,7 +183,14 @@ enum VFDTxScreen: VFDScreen {
                             labelColor: VFDInk.highlight, action: {
                                 VFDTxScreen.setLoop(ctx, ui, !tx.txLoopEnabled)
                             })
-            y = VFDTxScreen.intervalSlider(ctx, ui, st, c, y, w)
+            // Pace: the interval below, or again as soon as the effect has played out.
+            y = VFDW.toggle(fb, L, c, y, w, "REPEAT WHEN EFFECT ENDS", tx.loopWhenEffectEnds, name: "toggle:LOOP WHEN ENDS",
+                            labelColor: tx.loopWhenEffectEnds ? VFDInk.highlight : VFDInk.dim, action: {
+                                tx.setLoopWhenEffectEnds(!tx.loopWhenEffectEnds)
+                            })
+            if !tx.loopWhenEffectEnds {
+                y = VFDTxScreen.intervalSlider(ctx, ui, st, c, y, w)
+            }
         }
 
         // SectionFilterMenu
@@ -913,6 +920,10 @@ extension VFDTxScreen {
         y = VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", tx.showBuzzEnabled, name: "toggle:SHOW BUZZES",
                         labelColor: tx.showBuzzEnabled ? VFDInk.highlight : VFDInk.dim, action: {
                             tx.setShowBuzz(!tx.showBuzzEnabled)
+                        })
+        y = VFDW.toggle(fb, L, c, y, w, "NEXT WHEN EFFECT ENDS", tx.showWhenEffectEnds, name: "toggle:SHOW WHEN ENDS",
+                        labelColor: tx.showWhenEffectEnds ? VFDInk.highlight : VFDInk.dim, action: {
+                            tx.setShowWhenEffectEnds(!tx.showWhenEffectEnds)
                         })
         let note: String = ui.string(VFDTxScreen.historyNoteKey)
         let head: String = note.isEmpty ? "SHOW HISTORY · \(tx.showHistory.count) · TAP SENDS · SAVE KEEPS" : VFDW.upper(note)

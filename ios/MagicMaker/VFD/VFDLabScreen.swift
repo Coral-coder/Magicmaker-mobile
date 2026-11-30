@@ -4153,6 +4153,11 @@ extension VFDLabScreen {
             fb.textFit(c + bw + 8, y + 1 + VFDW.ctrlText, VFDW.upper(shown), w - bw - 8, .small, VFDInk.highlight)
         }
         y += 1 + VFDW.ctrlH + VFDW.gap
+        let whenEnds: Bool = ctx.tx.showWhenEffectEnds
+        y = VFDW.toggle(fb, L, c, y, w, "NEXT WHEN EFFECT ENDS", whenEnds, name: "toggle:SHOW WHEN ENDS",
+                        labelColor: whenEnds ? VFDInk.highlight : VFDInk.dim, action: {
+                            ctx.tx.setShowWhenEffectEnds(!ctx.tx.showWhenEffectEnds)
+                        })
         let buzzes: Bool = ctx.tx.showBuzzEnabled
         return VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", buzzes, name: "toggle:SHOW BUZZES",
                            labelColor: buzzes ? VFDInk.highlight : VFDInk.dim, action: {

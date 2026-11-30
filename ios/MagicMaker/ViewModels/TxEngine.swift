@@ -135,6 +135,49 @@ final class TxEngine: ObservableObject {
     /// Every effect the show has made, newest first (kept across launches).
     @Published private(set) var showHistory: [ShowHistoryEntry] = ShowHistoryLog.load()
 
+    /// Loop pacing: false = every `txLoopIntervalMs`; true = again as soon as the effect has played out.
+    @Published private(set) var loopWhenEffectEnds: Bool = UserDefaults.standard.bool(forKey: "tx_loop_when_effect_ends")
+    /// Show pacing: false = a new effect every `randomShowIntervalMs`; true = when the current one ends.
+    @Published private(set) var showWhenEffectEnds: Bool = UserDefaults.standard.bool(forKey: "random_show_when_effect_ends")
+    private var lastShowHex: String = ""
+
+    func setLoopWhenEffectEnds(_ on: Bool) {
+        loopWhenEffectEnds = on
+        UserDefaults.standard.set(on, forKey: "tx_loop_when_effect_ends")
+        // A running loop takes the new pace at once.
+        if txLoopEnabled { setTxLoop(enabled: true, packetId: nil, intervalMs: nil) }
+    }
+
+    func setShowWhenEffectEnds(_ on: Bool) {
+        showWhenEffectEnds = on
+        UserDefaults.standard.set(on, forKey: "random_show_when_effect_ends")
+    }
+
+    /// How long the band plays `hex`, in ms (0 when it would not play it).
+    private static func effectLengthMs(_ hex: String?) -> Int {
+        guard let hex, !hex.isEmpty else { return 0 }
+        let v = BandCheck.check(hex)
+        return v.plays ? v.durationMs : 0
+    }
+
+    /// The gap between loop sends: the slider's interval, or the effect's own length.
+    private func txLoopGapMs() -> Int {
+        if loopWhenEffectEnds {
+            let length: Int = TxEngine.effectLengthMs(txLoopHex())
+            if length > 0 { return TxEngine.clampInterval(length + 150) }
+        }
+        return txLoopIntervalMs
+    }
+
+    /// The gap before the show's next effect.
+    private func showGapMs() -> Int {
+        if showWhenEffectEnds {
+            let length: Int = TxEngine.effectLengthMs(lastShowHex)
+            if length > 0 { return TxEngine.clampInterval(length + 150) }
+        }
+        return randomShowIntervalMs
+    }
+
     /// Whether the show's effects may buzz. Off: every show step goes out with its buzz removed.
     @Published private(set) var showBuzzEnabled: Bool = UserDefaults.standard.object(forKey: "random_show_buzz") as? Bool ?? true
 
@@ -435,7 +478,7 @@ final class TxEngine: ObservableObject {
                 stopStarlightLoop()
                 stopRandomShow()
                 if !txLoopEnabled { txLoopEnabled = true }
-                relayLoopChanged?(.tx, true, hex, currentTxLoopLabel(), txLoopIntervalMs)
+                relayLoopChanged?(.tx, true, hex, currentTxLoopLabel(), txLoopGapMs())
             } else {
                 stopTxLoop()
             }
@@ -492,7 +535,7 @@ final class TxEngine: ObservableObject {
     private func scheduleTxBurst(immediate: Bool) {
         stopTxLoopSchedule()
         let generation = txClock.generation
-        let delayMs: Int = immediate ? 0 : txLoopIntervalMs
+        let delayMs: Int = immediate ? 0 : txLoopGapMs()
         txClock.timer = makeTimer(delayMs: delayMs) { [weak self] in
             self?.txLoopTick(generation)
         }
@@ -764,7 +807,7 @@ final class TxEngine: ObservableObject {
             purgeQueued(.txLoop)
             stopTxLoopSchedule()
             if let hex = txLoopHex() {
-                relayLoopChanged?(.tx, true, hex, currentTxLoopLabel(), txLoopIntervalMs)
+                relayLoopChanged?(.tx, true, hex, currentTxLoopLabel(), txLoopGapMs())
             } else {
                 txLoopEnabled = false
             }
@@ -842,7 +885,7 @@ final class TxEngine: ObservableObject {
     private func scheduleRandomShowBurst(immediate: Bool) {
         stopRandomShowSchedule()
         let generation = randomClock.generation
-        let delayMs: Int = immediate ? 0 : randomShowIntervalMs
+        let delayMs: Int = immediate ? 0 : showGapMs()
         randomClock.timer = makeTimer(delayMs: delayMs) { [weak self] in
             self?.randomShowTick(generation)
         }
@@ -857,6 +900,7 @@ final class TxEngine: ObservableObject {
         let label: String = step.label
         var hex: String = step.hex
         if !showBuzzEnabled, BandComposer.buzz(hex) != 0, let quiet = BandComposer.settingBuzz(hex, 0) { hex = quiet }
+        lastShowHex = hex
         showHistory = ShowHistoryLog.adding(showHistory, label: label, hex: hex, at: Date().timeIntervalSince1970)
         ShowHistoryLog.save(showHistory)
         pendingRandomLabel = label
