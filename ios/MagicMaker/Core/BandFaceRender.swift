@@ -58,6 +58,9 @@ struct BandFaceStyle: Equatable {
     var tint: Double = 0.6
     /// How strongly the centre LED backlights the artwork compared with the corners, 0...1.
     var backlight: Double = 0.6
+    /// The faint tone of the unlit puck. Off for a face that must be black wherever no light falls
+    /// (not saved: a drawing choice, not a setting).
+    var showBody: Bool = true
 
     private static let key: String = "band.face.style.v1"
 
@@ -268,7 +271,7 @@ enum BandFaceRender {
                     }
                 }
                 mask[cell] = Float(m * inside)
-                body[cell] = Float(inside * 0.035)
+                body[cell] = style.showBody ? Float(inside * 0.035) : 0
                 for k in 0..<5 {
                     var w: Double = 0
                     switch style.kind {

@@ -11,10 +11,13 @@ struct BandFaceView: View {
     var spill: Bool = true
     /// Stretch the face over the whole view instead of keeping it square (the watch's full screen).
     var fill: Bool = false
+    /// Only the lights: the four corners and the core at full brightness on black, with no
+    /// artwork or face layer (the watch with the wrist down).
+    var lightsOnly: Bool = false
 
     var body: some View {
         Canvas { ctx, size in
-            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill, fill: fill)
+            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill, fill: fill, lightsOnly: lightsOnly)
         }
     }
 
@@ -58,10 +61,20 @@ struct BandFaceView: View {
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool, fill: Bool = false) {
+    static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool, fill: Bool = false,
+                     lightsOnly: Bool = false) {
         // The watch always shows a diffused face: with FIVE DOTS chosen it uses the puck.
         var style: BandFaceStyle = BandFaceStyle.current
         if fill && style.kind == .dots { style.kind = .puck }
+        if lightsOnly {
+            // Wrist down: everything black except the five lights themselves, as bright as they go.
+            style = BandFaceStyle()
+            style.kind = .glow
+            style.spread = 0.12
+            style.gain = 1.0
+            style.silhouette = .none
+            style.showBody = false
+        }
         if let image = styled(leds, style) {
             let side: CGFloat = min(size.width, size.height)
             let rect = fill ? CGRect(origin: .zero, size: size)

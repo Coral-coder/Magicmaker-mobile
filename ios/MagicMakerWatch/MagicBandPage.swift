@@ -45,6 +45,6 @@ struct MagicBandPage: View {
 
     /// The whole screen as the band's face, edge to edge.
     private func face(leds: [BandRGB]) -> some View {
-        BandFaceView(leds: leds, spill: false, fill: true)
+        BandFaceView(leds: leds, spill: false, fill: true, lightsOnly: reduced)
     }
 }
