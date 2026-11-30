@@ -104,6 +104,74 @@ expect(!BandCheck.check("8301E905002E0EF5").plays, "cut-short record should not 
 expect(BandCheck.check("8301E905002E0EFDB0").lit == false, "palette 1D is off: dark")
 expect(BandCheck.check("8301CC03000100").plays == false, "ping only: no effect")
 
+if CommandLine.arguments.contains("--controls-doc") {
+    controlsDoc()
+    exit(0)
+}
+controlCheck()
 if dump { for h in dumped { print(h) } }
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
+
+// 5. Every band control: its template parses, the decoder covers its bytes, and a control that
+//    lights on its own, dropped after a solid colour, gives a packet the band plays and lights.
+func controlCheck() {
+    let header: [UInt8] = [0x00, 0x25]
+    let colour: [UInt8] = [0x0E, 0xFB]
+    for ctl in BandControls.all {
+        let body: [UInt8] = header + colour + ctl.bytes + [0xB0]
+        let hex: String = "8301E9" + String(format: "%02X", body.count) + HexUtils.bytesToHex(body).uppercased()
+        let steps = BandProgramDecoder.explain(body: body)
+        var covered = 0
+        for s in steps { covered += s.length }
+        expect(covered == body.count, "control \(ctl.name): decoder covers \(covered) of \(body.count)")
+        if ctl.lightsOnItsOwn {
+            let c = BandCheck.check(hex)
+            expect(c.plays && c.lit, "control \(ctl.name) \(hex): \(c.headline)")
+        }
+        // Round-trip: inserting the template then removing it returns the base.
+        let base: String = "8301E90400250EFBB0"
+        if let added = BandComposer.appendingStep(base, ctl.bytes) {
+            let addedSteps = BandComposer.steps(added)
+            if let step = addedSteps.first(where: { $0.hex == ctl.hex }), let back = BandComposer.removingStep(added, step) {
+                expect(back == base, "control \(ctl.name): add+remove gave \(back)")
+            }
+        }
+    }
+    // Every family has at least one control.
+    for f in BandControl.Family.allCases {
+        expect(!BandControls.inFamily(f).isEmpty, "family \(f.rawValue) is empty")
+    }
+}
+
+func controlsDoc() {
+    print("# MagicBand+ band controls — the complete instruction set")
+    print("")
+    print("Every control the band's light engine understands, grouped by what it is for. Generated")
+    print("from `ios/MagicMaker/Core/BandControls.swift`; the exact behaviour is in")
+    print("`docs/BAND_ENGINE.md`. Each control is one program instruction you can drop into an")
+    print("effect in the Lab (ALL BAND CONTROLS, at the bottom of the page) and then edit.")
+    print("")
+    print("A program is the tail of an `E9` effect record: two timing bytes, then these instructions,")
+    print("usually ending in a vibration byte (`B0`–`BF`).")
+    print("")
+    for f in BandControl.Family.allCases {
+        let items = BandControls.inFamily(f)
+        if items.isEmpty { continue }
+        print("## \(f.rawValue)")
+        print("")
+        print("\(f.blurb)")
+        print("")
+        for c in items {
+            print("### \(c.name)  ·  `\(c.format)`")
+            print("")
+            print(c.doc)
+            print("")
+            print("- Example bytes: `\(c.hex)`")
+            if !c.lightsOnItsOwn { print("- Flow/targeting: ends or gates the run; combine with other steps.") }
+            if !c.caution.isEmpty { print("- Note: \(c.caution)") }
+            print("")
+        }
+    }
+}
+

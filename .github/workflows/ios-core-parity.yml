@@ -32,6 +32,7 @@ on:
       - "ios/ParityCheck/**"
       - "ios/BandFrameCheck/**"
       - "ios/BandBlocksCheck/**"
+      - "docs/BAND_CONTROLS.md"
       - "android/app/src/main/java/com/magicmaker/android/core/**"
       - "tools/parity/**"
       # The generator also reads these two: the E905 zone-mask list and the packets in the notes.
@@ -162,6 +163,16 @@ jobs:
           swiftc -O -swift-version 5 -o /tmp/blocks $(ls ios/MagicMaker/Core/*.swift | grep -v FirmwareCatalog.swift) ios/BandBlocksCheck/main.swift 2>&1 | tee /tmp/blocks-compile.log
           /tmp/blocks 2>&1 | tee /tmp/blocks-run.log
           grep -E "^BLOCKS:" /tmp/blocks-run.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      # docs/BAND_CONTROLS.md is generated from BandControls.swift; keep it current.
+      - name: Band controls doc is up to date
+        run: |
+          /tmp/blocks --controls-doc > /tmp/BAND_CONTROLS.md
+          if ! diff -q /tmp/BAND_CONTROLS.md docs/BAND_CONTROLS.md; then
+            echo "docs/BAND_CONTROLS.md is stale — regenerate with ios/BandBlocksCheck --controls-doc" >&2
+            diff /tmp/BAND_CONTROLS.md docs/BAND_CONTROLS.md | head -40 >&2
+            exit 1
+          fi
 
   vectors:
     name: Committed vectors are current

@@ -154,6 +154,8 @@
 		44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */; };
 		C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */; };
 		F376629F1433D1C7B6DC1AE0 /* LabComposerPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */; };
+		9258BD6FA5E35232FDF5E2CC /* BandControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4758594712B12E7FAC0C1E2 /* BandControls.swift */; };
+		43060DBF6E14033EB4A409C1 /* LabControlsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -314,6 +316,8 @@
 		F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandComposer.swift; sourceTree = "<group>"; };
 		6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBlocks.swift; sourceTree = "<group>"; };
 		D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabComposerPanel.swift; sourceTree = "<group>"; };
+		E4758594712B12E7FAC0C1E2 /* BandControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandControls.swift; sourceTree = "<group>"; };
+		5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabControlsSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -431,6 +435,7 @@
 				695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */,
 				F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */,
 				6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */,
+				E4758594712B12E7FAC0C1E2 /* BandControls.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -527,6 +532,7 @@
 				D943DFA43697430932A2A111 /* BandFaceView.swift */,
 				D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */,
 				D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */,
+				5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -785,6 +791,8 @@
 				44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */,
 				C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */,
 				F376629F1433D1C7B6DC1AE0 /* LabComposerPanel.swift in Sources */,
+				9258BD6FA5E35232FDF5E2CC /* BandControls.swift in Sources */,
+				43060DBF6E14033EB4A409C1 /* LabControlsSection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

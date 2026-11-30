@@ -86,6 +86,8 @@ private enum VFDLabKeys {
     static let help: String = "help"
     /// Which gallery covers the body: "" (none), "looks" or "motions".
     static let gallery: String = "gallery"
+    static let controlsOpen: String = "controlsOpen"
+    static let controlsFamily: String = "controlsFamily"
     static let interval: String = "intervalMs"
     static let intervalDrag: String = "intervalDrag"
     static let intervalDraft: String = "intervalDraft"
@@ -3422,6 +3424,80 @@ extension VFDLabScreen {
     }
 }
 
+
+extension VFDLabScreen {
+    // MARK: - All band controls (reference + insert), above the presets
+
+    /// ALL BAND CONTROLS: a collapsible section listing every instruction the band understands,
+    /// grouped by family; tap a family to open it, tap a control to read it and ADD IT to the
+    /// effect being built. Placed above MY PRESETS.
+    fileprivate static func controlsSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                            _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let ui: VFDUIState = m.ui
+        let open: Bool = ui.bool(VFDLabKeys.controlsOpen)
+        var y: Int = VFDW.section(fb, L, c, top, w, "ALL BAND CONTROLS", count: BandControls.all.count,
+                                  collapsed: !open, name: "section:CONTROLS", action: {
+                                      ui.toggleBool(VFDLabKeys.controlsOpen)
+                                  })
+        if !open { return y }
+        y = note(fb, c, y, w, "Every instruction the band understands. Tap a group, then a control, to read it and add it to your effect.")
+        let canAdd: Bool = BandComposer.locate(HexUtils.canonicalHex(m.built)) != nil
+        if !canAdd {
+            y = note(fb, c, y, w, "Build or load an effect above to add controls to it.", VFDInk.highlight)
+        }
+        let openFamily: String = ui.string(VFDLabKeys.controlsFamily)
+        for family in BandControl.Family.allCases {
+            let expanded: Bool = openFamily == family.rawValue
+            let controls: [BandControl] = BandControls.inFamily(family)
+            let famName: String = family.rawValue
+            y = pickerRow(fb, c, y, w, (expanded ? "▾ " : "▸ ") + famName, "\(controls.count)", action: {
+                ui.setString(VFDLabKeys.controlsFamily, expanded ? "" : famName)
+            })
+            if expanded {
+                for control in controls {
+                    let ctl: BandControl = control
+                    let mark: String = control.caution.isEmpty ? "" : " ⚠"
+                    let label: String = menuLabel(ctx, control.hex + "  " + control.name + mark, "")
+                    fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
+                    fb.textFit(c + 12, y + VFDW.ctrlText, VFDW.upper(label), w - 18, .small, VFDInk.text)
+                    VFDW.tap(fb, c + 6, y, w - 6, VFDW.ctrlH, "control:" + control.id, action: {
+                        VFDLabScreen.controlMenu(ctx, ctl)
+                    })
+                    y += VFDW.ctrlH + VFDW.gap
+                }
+            }
+        }
+        return y + VFDW.gap
+    }
+
+    /// One control's menu: what it is, its format and bytes, then ADD TO PACKET.
+    fileprivate static func controlMenu(_ ctx: VFDContext, _ control: BandControl) {
+        var items: [VFDMenuItem] = []
+        items.append(VFDMenuItem(menuLabel(ctx, control.family.rawValue + " · " + control.hex, ""), enabled: false, action: {}))
+        for ln in VFDLabText.wrap(control.doc, ctx.L.width - 8) {
+            items.append(VFDMenuItem(ln, enabled: false, action: {}))
+        }
+        items.append(VFDMenuItem(menuLabel(ctx, "FORMAT: " + control.format, ""), enabled: false, action: {}))
+        if !control.caution.isEmpty {
+            for ln in VFDLabText.wrap("⚠ " + control.caution, ctx.L.width - 8) {
+                items.append(VFDMenuItem(ln, enabled: false, action: {}))
+            }
+        }
+        let hex: String = HexUtils.canonicalHex(VFDLabScreen.resolve(ctx).built)
+        let canAdd: Bool = BandComposer.locate(hex) != nil
+        let bytes: [UInt8] = control.bytes
+        let name: String = control.name
+        items.append(VFDMenuItem(canAdd ? "ADD TO PACKET" : "BUILD AN EFFECT FIRST", enabled: canAdd, action: {
+            if let next = BandComposer.appendingStep(hex, bytes) {
+                VFDLabScreen.setPacket(ctx, next, "Added " + name)
+            } else {
+                VFDLabScreen.setPacketMessage(ctx, "No room for another step (31 bytes at most)")
+            }
+        }))
+        ctx.menu(title: VFDW.upper(control.name), items: items, selected: nil)
+    }
+}
+
 // MARK: - Extras group
 
 extension VFDLabScreen {
@@ -3429,6 +3505,7 @@ extension VFDLabScreen {
                                         _ c: Int, _ top: Int, _ w: Int) -> Int {
         var y: Int = hairline(fb, c, top, w)
         y = randomShow(ctx, fb, L, m, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w)
+        y = controlsSection(ctx, fb, L, m, c, y, w)
         y = presetsSection(ctx, fb, L, m, c, y, w)
         y = mbleSection(ctx, fb, L, m, c, y, w)
         return themesSection(ctx, fb, L, m, c, y, w)

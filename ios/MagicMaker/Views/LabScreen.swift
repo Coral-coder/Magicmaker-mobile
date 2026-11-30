@@ -100,6 +100,7 @@ struct LabScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             LabScreenDivider()
             LabRandomShowSection()
+            LabControlsSection(hex: hex, onAdd: { built in useBuiltHex(built) })
             presetSection
             LabMbleSection()
             LabThemesSection()
