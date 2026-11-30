@@ -39,7 +39,8 @@ struct WatchRootView: View {
                 .containerBackground(Color.black, for: .tabView)
                 .tag(3)
         }
-        .tabViewStyle(.page)
+        // The MAGICBAND+ page is nothing but the band: no page dots over it.
+        .tabViewStyle(.page(indexDisplayMode: page == 3 ? .never : .automatic))
         .tint(WatchInk(model.theme).highlight)
         .onChange(of: scenePhase) { _, phase in
             model.setActive(phase == .active)

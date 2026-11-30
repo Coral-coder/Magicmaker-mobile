@@ -9,10 +9,12 @@ struct BandFaceView: View {
     let leds: [BandRGB]
     /// Draw the soft light spill outside the puck (off for tiny faces).
     var spill: Bool = true
+    /// Stretch the face over the whole view instead of keeping it square (the watch's full screen).
+    var fill: Bool = false
 
     var body: some View {
         Canvas { ctx, size in
-            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill)
+            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill, fill: fill)
         }
     }
 
@@ -56,10 +58,14 @@ struct BandFaceView: View {
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool) {
-        if let image = styled(leds, BandFaceStyle.current) {
+    static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool, fill: Bool = false) {
+        // The watch always shows a diffused face: with FIVE DOTS chosen it uses the puck.
+        var style: BandFaceStyle = BandFaceStyle.current
+        if fill && style.kind == .dots { style.kind = .puck }
+        if let image = styled(leds, style) {
             let side: CGFloat = min(size.width, size.height)
-            let rect = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
+            let rect = fill ? CGRect(origin: .zero, size: size)
+                            : CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
             ctx.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
             return
         }
