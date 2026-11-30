@@ -39,6 +39,45 @@ enum BandBlocks {
         (11, "Long buzz", "One 700 ms buzz."),
     ]
 
+    /// A buzz pattern as the band's motor plays it: (milliseconds, strength 0...255) in order;
+    /// strength 0 is a pause. Empty for "no buzz" and the ids the band ignores.
+    static func buzzPulses(_ pattern: Int) -> [(ms: Int, strength: Int)] {
+        func taps(_ on: [Int], gap: Int) -> [(ms: Int, strength: Int)] {
+            var out: [(ms: Int, strength: Int)] = []
+            for (n, d) in on.enumerated() {
+                if n > 0 { out.append((gap, 0)) }
+                out.append((d, 255))
+            }
+            return out
+        }
+        switch pattern & 0x0F {
+        case 1: return taps([85], gap: 0)
+        case 2: return taps([85, 85], gap: 250)
+        case 3: return taps([85, 85, 85], gap: 250)
+        case 4: return taps([85, 200, 300], gap: 100)
+        case 5: return taps([85, 85, 85, 85, 85, 85], gap: 100)
+        case 6:
+            return taps([85, 85, 85], gap: 85) + [(85, 0)] + taps([170, 170, 170], gap: 170) + [(170, 0)] + taps([85, 85, 85], gap: 85)
+        case 7:
+            // Strength climbs, falls and climbs again in 20 ms steps.
+            var ramp: [Int] = []
+            for k in 0..<28 { ramp.append(min(246, 1 + k * 245 / 27)) }
+            let all: [Int] = ramp + Array(ramp.reversed()) + ramp
+            return all.map { (ms: 20, strength: $0) }
+        case 8:
+            var out: [(ms: Int, strength: Int)] = []
+            for (n, v) in [10, 55, 110, 155, 210, 255, 210, 155, 110, 55].enumerated() {
+                if n > 0 { out.append((35, 0)) }
+                out.append((85, v))
+            }
+            return out
+        case 9: return [(150, 255)]
+        case 10: return [(350, 255)]
+        case 11: return [(700, 255)]
+        default: return []
+        }
+    }
+
     /// (value, label) for a buzz picker.
     static let buzzOptions: [(value: Int, label: String)] = buzzPatterns.map { (value: $0.id, label: $0.id == 0 ? $0.name : $0.name + " · " + $0.detail) }
 

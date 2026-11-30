@@ -328,6 +328,15 @@ do {
         expect(BandCall.value(back, 0) == BandCall.idleArgument, "knob reset to idle")
     } else { expect(false, "knob reset nil") }
 }
+// 13. Buzz pulses: every pattern has pulses that add up to the firmware's total.
+do {
+    let totals: [Int: Int] = [1: 85, 2: 420, 3: 755, 4: 785, 5: 1010, 6: 1955, 7: 1680, 8: 1165, 9: 150, 10: 350, 11: 700]
+    for (id, want) in totals {
+        let got = BandBlocks.buzzPulses(id).reduce(0) { $0 + $1.ms }
+        expect(got == want, "buzz \(id) lasts \(got) ms, want \(want)")
+    }
+    expect(BandBlocks.buzzPulses(0).isEmpty && BandBlocks.buzzPulses(12).isEmpty, "no pulses for none / ignored")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

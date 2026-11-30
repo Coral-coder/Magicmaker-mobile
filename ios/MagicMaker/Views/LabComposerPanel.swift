@@ -549,7 +549,16 @@ struct LabComposerPanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             header("5 · BUZZ", "buzz", "The vibration pattern at the end of the program. The band has eleven; the times are the firmware's own. A band can have vibration switched off from the park app.")
             choiceRow("Buzz", BandBlocks.buzzLabel(current), options, current) { picked in
+                BandBuzzPlayer.play(picked)
                 apply(BandComposer.settingBuzz(p, picked), BandBlocks.buzzLabel(picked))
+            }
+            if current >= 1 && current <= 11 {
+                Button { BandBuzzPlayer.play(current) } label: {
+                    Text("FEEL THIS BUZZ ON THE PHONE").font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.cyanDim, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
         }
     }

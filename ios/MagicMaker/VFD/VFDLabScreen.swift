@@ -3008,14 +3008,23 @@ extension VFDLabScreen {
 
     fileprivate static func buzzSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                         _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        let y: Int = helpLabel(fb, L, m, c, top, w, "5 · BUZZ", "buzz", VFDLabHelp.buzz)
+        var y: Int = helpLabel(fb, L, m, c, top, w, "5 · BUZZ", "buzz", VFDLabHelp.buzz)
         let current: Int = BandComposer.buzz(hex)
-        return pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), action: {
+        y = pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), action: {
             let options: [(Int, String)] = BandBlocks.buzzOptions.map { (o: (value: Int, label: String)) -> (Int, String) in (o.value, o.label) }
             VFDLabScreen.openPicker(ctx, "BUZZ", options, current, { (picked: Int) -> Void in
+                // The phone plays the pattern as it is picked, pulse for pulse.
+                BandBuzzPlayer.play(picked)
                 VFDLabScreen.setPacket(ctx, BandComposer.settingBuzz(hex, picked))
             })
         })
+        if current >= 1 && current <= 11 {
+            ghostButton(fb, c, y, "FEEL THIS BUZZ ON THE PHONE", action: {
+                BandBuzzPlayer.play(current)
+            })
+            y += VFDW.ctrlH + VFDW.gap
+        }
+        return y
     }
 
     fileprivate static func reachSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,

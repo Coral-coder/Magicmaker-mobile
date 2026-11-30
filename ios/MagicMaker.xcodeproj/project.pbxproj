@@ -157,6 +157,7 @@
 		9258BD6FA5E35232FDF5E2CC /* BandControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4758594712B12E7FAC0C1E2 /* BandControls.swift */; };
 		43060DBF6E14033EB4A409C1 /* LabControlsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */; };
 		C2048CF4D569745277266421 /* BandParams.swift in Sources */ = {isa = PBXBuildFile; fileRef = A602E94E2D395CDB99289452 /* BandParams.swift */; };
+		F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714463070976DB19C4C39545 /* BandBuzzPlayer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -320,6 +321,7 @@
 		E4758594712B12E7FAC0C1E2 /* BandControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandControls.swift; sourceTree = "<group>"; };
 		5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabControlsSection.swift; sourceTree = "<group>"; };
 		A602E94E2D395CDB99289452 /* BandParams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandParams.swift; sourceTree = "<group>"; };
+		714463070976DB19C4C39545 /* BandBuzzPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBuzzPlayer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -536,6 +538,7 @@
 				D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */,
 				D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */,
 				5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */,
+				714463070976DB19C4C39545 /* BandBuzzPlayer.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -797,6 +800,7 @@
 				9258BD6FA5E35232FDF5E2CC /* BandControls.swift in Sources */,
 				43060DBF6E14033EB4A409C1 /* LabControlsSection.swift in Sources */,
 				C2048CF4D569745277266421 /* BandParams.swift in Sources */,
+				F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
