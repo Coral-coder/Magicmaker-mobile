@@ -140,13 +140,21 @@ jobs:
           python3 - "$GEN" <<'EOF'
           import subprocess, glob, sys
           gen = sys.argv[1]
-          # board -> required "name,type,subtype,offset,size" rows (as gen_esp32part.py prints them).
+          # Compare by value, not spelling: gen_esp32part.py prints sizes as hex ("0x140000") in some
+          # core versions and with a K/M suffix ("1280K") in others; normalise both to bytes.
+          def tobytes(tok):
+              tok = tok.strip().lower()
+              mult = 1
+              if tok.endswith("k"): mult, tok = 1024, tok[:-1]
+              elif tok.endswith("m"): mult, tok = 1024 * 1024, tok[:-1]
+              return int(tok, 0) * mult
+          # board -> required (app0 size, spiffs offset, spiffs size) in bytes.
           want = {
-              "esp32": [("app0", "0x140000"), ("spiffs", "0x290000", "0x160000")],
-              "heltec-v3": [("app0", "0x330000"), ("spiffs", "0x670000", "0x180000")],
+              "esp32": (0x140000, 0x290000, 0x160000),
+              "heltec-v3": (0x330000, 0x670000, 0x180000),
           }
           bad = False
-          for board, rows in want.items():
+          for board, (app0_size, spiffs_off, spiffs_size) in want.items():
               part = glob.glob(f"build-{board}/*.partitions.bin")
               if not part:
                   print(f"{board}: no .partitions.bin"); bad = True; continue
@@ -160,11 +168,11 @@ jobs:
                           return r
                   return None
               app0 = row("app0"); spiffs = row("spiffs")
-              # app0 size is column 4 (name,type,subtype,offset,size).
-              if not app0 or app0[4].lower() != rows[0][1].lower():
-                  print(f"{board}: app0 size != {rows[0][1]}"); bad = True
-              if not spiffs or spiffs[3].lower() != rows[1][1].lower() or spiffs[4].lower() != rows[1][2].lower():
-                  print(f"{board}: spiffs offset/size != {rows[1][1]}/{rows[1][2]}"); bad = True
+              # columns: name,type,subtype,offset,size
+              if not app0 or tobytes(app0[4]) != app0_size:
+                  print(f"{board}: app0 size != {app0_size:#x}"); bad = True
+              if not spiffs or tobytes(spiffs[3]) != spiffs_off or tobytes(spiffs[4]) != spiffs_size:
+                  print(f"{board}: spiffs offset/size != {spiffs_off:#x}/{spiffs_size:#x}"); bad = True
           sys.exit(1 if bad else 0)
           EOF
 
