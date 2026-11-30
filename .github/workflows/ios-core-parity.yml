@@ -31,6 +31,7 @@ on:
       - "ios/MagicMaker/Core/**"
       - "ios/ParityCheck/**"
       - "ios/BandFrameCheck/**"
+      - "ios/BandBlocksCheck/**"
       - "android/app/src/main/java/com/magicmaker/android/core/**"
       - "tools/parity/**"
       # The generator also reads these two: the E905 zone-mask list and the packets in the notes.
@@ -152,6 +153,15 @@ jobs:
           gunzip -c ios/BandFrameCheck/vectors.txt.gz > /tmp/vectors.txt
           /tmp/bandcheck /tmp/vectors.txt 2>&1 | tee /tmp/band-run.log
           grep -E "^BAND:" /tmp/band-run.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      # The Lab's building blocks: every starting look, colour layout x motion, addable step and
+      # field edit must give a packet the band engine plays (ios/BandBlocksCheck).
+      - name: Check the Lab's building blocks against the band engine
+        run: |
+          set -o pipefail
+          swiftc -O -swift-version 5 -o /tmp/blocks $(ls ios/MagicMaker/Core/*.swift | grep -v FirmwareCatalog.swift) ios/BandBlocksCheck/main.swift 2>&1 | tee /tmp/blocks-compile.log
+          /tmp/blocks 2>&1 | tee /tmp/blocks-run.log
+          grep -E "^BLOCKS:" /tmp/blocks-run.log >> "$GITHUB_STEP_SUMMARY" || true
 
   vectors:
     name: Committed vectors are current

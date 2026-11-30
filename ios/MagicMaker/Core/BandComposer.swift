@@ -1,0 +1,556 @@
+import Foundation
+
+// The Lab's model of a band packet, read the way the band firmware reads it: a chain of records,
+// one of which (E9) is the light effect — two timing bytes followed by a program of steps.
+// Everything here is a pure function from one packet hex to another, so every screen (standard and
+// VFD) edits packets the same way and can never produce a record with a wrong length byte.
+//
+//  - BandComposer   locate the effect, edit a step / a field, add and remove steps, and the simple
+//                   "colours + motion + buzz + timing + range" view of a packet.
+//  - BandCheck      what the band will do with a packet (BandEngine: the firmware's own frames).
+//
+// Behaviour is documented in docs/PACKET_REFERENCE.md and docs/BAND_ENGINE.md. Foundation only.
+
+enum BandComposer {
+    // MARK: - Locating the effect
+
+    /// Where the E9 effect record sits in a packet.
+    struct Located: Equatable {
+        var bytes: [UInt8]      // the whole packet
+        var lengthIndex: Int    // index of the E9 record's length byte
+        var bodyStart: Int      // index of body[0]
+        var bodyLength: Int     // bytes of body actually present
+        var body: [UInt8] { Array(bytes[bodyStart..<(bodyStart + bodyLength)]) }
+    }
+
+    /// One record of the chain: type byte, length byte, value.
+    struct RawRecord: Equatable {
+        var type: UInt8
+        var lengthByte: UInt8
+        var value: [UInt8]
+        var bytes: [UInt8] { [type, lengthByte] + value }
+    }
+
+    /// The records after the 83 01 company id, or nil when this is not a band packet. A record cut
+    /// short by the end of the packet keeps what is there.
+    static func records(_ hex: String) -> [RawRecord]? {
+        let b: [UInt8] = HexUtils.hexToBytes(HexUtils.canonicalHex(hex))
+        guard b.count >= 2, b[0] == 0x83, b[1] == 0x01 else { return nil }
+        var out: [RawRecord] = []
+        var i: Int = 2
+        while i < b.count {
+            if i + 1 >= b.count {
+                out.append(RawRecord(type: b[i], lengthByte: 0, value: []))
+                break
+            }
+            let n: Int = Int(b[i + 1] & 0x1F)
+            let end: Int = min(b.count, i + 2 + n)
+            out.append(RawRecord(type: b[i], lengthByte: b[i + 1], value: Array(b[(i + 2)..<end])))
+            i = end
+        }
+        return out
+    }
+
+    private static func join(_ records: [RawRecord]) -> String {
+        var b: [UInt8] = [0x83, 0x01]
+        for r in records { b.append(contentsOf: r.bytes) }
+        return HexUtils.bytesToHex(b).uppercased()
+    }
+
+    static func locate(_ hex: String) -> Located? {
+        let b: [UInt8] = HexUtils.hexToBytes(HexUtils.canonicalHex(hex))
+        guard b.count >= 4, b[0] == 0x83, b[1] == 0x01 else { return nil }
+        var i: Int = 2
+        while i + 1 < b.count {
+            let n: Int = Int(b[i + 1] & 0x1F)
+            if b[i] == 0xE9 {
+                let start: Int = i + 2
+                return Located(bytes: b, lengthIndex: i + 1, bodyStart: start, bodyLength: max(0, min(n, b.count - start)))
+            }
+            i += 2 + n
+        }
+        return nil
+    }
+
+    /// The effect's header and program as explained steps ([] when the packet has no effect).
+    static func steps(_ hex: String) -> [ProgramStep] {
+        guard let loc = locate(hex) else { return [] }
+        return BandProgramDecoder.explain(body: loc.body)
+    }
+
+    // MARK: - Byte-level edits (always keep the record length right)
+
+    /// The longest effect body one record can carry (5-bit length).
+    static let maxBody: Int = 31
+
+    /// The packet with body bytes `range` replaced by `new`; nil when the body would not fit.
+    static func replacingBody(_ hex: String, _ range: Range<Int>, with new: [UInt8]) -> String? {
+        guard let loc = locate(hex) else { return nil }
+        guard range.lowerBound >= 0, range.upperBound <= loc.bodyLength, range.lowerBound <= range.upperBound else { return nil }
+        var body: [UInt8] = loc.body
+        body.replaceSubrange(range, with: new)
+        if body.count > maxBody { return nil }
+        var out: [UInt8] = Array(loc.bytes[0..<loc.bodyStart])
+        out[loc.lengthIndex] = (loc.bytes[loc.lengthIndex] & 0xE0) | UInt8(body.count)
+        out.append(contentsOf: body)
+        out.append(contentsOf: loc.bytes[(loc.bodyStart + loc.bodyLength)...])
+        return HexUtils.bytesToHex(out).uppercased()
+    }
+
+    static func replacingStep(_ hex: String, _ step: ProgramStep, with new: [UInt8]) -> String? {
+        return replacingBody(hex, step.start..<(step.start + step.length), with: new)
+    }
+
+    /// Remove one program step (the two timing bytes cannot be removed).
+    static func removingStep(_ hex: String, _ step: ProgramStep) -> String? {
+        if step.start < 2 || step.length == 0 { return nil }
+        return replacingBody(hex, step.start..<(step.start + step.length), with: [])
+    }
+
+    /// Insert `bytes` as a new step in front of body offset `at` (2 = first program step).
+    static func insertingStep(_ hex: String, _ bytes: [UInt8], at: Int) -> String? {
+        if at < 2 { return nil }
+        return replacingBody(hex, at..<at, with: bytes)
+    }
+
+    /// Insert a step where it belongs when the person just says "add this": before the trailing
+    /// vibration byte when there is one, else at the end.
+    static func appendingStep(_ hex: String, _ bytes: [UInt8]) -> String? {
+        let all: [ProgramStep] = steps(hex)
+        guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
+        if let last = all.last, last.start >= 2, isBuzz(last) {
+            return insertingStep(hex, bytes, at: last.start)
+        }
+        return insertingStep(hex, bytes, at: loc.bodyLength)
+    }
+
+    // MARK: - Field values
+
+    /// The current value of one field of a step (as the field's own number: palette index, buzz
+    /// pattern, a 0...3 table index, …).
+    static func value(_ hex: String, _ step: ProgramStep, _ field: StepField) -> Int? {
+        guard let loc = locate(hex) else { return nil }
+        let at: Int = step.start + field.offset
+        guard at >= 0, at < loc.bodyLength else { return nil }
+        let v: Int = Int(loc.bytes[loc.bodyStart + at])
+        switch field.kind {
+        case .startDelay: return v & 0x3F
+        case .hold: return v >> 6
+        case .speed: return v >> 6
+        case .fade: return (v >> 4) & 0x03
+        case .repeats: return v & 0x0F
+        case .palette: return v & 0x1F
+        case .leds: return v >> 5
+        case .buzz: return v & 0x0F
+        case .arrange, .subEffect, .value: return v
+        }
+    }
+
+    /// The packet with one field of a step set to `value` (same meaning as `value(_:_:_:)`).
+    static func setting(_ hex: String, _ step: ProgramStep, _ field: StepField, to value: Int) -> String? {
+        guard let loc = locate(hex) else { return nil }
+        let at: Int = step.start + field.offset
+        guard at >= 0, at < loc.bodyLength else { return nil }
+        let old: Int = Int(loc.bytes[loc.bodyStart + at])
+        var new: Int
+        switch field.kind {
+        case .startDelay: new = (old & 0xC0) | (value & 0x3F)
+        case .hold: new = (old & 0x3F) | ((value & 0x03) << 6)
+        case .speed: new = (old & 0x3F) | ((value & 0x03) << 6)
+        case .fade: new = (old & 0xCF) | ((value & 0x03) << 4)
+        case .repeats: new = (old & 0xF0) | (value & 0x0F)
+        case .palette: new = (old & 0xE0) | (value & 0x1F)
+        case .leds: new = (old & 0x1F) | ((value & 0x07) << 5)
+        case .buzz: new = 0xB0 | (value & 0x0F)
+        case .arrange, .subEffect, .value: new = value & 0xFF
+        }
+        // A timing byte of exactly 00 means "defaults" to the band; keep an explicit choice explicit.
+        if step.start == 1 && new == 0 && (field.kind == .speed || field.kind == .fade || field.kind == .repeats) { new = 0x01 }
+        return replacingBody(hex, at..<(at + 1), with: [UInt8(new & 0xFF)])
+    }
+
+    /// The choices a field offers, as (value, label). Empty for `.value` (any byte 00...FF).
+    static func options(_ field: StepField) -> [(value: Int, label: String)] {
+        switch field.kind {
+        case .startDelay:
+            return [0, 5, 10, 25, 50, 63].map { ($0, $0 == 0 ? "Starts at once" : "After \(BandComposer.seconds($0 * 20))") }
+        case .hold:
+            return [(0, "No hold"), (1, "Hold 0.5 s"), (2, "Hold 1 s"), (3, "Hold 2 s")]
+        case .speed:
+            return [(0, "Fast · 50 ms a frame (1.5 s a pass)"), (1, "Medium · 100 ms (3 s a pass)"),
+                    (2, "Slow · 250 ms (7.5 s a pass)"), (3, "Very slow · 500 ms (15 s a pass)")]
+        case .fade:
+            return [(0, "No fade"), (1, "0.5 s fade"), (2, "1 s fade"), (3, "2 s fade")]
+        case .repeats:
+            return (1...15).map { ($0, $0 == 1 ? "Plays once" : "Plays \($0) times") }
+        case .palette:
+            return (0...0x1F).map { ($0, BandBlocks.colourLabel($0)) }
+        case .leds:
+            return BandBlocks.solidTargets.map { ($0.field, $0.label) }
+        case .buzz:
+            return (0...15).map { ($0, BandBlocks.buzzLabel($0)) }
+        case .arrange:
+            return [(0x30, "Rotate · colours circle the band"), (0x31, "Shuffle · colours swap places")]
+        case .subEffect:
+            return BandBlocks.builtIns.map { (value: $0.id, label: $0.label) }
+        case .value:
+            return []
+        }
+    }
+
+    static func seconds(_ ms: Int) -> String {
+        if ms % 1000 == 0 { return "\(ms / 1000) s" }
+        return String(format: "%.1f s", Double(ms) / 1000.0)
+    }
+
+    // MARK: - The simple view: colours + motion + buzz
+
+    enum Layout: String, CaseIterable {
+        case all          // one colour on every LED            0E E0|c
+        case centreRing   // centre + the four corners          0F 4c 4c
+        case five         // five separate LEDs                 0F Ac Ac Ac Ac Ac
+        case none         // the effect brings its own colours (no colour step)
+
+        var label: String {
+            switch self {
+            case .all: return "One colour"
+            case .centreRing: return "Centre + corners"
+            case .five: return "Five LEDs"
+            case .none: return "Effect's own colours"
+            }
+        }
+        var colourCount: Int {
+            switch self {
+            case .all: return 1
+            case .centreRing: return 2
+            case .five: return 5
+            case .none: return 0
+            }
+        }
+        /// What each colour of this layout lights.
+        func slotLabel(_ k: Int) -> String {
+            switch self {
+            case .all: return "All LEDs"
+            case .centreRing, .five: return BandProgramDecoder.ledLabel(k, of: colourCount)
+            case .none: return ""
+            }
+        }
+    }
+
+    static func isColourStep(_ s: ProgramStep) -> Bool { return s.title == "Solid colour" || s.title == "Per-LED colours" }
+    static func isBuzz(_ s: ProgramStep) -> Bool { return s.title == "Vibration" || s.title == "No buzz" }
+
+    /// The bytes of a colour step for a layout. Missing colours repeat the last one given.
+    static func colourStep(_ layout: Layout, _ colours: [Int]) -> [UInt8] {
+        func c(_ k: Int) -> Int { return (k < colours.count ? colours[k] : (colours.last ?? 0x1B)) & 0x1F }
+        switch layout {
+        case .all: return [0x0E, UInt8(0xE0 | c(0))]
+        case .centreRing: return [0x0F, UInt8(0x40 | c(0)), UInt8(0x40 | c(1))]
+        case .five: return [0x0F] + (0..<5).map { UInt8(0xA0 | c($0)) }
+        case .none: return []
+        }
+    }
+
+    /// The leading colour step of the program, if it starts with one: its layout (nil when it is a
+    /// colour step of another shape, e.g. three colours or one single LED) and palette colours.
+    static func colours(_ hex: String) -> (step: ProgramStep, layout: Layout?, colours: [Int])? {
+        guard let loc = locate(hex) else { return nil }
+        let all: [ProgramStep] = steps(hex)
+        guard all.count > 2, isColourStep(all[2]) else { return nil }
+        let s: ProgramStep = all[2]
+        let body: [UInt8] = loc.body
+        var list: [Int] = []
+        for f in s.fields where f.kind == .palette {
+            list.append(Int(body[s.start + f.offset]) & 0x1F)
+        }
+        var layout: Layout? = nil
+        if s.title == "Solid colour" {
+            let field: Int = Int(body[s.start + 1]) >> 5
+            if field == 0 || field == 5 || field == 7 { layout = .all }
+        } else if list.count == 2 {
+            layout = .centreRing
+        } else if list.count == 5 {
+            layout = .five
+        }
+        return (s, layout, list)
+    }
+
+    /// Give the effect this colour layout: replaces the leading colour step, or adds one in front.
+    /// `.none` removes it.
+    static func settingColours(_ hex: String, _ layout: Layout, _ colours: [Int]) -> String? {
+        let new: [UInt8] = colourStep(layout, colours)
+        if let cur = BandComposer.colours(hex) {
+            return replacingStep(hex, cur.step, with: new)
+        }
+        if new.isEmpty { return HexUtils.canonicalHex(hex) }
+        return insertingStep(hex, new, at: 2)
+    }
+
+    /// What moves the colours: the steps between the colour step and the trailing buzz.
+    enum Motion: Equatable {
+        case still
+        case rotate
+        case shuffle
+        case builtIn(Int)
+        case custom([UInt8])
+
+        var bytes: [UInt8] {
+            switch self {
+            case .still: return []
+            case .rotate: return [0x30]
+            case .shuffle: return [0x31]
+            case .builtIn(let id): return [0x48, UInt8(id & 0xFF)]
+            case .custom(let b): return b
+            }
+        }
+    }
+
+    private static func motionRange(_ hex: String) -> Range<Int>? {
+        guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
+        let all: [ProgramStep] = steps(hex)
+        var from: Int = 2
+        if all.count > 2, isColourStep(all[2]) { from = all[2].start + all[2].length }
+        var to: Int = loc.bodyLength
+        if let last = all.last, last.start >= from, isBuzz(last) { to = last.start }
+        return from..<max(from, to)
+    }
+
+    static func motion(_ hex: String) -> Motion {
+        guard let loc = locate(hex), let r = motionRange(hex) else { return .still }
+        let b: [UInt8] = Array(loc.body[r])
+        if b.isEmpty { return .still }
+        if b == [0x30] { return .rotate }
+        if b == [0x31] { return .shuffle }
+        if b.count == 2 && b[0] == 0x48 { return .builtIn(Int(b[1])) }
+        return .custom(b)
+    }
+
+    static func settingMotion(_ hex: String, _ motion: Motion) -> String? {
+        guard let r = motionRange(hex) else { return nil }
+        return replacingBody(hex, r, with: motion.bytes)
+    }
+
+    /// The trailing vibration pattern (0 = none, also when the program has no vibration byte).
+    static func buzz(_ hex: String) -> Int {
+        guard let loc = locate(hex), let last = steps(hex).last, last.start >= 2, isBuzz(last), last.length == 1 else { return 0 }
+        return Int(loc.body[last.start]) & 0x0F
+    }
+
+    static func settingBuzz(_ hex: String, _ pattern: Int) -> String? {
+        guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
+        let byte: UInt8 = UInt8(0xB0 | (pattern & 0x0F))
+        if let last = steps(hex).last, last.start >= 2, isBuzz(last), last.length == 1 {
+            return replacingStep(hex, last, with: [byte])
+        }
+        return insertingStep(hex, [byte], at: loc.bodyLength)
+    }
+
+    // MARK: - Timing
+
+    struct Timing: Equatable {
+        var startDelay: Int   // 0...63, x 20 ms
+        var hold: Int         // 0...3
+        var speed: Int        // 0...3
+        var fade: Int         // 0...3
+        var repeats: Int      // 1...15
+
+        static let stepMs: [Int] = [50, 100, 250, 500]
+        static let holdMs: [Int] = [0, 500, 1000, 2000]
+
+        var frameMs: Int { return Timing.stepMs[speed & 3] }
+        var passMs: Int { return frameMs * 30 }
+        var fadeMs: Int { return Timing.holdMs[fade & 3] }
+        var totalMs: Int { return startDelay * 20 + passMs * max(1, repeats) + fadeMs }
+
+        var bytes: [UInt8] {
+            let b0: Int = ((hold & 3) << 6) | (startDelay & 0x3F)
+            var b1: Int = ((speed & 3) << 6) | ((fade & 3) << 4) | (max(1, min(15, repeats)))
+            if b1 == 0 { b1 = 1 }
+            return [UInt8(b0), UInt8(b1)]
+        }
+
+        /// "plays 21 s" in words.
+        var summary: String {
+            return "\(BandComposer.seconds(passMs * max(1, repeats))) of light"
+                + (fadeMs > 0 ? " + \(BandComposer.seconds(fadeMs)) fade" : "")
+                + (startDelay > 0 ? ", starting after \(BandComposer.seconds(startDelay * 20))" : "")
+        }
+    }
+
+    static func timing(_ hex: String) -> Timing? {
+        guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
+        let b0: Int = Int(loc.body[0])
+        let b1: Int = Int(loc.body[1])
+        if b1 == 0 {   // the band's defaults: 100 ms frames, once, no fade
+            return Timing(startDelay: b0 & 0x3F, hold: b0 >> 6, speed: 1, fade: 0, repeats: 1)
+        }
+        return Timing(startDelay: b0 & 0x3F, hold: b0 >> 6, speed: b1 >> 6, fade: (b1 >> 4) & 3, repeats: max(1, b1 & 0x0F))
+    }
+
+    static func settingTiming(_ hex: String, _ t: Timing) -> String? {
+        guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
+        return replacingBody(hex, 0..<2, with: t.bytes)
+    }
+
+    // MARK: - Range (the CC record) and channel
+
+    enum Reach: String, CaseIterable {
+        case everyone   // CC 04 00 01 00 80: every band in Bluetooth range
+        case close      // CC 03 00 01 00: only a band held right at the transmitter
+        case plain      // no CC record: the band's own default range
+
+        var label: String {
+            switch self {
+            case .everyone: return "Every band in range"
+            case .close: return "Only a band held close"
+            case .plain: return "No wake record"
+            }
+        }
+        var bytes: [UInt8] {
+            switch self {
+            case .everyone: return [0xCC, 0x04, 0x00, 0x01, 0x00, 0x80]
+            case .close: return [0xCC, 0x03, 0x00, 0x01, 0x00]
+            case .plain: return []
+            }
+        }
+    }
+
+    static func reach(_ hex: String) -> Reach {
+        guard let recs = records(hex) else { return .plain }
+        for r in recs {
+            if r.type == 0xE9 { break }
+            if r.type == 0xCC {
+                if r.value.count >= 4 && r.value[3] >= 0x80 { return .everyone }
+                return .close
+            }
+        }
+        return .plain
+    }
+
+    static func settingReach(_ hex: String, _ reach: Reach) -> String? {
+        guard var recs = records(hex) else { return nil }
+        let effectAt: Int = recs.firstIndex(where: { $0.type == 0xE9 }) ?? recs.count
+        var kept: [RawRecord] = []
+        for (i, r) in recs.enumerated() where !(r.type == 0xCC && i < effectAt) { kept.append(r) }
+        recs = kept
+        let b: [UInt8] = reach.bytes
+        if !b.isEmpty { recs.insert(RawRecord(type: b[0], lengthByte: b[1], value: Array(b[2...])), at: 0) }
+        return join(recs)
+    }
+
+    /// The channel marker in front of the effect: 1...3 (E1/E2/E3 00) or 0 for none.
+    static func channel(_ hex: String) -> Int {
+        guard let recs = records(hex) else { return 0 }
+        for r in recs {
+            if r.type == 0xE9 { break }
+            if r.type >= 0xE1 && r.type <= 0xE3 && r.value.isEmpty { return Int(r.type) - 0xE0 }
+        }
+        return 0
+    }
+
+    static func settingChannel(_ hex: String, _ channel: Int) -> String? {
+        guard var recs = records(hex) else { return nil }
+        let effectAt: Int = recs.firstIndex(where: { $0.type == 0xE9 }) ?? recs.count
+        var kept: [RawRecord] = []
+        for (i, r) in recs.enumerated() where !(r.type >= 0xE1 && r.type <= 0xE3 && r.value.isEmpty && i < effectAt) { kept.append(r) }
+        recs = kept
+        if channel >= 1 && channel <= 3 {
+            let at: Int = recs.firstIndex(where: { $0.type == 0xE9 }) ?? recs.count
+            recs.insert(RawRecord(type: UInt8(0xE0 + channel), lengthByte: 0, value: []), at: at)
+        }
+        return join(recs)
+    }
+
+    // MARK: - Building from nothing
+
+    /// A complete packet from the simple choices. Always a packet the band plays (checked for every
+    /// layout x motion on the band firmware; see BandBlocks).
+    static func compose(layout: Layout, colours: [Int], motion: Motion, buzz: Int, timing: Timing,
+                        reach: Reach, channel: Int) -> String {
+        var body: [UInt8] = timing.bytes
+        body.append(contentsOf: colourStep(layout, colours))
+        body.append(contentsOf: motion.bytes)
+        body.append(UInt8(0xB0 | (buzz & 0x0F)))
+        var b: [UInt8] = [0x83, 0x01]
+        b.append(contentsOf: reach.bytes)
+        if channel >= 1 && channel <= 3 { b.append(contentsOf: [UInt8(0xE0 + channel), 0x00]) }
+        b.append(contentsOf: [0xE9, UInt8(min(body.count, maxBody))])
+        b.append(contentsOf: body.prefix(maxBody))
+        return HexUtils.bytesToHex(b).uppercased()
+    }
+}
+
+// MARK: - What the band will do
+
+/// The verdict on a packet, from the same engine that draws the preview (the band firmware's own
+/// frames): will the band play it, and what will be seen.
+struct BandCheck: Equatable {
+    enum Level: String { case ok, warn, bad }
+
+    var level: Level
+    /// One short line: "BAND PLAYS THIS · 21 s · MOVES" / "BAND IGNORES THIS: …".
+    var headline: String
+    /// Extra facts and cautions, each one line.
+    var notes: [String]
+    var plays: Bool
+    var lit: Bool
+    var moves: Bool
+    var buzzes: Bool
+    var durationMs: Int
+
+    static func check(_ hexRaw: String, wakeAll: Bool = true) -> BandCheck {
+        let hex: String = HexUtils.canonicalHex(hexRaw)
+        func bad(_ line: String, _ notes: [String] = []) -> BandCheck {
+            return BandCheck(level: .bad, headline: line, notes: notes, plays: false, lit: false, moves: false, buzzes: false, durationMs: 0)
+        }
+        if hex.isEmpty { return bad("Nothing to send yet") }
+        guard let recs = BandComposer.records(hex) else {
+            return bad("Not a band packet", ["A band only reads packets that start 83 01."])
+        }
+        var notes: [String] = []
+        if let reject = HexUtils.legacyAdvertiseRejectReason(hex) {
+            return bad("Too long to transmit", [reject, "Remove a step or the wake record."])
+        }
+        // A record whose length runs past the end of the packet.
+        for r in recs where Int(r.lengthByte & 0x1F) != r.value.count {
+            return bad("Band ignores this: a record is cut short",
+                       ["Record \(String(format: "%02X", r.type)) says \(Int(r.lengthByte & 0x1F)) bytes but only \(r.value.count) follow."])
+        }
+        guard let loc = BandComposer.locate(hex) else {
+            return BandCheck(level: .warn, headline: "No light effect in this packet",
+                             notes: ["It carries no E9 record, so the LEDs do not change."],
+                             plays: false, lit: false, moves: false, buzzes: false, durationMs: 0)
+        }
+        let body: [UInt8] = loc.body
+        if body.count < 3 { return bad("Band ignores this: the effect has no program", ["Add a colour step."]) }
+        if body.count - 2 > 28 { return bad("Band ignores this: the program is too long", ["\(body.count - 2) program bytes; the band takes 28 at most."]) }
+        guard let tl = BandFrameGenerator.timeline(body: body) else {
+            return bad("Band ignores this: it cannot read the program", ["A step is malformed — check the last step you changed."])
+        }
+        let lit: Bool = (tl.main + tl.fade).contains { f in f.leds.contains { !$0.isOff } }
+        let steps: [ProgramStep] = BandProgramDecoder.explain(body: body)
+        let buzzes: Bool = steps.contains { $0.title == "Vibration" }
+        let reach: BandComposer.Reach = BandComposer.reach(hex)
+        if reach == .close {
+            notes.append(wakeAll ? "Close-range wake record: WAKE ALL BANDS (Settings) widens it when sending."
+                                 : "Close-range wake record: only a band held right at the transmitter reacts.")
+        }
+        if steps.contains(where: { $0.title == "Band match" }) {
+            notes.append("Has a band-match step: only specific bands continue past it.")
+        }
+        let seconds: String = BandComposer.seconds(tl.totalMs)
+        if !lit {
+            if buzzes {
+                return BandCheck(level: .warn, headline: "Band buzzes, LEDs stay dark", notes: notes,
+                                 plays: true, lit: false, moves: false, buzzes: true, durationMs: tl.totalMs)
+            }
+            return BandCheck(level: .bad, headline: "Band plays it, but every LED stays dark",
+                             notes: notes + ["Add a colour step, or pick a different built-in effect."],
+                             plays: true, lit: false, moves: false, buzzes: false, durationMs: tl.totalMs)
+        }
+        var line: String = "Band plays this · " + seconds + (tl.animates ? " · moves" : " · steady")
+        if buzzes { line += " · buzz" }
+        return BandCheck(level: notes.isEmpty ? .ok : .warn, headline: line, notes: notes,
+                         plays: true, lit: true, moves: tl.animates, buzzes: buzzes, durationMs: tl.totalMs)
+    }
+}

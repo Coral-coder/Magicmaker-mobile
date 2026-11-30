@@ -81,6 +81,9 @@ private enum VFDLabKeys {
     /// The builder's packet before the last block edit, and the packet that edit made (UNDO EDIT).
     static let segmentUndo: String = "segmentUndo"
     static let segmentUndoTo: String = "segmentUndoTo"
+    /// The builder's packet before its last change (UNDO), and which "?" explanation is open.
+    static let composerUndo: String = "composerUndo"
+    static let help: String = "help"
     static let interval: String = "intervalMs"
     static let intervalDrag: String = "intervalDrag"
     static let intervalDraft: String = "intervalDraft"
@@ -626,6 +629,11 @@ extension VFDLabScreen {
         st.hex = upper
         st.preview = upper
         saveState(ctx, st)
+        // The builder works on the same packet as the hex field.
+        let digits: String = upper.filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }
+        if digits.count >= 4 && digits.count % 2 == 0 && HexUtils.canonicalHex(digits) == digits {
+            setPacket(ctx, digits, "Loaded from the hex field")
+        }
     }
 
     fileprivate static func setLabelField(_ ctx: VFDContext, _ typed: String) {
@@ -640,6 +648,11 @@ extension VFDLabScreen {
         st.hex = edited
         ctx.store.saveLabHex(edited)
         saveState(ctx, st)
+        // A whole number of bytes: the builder and the preview follow the edited packet.
+        let canonical: String = HexUtils.canonicalHex(edited)
+        if !canonical.isEmpty && canonical.count % 2 == 0 && canonical.count == edited.count {
+            setPacket(ctx, canonical)
+        }
     }
 
     fileprivate static func stepVibration(_ ctx: VFDContext, _ delta: Int) {
@@ -1508,14 +1521,18 @@ extension VFDLabScreen {
         let face: Int = VFDLabGeo.face
         let tx: Int = c + face + 8
         let tw: Int = c + w - tx
-        let lines: [VFDLabLine] = previewLines(model, tw, ctx.time)
+        let canonical: String = HexUtils.canonicalHex(hex).uppercased()
+        let hasEffect: Bool = BandComposer.locate(canonical) != nil
+        let lines: [VFDLabLine] = hasEffect ? composerPreviewLines(canonical, tw, ctx.time)
+                                            : previewLines(model, tw, ctx.time)
         let textH: Int = (lines.count - 1) * VFDW.line + 7
         let top: Int = y + 1
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
         bandFace(fb, c, faceTop, hex, ctx.time)
         // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
-        if animates(model) || BandFrameGenerator.timeline(fromHex: hex) != nil {
+        if (!hasEffect && animates(model)) || BandFrameGenerator.timeline(fromHex: hex) != nil
+            || (hasEffect && BandComposer.buzz(canonical) > 0) {
             fb.wantsAnimation = true
         }
         var r: Int = textTop
@@ -1798,7 +1815,7 @@ extension VFDLabScreen {
     /// Everything in the Lab's ScrollView. Returns the next free row.
     fileprivate static func body(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                  _ c: Int, _ y: Int, _ w: Int) -> Int {
-        var r: Int = builderGroup(ctx, fb, L, m, c, y, w)
+        var r: Int = composerGroup(ctx, fb, L, m, c, y, w)
         r = editGroup(ctx, fb, L, m, c, r, w)
         return extrasGroup(ctx, fb, L, m, c, r, w)
     }
@@ -2556,6 +2573,556 @@ extension VFDLabScreen {
             }
         }
         return next
+    }
+}
+
+// MARK: - Composer (the packet builder: one packet, edited the way the band reads it)
+
+/// What the Lab draws about the packet on every frame, worked out once per packet.
+@MainActor
+private final class VFDLabFacts {
+    static let shared: VFDLabFacts = VFDLabFacts()
+
+    var hex: String = "-"
+    var wakeAll: Bool = true
+    var check: BandCheck = BandCheck.check("")
+    var steps: [ProgramStep] = []
+    var hasEffect: Bool = false
+
+    init() {}
+
+    static func of(_ hex: String) -> VFDLabFacts {
+        let f: VFDLabFacts = VFDLabFacts.shared
+        let wake: Bool = PacketFilters.wakeAllEnabled
+        if f.hex != hex || f.wakeAll != wake {
+            f.hex = hex
+            f.wakeAll = wake
+            f.check = BandCheck.check(hex, wakeAll: wake)
+            f.steps = BandComposer.steps(hex)
+            f.hasEffect = BandComposer.locate(hex) != nil
+        }
+        return f
+    }
+}
+
+/// One thing to start from: a name and its packet.
+private struct VFDLabStart {
+    let name: String
+    let hex: String
+}
+
+private enum VFDLabHelp {
+    static let start: String = "Pick a whole effect to begin with. Every one here plays on the band. Then change anything below."
+    static let colours: String = "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these."
+    static let motion: String = "What the colours do over time. Rotate and Shuffle move your colours; the built-ins are effects stored in the band. (Own colours) ignores the colours above."
+    static let timing: String = "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end."
+    static let buzz: String = "The vibration pattern at the end of the program."
+    static let reach: String = "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. Channel: bands on that channel only see it once every 5 s."
+    static let steps: String = "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes."
+}
+
+extension VFDLabScreen {
+    fileprivate static let composerPalette: [(Int, String)] = (0...0x1F).map { (i: Int) -> (Int, String) in
+        (i, BandBlocks.colourLabel(i))
+    }
+
+    /// The single way the builder changes its packet: the builder, the hex field, the preview and
+    /// the store all take `edited` (kept byte-for-byte); the packet before is kept for UNDO.
+    fileprivate static func setPacket(_ ctx: VFDContext, _ edited: String?, _ msg: String? = nil) {
+        guard let next = edited else { return }
+        let hex: String = HexUtils.canonicalHex(next).uppercased()
+        if hex.isEmpty { return }
+        var st: VFDLabState = resolve(ctx)
+        let before: String = HexUtils.canonicalHex(st.built).uppercased()
+        if before == hex { return }
+        labUI(ctx).setString(VFDLabKeys.composerUndo, before)
+        st.type = LabPacketBuilder.LabPacketType.raw
+        st.rawHex = hex
+        st.ledMask = 7
+        st.hex = hex
+        st.preview = hex
+        st.loadMsg = msg
+        ctx.store.saveLabHex(hex)
+        saveState(ctx, st)
+    }
+
+    fileprivate static func undoPacket(_ ctx: VFDContext) {
+        let before: String = labUI(ctx).string(VFDLabKeys.composerUndo)
+        if before.isEmpty { return }
+        setPacket(ctx, before, "Undid the last change")
+    }
+
+    fileprivate static func starts(_ extended: Bool) -> [VFDLabStart] {
+        var out: [VFDLabStart] = []
+        for look in BandBlocks.looks {
+            out.append(VFDLabStart(name: look.name, hex: HexUtils.canonicalHex(look.hex).uppercased()))
+        }
+        out.append(VFDLabStart(name: "Wake ping only", hex: HexUtils.canonicalHex(PacketBuilder.wakeupPing).uppercased()))
+        if extended {
+            for e in LabPacketBuilder.experiments {
+                out.append(VFDLabStart(name: "Experiment: " + e.name, hex: HexUtils.canonicalHex(e.hex).uppercased()))
+            }
+        }
+        return out
+    }
+
+    /// PACKET BUILDER, rebuilt on the band's own reading of the packet.
+    fileprivate static func composerGroup(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                          _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let facts: VFDLabFacts = VFDLabFacts.of(hex)
+        var y: Int = modeBar(ctx, fb, L, m, c, top, w)
+        y = hairline(fb, c, y - 1, w)
+        y = VFDW.section(fb, L, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w, "PACKET BUILDER")
+        y = checkCard(fb, facts, hex, c, y, w)
+        if let msg = m.state.loadMsg {
+            y = note(fb, c, y, w, msg, VFDInk.highlight)
+        }
+        y = startSection(ctx, fb, L, m, hex, c, y, w)
+        if facts.hasEffect {
+            y = coloursSection(ctx, fb, L, m, hex, c, y, w)
+            y = motionSection(ctx, fb, L, m, hex, c, y, w)
+            y = timingSection(ctx, fb, L, m, hex, c, y, w)
+            y = buzzSection(ctx, fb, L, m, hex, c, y, w)
+            y = reachSection(ctx, fb, L, m, hex, c, y, w)
+            y = stepsSection(ctx, fb, L, m, facts, hex, c, y, w)
+        } else if !m.built.isEmpty {
+            y = anatomy(ctx, fb, L, m, c, y, w)
+        }
+        return composerActions(ctx, fb, L, m, hex, c, y + 2, w)
+    }
+
+    /// A small section label with a "?" at the right; tapping it folds the explanation in or out.
+    fileprivate static func helpLabel(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel, _ c: Int, _ top: Int,
+                                      _ w: Int, _ title: String, _ id: String, _ text: String) -> Int {
+        let mark: String = "?"
+        let bw: Int = VFDText.width(mark) + 8
+        var y: Int = VFDW.label(fb, L, c, top, w - bw - 6, title, color: VFDInk.highlight)
+        let row: Int = y - VFDW.labelH
+        let open: Bool = m.ui.string(VFDLabKeys.help) == id
+        let x: Int = c + w - bw
+        if open {
+            fb.fill(x, row - 2, bw, 11, VFDInk.highlight)
+            fb.text(x + 4, row, mark, .small, VFDInk.unlit)
+        } else {
+            fb.box(x, row - 2, bw, 11, VFDInk.dim)
+            fb.text(x + 4, row, mark, .small, VFDInk.text)
+        }
+        let ui: VFDUIState = m.ui
+        VFDW.tap(fb, x - 6, row - 3, bw + 6, 13, "help:" + id, action: {
+            ui.setString(VFDLabKeys.help, open ? "" : id)
+        })
+        if open {
+            y = note(fb, c, y, w, text, VFDInk.text)
+        }
+        return y
+    }
+
+    /// WHAT THE BAND WILL DO: the verdict from the band's own engine, its cautions, the size.
+    fileprivate static func checkCard(_ fb: VFDFrameBuffer, _ facts: VFDLabFacts, _ hex: String, _ c: Int,
+                                      _ top: Int, _ w: Int) -> Int {
+        let check: BandCheck = facts.check
+        let bad: Bool = check.level == BandCheck.Level.bad
+        let ic: Int = c + 5
+        let iw: Int = w - 10
+        let y: Int = top + 1
+        var r: Int = y + 4
+        fb.text(ic, r, "WHAT THE BAND WILL DO", .small, VFDInk.dim)
+        r += VFDW.line + 1
+        for ln in VFDLabText.wrapLines(VFDW.upper(check.headline), iw - 4, maxLines: 3) {
+            if bad {
+                VFDW.alarmText(fb, ic, r, ln)
+            } else {
+                fb.text(ic, r, ln, .small, VFDInk.highlight)
+            }
+            r += VFDW.line
+        }
+        for line in check.notes {
+            for ln in VFDLabText.wrap(line, iw) {
+                fb.text(ic, r, ln, .small, VFDInk.text)
+                r += VFDW.line
+            }
+        }
+        fb.text(ic, r, "\(hex.count / 2) BYTES", .small, VFDInk.dim)
+        r += VFDW.line
+        let bottom: Int = r - VFDW.line + 7 + 4
+        var border: UInt8 = check.level == BandCheck.Level.ok ? VFDInk.highlight : VFDInk.dim
+        if bad {
+            border = fb.alarmInverted ? VFDInk.highlight : VFDInk.alarm
+        }
+        fb.box(c, y, w, bottom - y + 1, border)
+        return bottom + 1 + VFDW.gap
+    }
+
+    fileprivate static func startSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                         _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let list: [VFDLabStart] = starts(m.extended)
+        var selected: Int = -1
+        var index: Int = 0
+        for s in list {
+            if s.hex == hex && selected < 0 { selected = index }
+            index += 1
+        }
+        let value: String = selected >= 0 ? list[selected].name : "Your own packet"
+        let y: Int = helpLabel(fb, L, m, c, top, w, "1 · START FROM", "start", VFDLabHelp.start)
+        return pickerRow(fb, c, y, w, "LOOK", value, action: {
+            let options: [(Int, String)] = VFDLabOptions.indexed(list.map { (s: VFDLabStart) -> String in s.name })
+            VFDLabScreen.openPicker(ctx, "START FROM", options, selected, { (picked: Int) -> Void in
+                if picked < 0 || picked >= list.count { return }
+                VFDLabScreen.setPacket(ctx, list[picked].hex, "Started from " + list[picked].name)
+            })
+        })
+    }
+
+    fileprivate static func coloursSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                           _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = helpLabel(fb, L, m, c, top, w, "2 · COLOURS", "colours", VFDLabHelp.colours)
+        let layouts: [BandComposer.Layout] = BandComposer.Layout.allCases
+        let cur = BandComposer.colours(hex)
+        var layoutName: String = BandComposer.Layout.none.label
+        var selected: Int = layouts.firstIndex(of: BandComposer.Layout.none) ?? -1
+        var have: [Int] = []
+        if let now = cur {
+            have = now.colours
+            if let layout = now.layout {
+                layoutName = layout.label
+                selected = layouts.firstIndex(of: layout) ?? -1
+            } else {
+                layoutName = "Custom · \(now.colours.count) colour" + (now.colours.count == 1 ? "" : "s")
+                selected = -1
+            }
+        }
+        y = pickerRow(fb, c, y, w, "LAYOUT", layoutName, action: {
+            let options: [(Int, String)] = VFDLabOptions.indexed(layouts.map { (l: BandComposer.Layout) -> String in l.label })
+            VFDLabScreen.openPicker(ctx, "LAYOUT", options, selected, { (picked: Int) -> Void in
+                if picked < 0 || picked >= layouts.count { return }
+                let seed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
+                VFDLabScreen.setPacket(ctx, BandComposer.settingColours(hex, layouts[picked], seed))
+            })
+        })
+        guard let now = cur else { return y }
+        var k: Int = 0
+        for field in now.step.fields where field.kind == StepField.Kind.palette {
+            if k >= now.colours.count { break }
+            let current: Int = now.colours[k]
+            let slot: String = now.layout?.slotLabel(k) ?? field.label
+            let value: String = BandBlocks.colourLabel(current)
+            let step: ProgramStep = now.step
+            let which: StepField = field
+            y = pickerRow(fb, c, y, w, slot, value, action: {
+                VFDLabScreen.openPicker(ctx, slot, VFDLabScreen.composerPalette, current, { (picked: Int) -> Void in
+                    VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, which, to: picked))
+                })
+            })
+            k += 1
+        }
+        return y
+    }
+
+    fileprivate static func motionSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                          _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let y: Int = helpLabel(fb, L, m, c, top, w, "3 · MOTION", "motion", VFDLabHelp.motion)
+        let motion: BandComposer.Motion = BandComposer.motion(hex)
+        let choices: [BandBlocks.MotionChoice] = BandBlocks.motions
+        let selected: Int = choices.firstIndex(where: { (ch: BandBlocks.MotionChoice) -> Bool in ch.motion == motion }) ?? -1
+        return pickerRow(fb, c, y, w, "MOTION", BandBlocks.motionName(motion), action: {
+            var names: [String] = []
+            for ch in choices {
+                var own: Bool = false
+                if case BandComposer.Motion.builtIn(let id) = ch.motion {
+                    own = !(BandBlocks.builtIn(id)?.usesColours ?? true)
+                }
+                names.append(own ? ch.name + " (own colours)" : ch.name)
+            }
+            VFDLabScreen.openPicker(ctx, "MOTION", VFDLabOptions.indexed(names), selected, { (picked: Int) -> Void in
+                if picked < 0 || picked >= choices.count { return }
+                VFDLabScreen.setPacket(ctx, BandComposer.settingMotion(hex, choices[picked].motion))
+            })
+        })
+    }
+
+    /// One timing picker: `kind`'s options, the current one named, applied through `change`.
+    fileprivate static func timingPicker(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int,
+                                         _ label: String, _ kind: StepField.Kind, _ current: Int, _ hex: String,
+                                         _ timing: BandComposer.Timing,
+                                         _ change: @escaping (inout BandComposer.Timing, Int) -> Void) -> Int {
+        var options: [(Int, String)] = []
+        var value: String = ""
+        for o in BandComposer.options(StepField(offset: 0, kind: kind, label: label)) {
+            options.append((o.value, o.label))
+            if o.value == current { value = o.label }
+        }
+        if value.isEmpty {
+            value = kind == StepField.Kind.startDelay ? "After " + BandComposer.seconds(current * 20) : "\(current)"
+        }
+        return pickerRow(fb, c, y, w, label, value, action: {
+            VFDLabScreen.openPicker(ctx, label, options, current, { (picked: Int) -> Void in
+                var t: BandComposer.Timing = timing
+                change(&t, picked)
+                VFDLabScreen.setPacket(ctx, BandComposer.settingTiming(hex, t))
+            })
+        })
+    }
+
+    fileprivate static func timingSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                          _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = helpLabel(fb, L, m, c, top, w, "4 · TIMING", "timing", VFDLabHelp.timing)
+        guard let t = BandComposer.timing(hex) else { return y }
+        y = timingPicker(ctx, fb, c, y, w, "SPEED", StepField.Kind.speed, t.speed, hex, t,
+                         { (x: inout BandComposer.Timing, v: Int) -> Void in x.speed = v })
+        y = timingPicker(ctx, fb, c, y, w, "PLAYS", StepField.Kind.repeats, t.repeats, hex, t,
+                         { (x: inout BandComposer.Timing, v: Int) -> Void in x.repeats = v })
+        y = timingPicker(ctx, fb, c, y, w, "FADE", StepField.Kind.fade, t.fade, hex, t,
+                         { (x: inout BandComposer.Timing, v: Int) -> Void in x.fade = v })
+        y = timingPicker(ctx, fb, c, y, w, "START", StepField.Kind.startDelay, t.startDelay, hex, t,
+                         { (x: inout BandComposer.Timing, v: Int) -> Void in x.startDelay = v })
+        y = timingPicker(ctx, fb, c, y, w, "HOLD", StepField.Kind.hold, t.hold, hex, t,
+                         { (x: inout BandComposer.Timing, v: Int) -> Void in x.hold = v })
+        return note(fb, c, y + 1, w, VFDW.upper(t.summary), VFDInk.dim)
+    }
+
+    fileprivate static func buzzSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                        _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let y: Int = helpLabel(fb, L, m, c, top, w, "5 · BUZZ", "buzz", VFDLabHelp.buzz)
+        let current: Int = BandComposer.buzz(hex)
+        return pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), action: {
+            let options: [(Int, String)] = (0...15).map { (p: Int) -> (Int, String) in (p, BandBlocks.buzzLabel(p)) }
+            VFDLabScreen.openPicker(ctx, "BUZZ", options, current, { (picked: Int) -> Void in
+                VFDLabScreen.setPacket(ctx, BandComposer.settingBuzz(hex, picked))
+            })
+        })
+    }
+
+    fileprivate static func reachSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                         _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = helpLabel(fb, L, m, c, top, w, "6 · WHO GETS IT", "reach", VFDLabHelp.reach)
+        let reaches: [BandComposer.Reach] = BandComposer.Reach.allCases
+        let reach: BandComposer.Reach = BandComposer.reach(hex)
+        let reachIndex: Int = reaches.firstIndex(of: reach) ?? -1
+        y = pickerRow(fb, c, y, w, "RANGE", reach.label, action: {
+            let options: [(Int, String)] = VFDLabOptions.indexed(reaches.map { (r: BandComposer.Reach) -> String in r.label })
+            VFDLabScreen.openPicker(ctx, "RANGE", options, reachIndex, { (picked: Int) -> Void in
+                if picked < 0 || picked >= reaches.count { return }
+                VFDLabScreen.setPacket(ctx, BandComposer.settingReach(hex, reaches[picked]))
+            })
+        })
+        let channel: Int = BandComposer.channel(hex)
+        let channels: [(Int, String)] = [(0, "No channel"), (1, "Channel 1"), (2, "Channel 2"), (3, "Channel 3")]
+        y = pickerRow(fb, c, y, w, "CHANNEL", VFDLabOptions.name(channels, channel), action: {
+            VFDLabScreen.openPicker(ctx, "CHANNEL", channels, channel, { (picked: Int) -> Void in
+                VFDLabScreen.setPacket(ctx, BandComposer.settingChannel(hex, picked))
+            })
+        })
+        return y
+    }
+
+    /// The program as the band reads it: one boxed row per step (its bytes, what it is, what it
+    /// does). A tap opens the step's menu.
+    fileprivate static func stepsSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                         _ facts: VFDLabFacts, _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = helpLabel(fb, L, m, c, top, w, "7 · EVERY STEP — TAP TO CHANGE", "steps", VFDLabHelp.steps)
+        let hexW: Int = VFDText.width("00000000") + 2
+        let tx: Int = c + 4 + hexW + 6
+        let tw: Int = c + w - tx - 4
+        var index: Int = 0
+        for step in facts.steps {
+            let shown: String = step.hex.isEmpty ? "—" : VFDLabText.fitMiddle(step.hex, hexW)
+            var lines: [String] = VFDLabText.wrapLines(step.detail, tw, maxLines: 3)
+            if lines.isEmpty { lines = [""] }
+            let h: Int = 3 + VFDW.line + (lines.count - 1) * VFDW.line + 7 + 3
+            fb.box(c, y, w, h, VFDInk.dim)
+            fb.text(c + 4, y + 3, shown, .small, VFDInk.text)
+            fb.textFit(tx, y + 3, VFDW.upper(step.title), tw, .small, VFDInk.highlight)
+            var r: Int = y + 3 + VFDW.line
+            for ln in lines {
+                fb.text(tx, r, ln, .small, VFDInk.dim)
+                r += VFDW.line
+            }
+            let at: Int = index
+            VFDW.tap(fb, c, y, w, h, "step:\(index)", action: {
+                VFDLabScreen.stepMenu(ctx, hex, at)
+            })
+            y += h + 2
+            index += 1
+        }
+        return y + VFDW.gap
+    }
+
+    /// ADD A STEP and, after a change, UNDO.
+    fileprivate static func composerActions(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                            _ hex: String, _ c: Int, _ y: Int, _ w: Int) -> Int {
+        var x: Int = c
+        if BandComposer.locate(hex) != nil {
+            let lab: String = "ADD A STEP"
+            let bw: Int = VFDText.width(lab) + 12
+            VFDW.button(fb, L, c, y, bw, lab, action: {
+                VFDLabScreen.addStepMenu(ctx, hex)
+            })
+            x = c + bw + 4
+        }
+        let before: String = m.ui.string(VFDLabKeys.composerUndo)
+        if !before.isEmpty && before != hex {
+            ghostButton(fb, x, y, "UNDO", action: {
+                VFDLabScreen.undoPacket(ctx)
+            })
+        }
+        return y + VFDW.ctrlH + VFDW.gap
+    }
+
+    fileprivate static func addStepMenu(_ ctx: VFDContext, _ hex: String) {
+        var items: [VFDMenuItem] = []
+        for choice in BandBlocks.addableSteps {
+            let bytes: [UInt8] = choice.bytes
+            let name: String = choice.name
+            items.append(VFDMenuItem(menuLabel(ctx, name, ""), action: {
+                if let next = BandComposer.appendingStep(hex, bytes) {
+                    VFDLabScreen.setPacket(ctx, next, "Added " + name)
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "No room for another step (31 bytes at most)")
+                }
+            }))
+        }
+        ctx.menu(title: "ADD A STEP", items: items, selected: nil)
+    }
+
+    fileprivate static func setPacketMessage(_ ctx: VFDContext, _ msg: String) {
+        var st: VFDLabState = resolve(ctx)
+        st.loadMsg = msg
+        saveState(ctx, st)
+    }
+
+    /// The step's current form in `hex` (steps are found again by position after every edit).
+    fileprivate static func stepAt(_ hex: String, _ index: Int) -> ProgramStep? {
+        let steps: [ProgramStep] = BandComposer.steps(hex)
+        return index >= 0 && index < steps.count ? steps[index] : nil
+    }
+
+    /// A step's menu: what it is now, then each part it has (one part: its choices directly),
+    /// TYPE ITS BYTES, REMOVE.
+    fileprivate static func stepMenu(_ ctx: VFDContext, _ hex: String, _ index: Int) {
+        guard let step = stepAt(hex, index) else { return }
+        var items: [VFDMenuItem] = []
+        var selected: Int? = nil
+        items.append(VFDMenuItem(menuLabel(ctx, "NOW " + (step.hex.isEmpty ? "—" : step.hex) + " · " + step.detail, ""),
+                                 enabled: false, action: {}))
+        if step.fields.count == 1, let only = step.fields.first, only.kind != StepField.Kind.value {
+            let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, only)
+            if let cur = rows.current { selected = items.count + cur }
+            items.append(contentsOf: rows.items)
+        } else {
+            for field in step.fields {
+                let f: StepField = field
+                let v: Int = BandComposer.value(hex, step, f) ?? 0
+                var caption: String = String(format: "%02X", v)
+                var swatch: VFDRGB? = nil
+                for o in BandComposer.options(f) where o.value == v { caption = o.label }
+                if f.kind == StepField.Kind.palette { swatch = VFDColors.starlightGlow(v) }
+                let label: String = menuLabel(ctx, f.label + ": " + caption, " →", swatch: swatch != nil)
+                items.append(VFDMenuItem(label, rgb: swatch, action: {
+                    VFDLabScreen.stepFieldMenu(ctx, hex, index, f)
+                }))
+            }
+        }
+        if step.length > 0 {
+            items.append(VFDMenuItem(menuLabel(ctx, "TYPE ITS BYTES…", ""), action: {
+                ctx.prompt(title: VFDW.upper(step.title), message: "Hex bytes for this step. The band's verdict updates at once.",
+                           text: step.hex, keyboard: .hex) { (typed: String) -> Void in
+                    let digits: String = typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }
+                    if digits.isEmpty || digits.count % 2 != 0 { return }
+                    let bytes: [UInt8] = HexUtils.hexToBytes(digits)
+                    if bytes.isEmpty { return }
+                    if let next = BandComposer.replacingStep(hex, step, with: bytes) {
+                        VFDLabScreen.setPacket(ctx, next)
+                    } else {
+                        VFDLabScreen.setPacketMessage(ctx, "That does not fit (31 bytes at most)")
+                    }
+                }
+            }))
+        }
+        if step.start >= 2 && step.length > 0 {
+            items.append(VFDMenuItem("REMOVE THIS STEP", destructive: true, action: {
+                VFDLabScreen.setPacket(ctx, BandComposer.removingStep(hex, step), "Removed " + step.title)
+            }))
+        }
+        ctx.menu(title: VFDW.upper(step.title), items: items, selected: selected)
+    }
+
+    /// One part of a step: its choices (a colour with its swatch, the current one ticked), or a
+    /// prompt for a plain value.
+    fileprivate static func stepFieldMenu(_ ctx: VFDContext, _ hex: String, _ index: Int, _ field: StepField) {
+        guard let step = stepAt(hex, index) else { return }
+        if field.kind == StepField.Kind.value {
+            let v: Int = BandComposer.value(hex, step, field) ?? 0
+            ctx.prompt(title: VFDW.upper(field.label), message: "One byte, two hex digits (00–FF).",
+                       text: String(format: "%02X", v), keyboard: .hex) { (typed: String) -> Void in
+                let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
+                guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
+                VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, field, to: value))
+            }
+            return
+        }
+        let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, field)
+        var items: [VFDMenuItem] = rows.items
+        items.append(VFDMenuItem("← BACK", action: {
+            VFDLabScreen.stepMenu(ctx, hex, index)
+        }))
+        ctx.menu(title: VFDW.upper(step.title + " · " + field.label), items: items, selected: rows.current)
+    }
+
+    fileprivate static func stepFieldRows(_ ctx: VFDContext, _ hex: String, _ index: Int, _ step: ProgramStep,
+                                          _ field: StepField) -> VFDLabMenuRows {
+        let now: Int = BandComposer.value(hex, step, field) ?? -1
+        var items: [VFDMenuItem] = []
+        var current: Int? = nil
+        for o in BandComposer.options(field) {
+            let isCurrent: Bool = o.value == now
+            if isCurrent && current == nil { current = items.count }
+            var swatch: VFDRGB? = nil
+            if field.kind == StepField.Kind.palette { swatch = VFDColors.starlightGlow(o.value) }
+            let label: String = menuLabel(ctx, o.label, isCurrent ? " ✓" : "", swatch: swatch != nil)
+            let value: Int = o.value
+            items.append(VFDMenuItem(label, rgb: swatch, action: {
+                VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, field, to: value))
+            }))
+        }
+        return VFDLabMenuRows(items: items, current: current)
+    }
+
+    /// The preview's text column for a packet with an effect: the band's verdict, what it is made
+    /// of, the buzz, the colours.
+    fileprivate static func composerPreviewLines(_ hex: String, _ tw: Int, _ time: Double) -> [VFDLabLine] {
+        let facts: VFDLabFacts = VFDLabFacts.of(hex)
+        var out: [VFDLabLine] = []
+        out.append(VFDLabLine(text: "BAND PREVIEW", color: VFDInk.dim, legend: [], isLegend: false))
+        let bad: Bool = facts.check.level == BandCheck.Level.bad
+        for ln in VFDLabText.wrapLines(VFDW.upper(facts.check.headline), tw, maxLines: 2) {
+            out.append(VFDLabLine(text: ln, color: bad ? VFDInk.alarm : VFDInk.highlight, legend: [], isLegend: false))
+        }
+        let cur = BandComposer.colours(hex)
+        var parts: String = cur?.layout?.label ?? (cur == nil ? "Own colours" : "Custom colours")
+        parts += " · " + BandBlocks.motionName(BandComposer.motion(hex))
+        for ln in VFDLabText.wrapLines(VFDW.upper(parts), tw, maxLines: 2) {
+            out.append(VFDLabLine(text: ln, color: VFDInk.dim, legend: [], isLegend: false))
+        }
+        let buzz: Int = BandComposer.buzz(hex)
+        if buzz > 0 {
+            let on: Bool = VFDColors.buzzOn(time)
+            out.append(VFDLabLine(text: VFDW.upper(BandBlocks.buzzLabel(buzz)), color: on ? VFDInk.highlight : VFDInk.dim,
+                                  legend: [], isLegend: false))
+        }
+        if let now = cur {
+            var items: [VFDLabLegend] = []
+            var seen: Set<Int> = []
+            for idx in now.colours where !seen.contains(idx) {
+                seen.insert(idx)
+                let name: String = VFDW.upper(StarlightColors.nameFor(idx))
+                items.append(VFDLabLegend(rgb: idx == 0x1D ? nil : VFDColors.starlightGlow(idx), name: name))
+            }
+            if !items.isEmpty {
+                out.append(VFDLabLine(text: "", color: VFDInk.text, legend: items, isLegend: true))
+            }
+        }
+        return out
     }
 }
 

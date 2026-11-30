@@ -151,6 +151,8 @@
 		A0D822D747124413015C071F /* WatchAwakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */; };
 		AA47A9F7DD345AD2025540D7 /* BandProgramDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */; };
 		81EB70F1D9C52E1DD224AB5C /* BandProgramInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */; };
+		44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */; };
+		C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -308,6 +310,8 @@
 		B94828EA1E8E230E286EC2F7 /* WatchAwakeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAwakeSession.swift; sourceTree = "<group>"; };
 		695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandProgramDecoder.swift; sourceTree = "<group>"; };
 		D8BADC098D38322F9BE07616 /* BandProgramInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandProgramInspectorView.swift; sourceTree = "<group>"; };
+		F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandComposer.swift; sourceTree = "<group>"; };
+		6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBlocks.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -423,6 +427,8 @@
 				006D5A6ED32C2346EF45BCD8 /* BandFirmwareRunner.swift */,
 				CC0F74EA3B30293AC1A9AAED /* PacketFilters.swift */,
 				695779E9F41ABDF356EF00F3 /* BandProgramDecoder.swift */,
+				F6BD1B243D94F3D503BC1DBF /* BandComposer.swift */,
+				6BED5FC16E28C75B8A0E4AE7 /* BandBlocks.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -773,6 +779,8 @@
 				613ED0B210DAB8DB3A377E89 /* PacketFilters.swift in Sources */,
 				AA47A9F7DD345AD2025540D7 /* BandProgramDecoder.swift in Sources */,
 				81EB70F1D9C52E1DD224AB5C /* BandProgramInspectorView.swift in Sources */,
+				44DCBA53B4A7006B54676079 /* BandComposer.swift in Sources */,
+				C36584C6DDBFC9655A488D87 /* BandBlocks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
