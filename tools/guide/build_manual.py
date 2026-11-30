@@ -4467,6 +4467,26 @@ def build_story():
         "change what goes on air (sections 10.1 and 10.3). WAKE ALL BANDS and RE-FIRE EVERY SEND are on by "
         "default, STRIP CC03 is off.",
     ])
+    S.append(H2("10.6", "Linking only to your own Android phone"))
+    S.append(P("With several Android phones around, tell the iPhone which one is yours. On the <b>LINK</b> tab, "
+               "with <b>ANDROID BLE</b> picked, tap <b>MY ANDROID PHONE</b>."))
+    S.append(table(["Pick", "What the iPhone does"], [
+        ["ANY PHONE", "Links to any Android phone that is in BLE GATT mode."],
+        ["A phone's name", "Links to that phone only. Every other Android phone is ignored. A link to another "
+                           "phone is dropped at once."],
+        ["TYPE A NAME…", "Enter the phone's Bluetooth name as its Bluetooth settings show it. Use this when the "
+                         "phone is not in the list yet."],
+    ], [0.30, 0.70], font_style="cells"))
+    S += bullets([
+        "The list holds the Android phones seen since the app opened, and the ones linked before.",
+        "On the Android phone the app starts in <b>STANDALONE</b>: it works by itself, does not advertise, and "
+        "no iPhone can see or link to it. Pick <b>BLE GATT / IPHONE</b> on the RELAY tab of the phone you want "
+        "to use as the relay.",
+        "The Android app never changes the phone's Bluetooth name. It only sends that name along so the "
+        "iPhone can show it. A name longer than 29 letters is not sent; type it in instead after linking once "
+        "with ANY PHONE.",
+        "The ESP32 board is not affected by this setting.",
+    ])
     S.append(CondPageBreak(FH * 0.42))
     S.append(Spacer(1, 10))
 
