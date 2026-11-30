@@ -337,6 +337,33 @@ do {
     }
     expect(BandBlocks.buzzPulses(0).isEmpty && BandBlocks.buzzPulses(12).isEmpty, "no pulses for none / ignored")
 }
+// 14. The show generator: everything it makes plays, lights and fits; it is varied; history keeps order.
+do {
+    struct Seeded: RandomNumberGenerator {
+        var s: UInt64
+        mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s }
+    }
+    var rng = Seeded(s: 0x9E3779B97F4A7C15)
+    var seen = Set<String>(), names = Set<String>()
+    var moving = 0
+    for _ in 0..<400 {
+        let made = BandShowGenerator.next(using: &rng)
+        let v = BandCheck.check(made.hex)
+        expect(v.plays && v.lit, "show effect \(made.label) \(made.hex): \(v.headline)")
+        expect(HexUtils.legacyAdvertiseRejectReason(made.hex) == nil, "show effect fits: \(made.hex)")
+        if v.moves { moving += 1 }
+        seen.insert(made.hex)
+        names.insert(String(made.label.split(separator: "·").first ?? ""))
+    }
+    expect(seen.count > 300, "show effects are varied (\(seen.count) of 400 differ)")
+    expect(names.count > 25, "show uses many motions (\(names.count))")
+    expect(moving > 250, "most show effects move (\(moving))")
+    var h: [ShowHistoryEntry] = []
+    h = ShowHistoryLog.adding(h, label: "a", hex: "8301E90400250EFB", at: 1)
+    h = ShowHistoryLog.adding(h, label: "b", hex: "8301E90400250EE4", at: 2)
+    h = ShowHistoryLog.adding(h, label: "a again", hex: "8301e90400250efb", at: 3)
+    expect(h.count == 2 && h[0].label == "a again" && h[1].label == "b", "history: newest first, no doubles")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

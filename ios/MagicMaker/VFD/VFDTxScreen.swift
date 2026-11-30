@@ -35,6 +35,11 @@ enum VFDTxScreen: VFDScreen {
         // The controls stay put (iOS keeps them above the List): undo any page scroll.
         let scroll: Int = -fb.originY
         fb.pushClip(0, L.contentTop + scroll, fb.cols, L.contentH, dy: scroll)
+        if ui.bool(VFDTxScreen.historyOpenKey) {
+            VFDTxScreen.drawHistory(ctx, ui)
+            fb.popClip()
+            return nil
+        }
         let div: Int = VFDTxScreen.drawControls(ctx, ui, st)
         fb.hline(L.left, div, L.width, VFDInk.dim)
         VFDTxScreen.drawList(ctx, ui, st, listTop: div + 1)
@@ -189,6 +194,13 @@ enum VFDTxScreen: VFDScreen {
         }
         VFDW.menuButton(fb, L, c, y, "CLASS \(shownCount)/\(total)", name: "menu:CLASS", action: {
             VFDTxScreen.showFilter(ctx, ui)
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        // The show's effects, to send again or save to this library.
+        let made: Int = tx.showHistory.count
+        VFDW.menuButton(fb, L, c, y, tx.randomShowEnabled ? "SHOW HISTORY \(made) · SHOW ON" : "SHOW HISTORY \(made)",
+                        name: "menu:SHOWHISTORY", action: {
+            ui.setBool(VFDTxScreen.historyOpenKey, true)
         })
         y += VFDW.ctrlH + VFDW.gap
 
@@ -838,5 +850,143 @@ private struct VFDTxLayout {
         }
         out.height = y
         return out
+    }
+}
+
+
+// MARK: - Show history
+
+/// Band timelines of the history rows, kept between frames.
+@MainActor
+private final class VFDTxHistoryFaces {
+    static let shared: VFDTxHistoryFaces = VFDTxHistoryFaces()
+    var timelines: [String: BandTimeline] = [:]
+    var dark: Set<String> = []
+    init() {}
+
+    func leds(_ hex: String, _ time: Double) -> [VFDRGB?] {
+        if dark.contains(hex) { return Array(repeating: nil, count: 5) }
+        var tl: BandTimeline? = timelines[hex]
+        if tl == nil {
+            if timelines.count > 260 { timelines.removeAll() }
+            tl = BandFrameGenerator.timeline(fromHex: hex)
+            if let made = tl { timelines[hex] = made } else { dark.insert(hex); return Array(repeating: nil, count: 5) }
+        }
+        guard let t = tl else { return Array(repeating: nil, count: 5) }
+        let loop: Double = Double(max(1, t.totalMs + 600))
+        let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
+        return t.leds(atMs: ms).map { (c: BandRGB) -> VFDRGB? in
+            if c.isOff { return nil }
+            let d = c.display
+            return VFDColors.rgb(d.r, d.g, d.b)
+        }
+    }
+}
+
+extension VFDTxScreen {
+    static let historyOpenKey: String = "showHistoryOpen"
+    static let historyRegion: String = "showHistory"
+    static let historyNoteKey: String = "showHistoryNote"
+
+    /// SHOW HISTORY: every effect the show has made, newest first, in a list that scrolls about
+    /// ten rows at a time. Each row plays its effect; a tap sends it, SAVE puts it in the library.
+    fileprivate static func drawHistory(_ ctx: VFDContext, _ ui: VFDUIState) {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let tx: TxEngine = ctx.tx
+        let c: Int = L.left
+        let w: Int = L.width
+        var y: Int = L.contentTop
+        y = VFDW.buttons(fb, L, c, y, w, ["← BACK", tx.randomShowEnabled ? "STOP SHOW" : "START SHOW", "CLEAR"], equal: false,
+                         onSelect: { (index: Int) in
+            if index == 0 {
+                ui.setBool(VFDTxScreen.historyOpenKey, false)
+            } else if index == 1 {
+                tx.setRandomShow(enabled: !tx.randomShowEnabled, intervalMs: nil)
+            } else {
+                ctx.confirm(title: "CLEAR THE SHOW HISTORY?", message: "Saved presets stay in the library.",
+                            confirmLabel: "CLEAR", destructive: true) {
+                    tx.clearShowHistory()
+                }
+            }
+        })
+        let note: String = ui.string(VFDTxScreen.historyNoteKey)
+        let head: String = note.isEmpty ? "SHOW HISTORY · \(tx.showHistory.count) · TAP SENDS · SAVE KEEPS" : VFDW.upper(note)
+        fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)
+        y += VFDW.line + 2
+        fb.hline(c, y, w, VFDInk.dim)
+        let listTop: Int = y + 1
+        let viewH: Int = L.contentBottom - listTop
+        if viewH <= 0 { return }
+        let items: [ShowHistoryEntry] = tx.showHistory
+        if items.isEmpty {
+            fb.text(c, listTop + 4, "NOTHING YET — START THE SHOW", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + VFDW.line, "EVERY EFFECT IT MAKES LANDS HERE", .small, VFDInk.dim)
+            return
+        }
+        // Ten rows fill the window; never smaller than a face needs.
+        let rowH: Int = max(19, viewH / 10)
+        let total: Int = items.count * rowH
+        let s: Int = ctx.scroll(VFDTxScreen.historyRegion, limit: total - viewH)
+        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
+        fb.scrollRegion(id: VFDTxScreen.historyRegion, 0, listTop, fb.cols, viewH, contentRows: total - viewH + shownRows)
+        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
+        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
+        let saveW: Int = VFDText.width("SAVE") + 8
+        let spots: [(c: Int, r: Int)] = [(1, 1), (2, 0), (2, 2), (0, 2), (0, 0)]
+        var index: Int = 0
+        for item in items {
+            let ry: Int = listTop + index * rowH
+            let screenTop: Int = ry - s
+            if screenTop + rowH > listTop && screenTop < listTop + viewH {
+                let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
+                var z: Int = 0
+                for spot in spots {
+                    let lx: Int = c + 1 + spot.c * 6
+                    let ly: Int = ry + 1 + spot.r * 6
+                    if z < leds.count, let rgb = leds[z] {
+                        VFDW.led(fb, lx, ly, 0, size: 5, fill: rgb)
+                    } else {
+                        VFDW.led(fb, lx, ly, nil, size: 5)
+                    }
+                    z += 1
+                }
+                let tx0: Int = c + 22
+                let room: Int = w - 22 - saveW - 4
+                var label: String = VFDW.upper(item.label)
+                if label.hasPrefix("SHOW: ") { label = String(label.dropFirst(6)) }
+                let lw: Int = VFDText.width(label)
+                let ty: Int = ry + (rowH - 7) / 2
+                if lw <= room {
+                    fb.text(tx0, ty, label, .small, VFDInk.text)
+                } else {
+                    let period: Int = lw + 14
+                    let shift: Int = Int(ctx.time * 18.0) % period
+                    fb.pushClip(tx0, ty - 1, room, VFDW.line + 1)
+                    fb.text(tx0 - shift, ty, label, .small, VFDInk.text)
+                    fb.text(tx0 - shift + period, ty, label, .small, VFDInk.text)
+                    fb.popClip()
+                }
+                let picked: ShowHistoryEntry = item
+                fb.tap(c, ry, w - saveW - 2, rowH, name: "history:\(item.id)", action: {
+                    tx.transmit(hex: picked.hex, label: picked.label)
+                    ui.setString(VFDTxScreen.historyNoteKey, "SENT: " + picked.label)
+                })
+                let sx: Int = c + w - saveW
+                fb.box(sx, ry + (rowH - 11) / 2, saveW, 11, VFDInk.dim)
+                fb.text(sx + 4, ry + (rowH - 11) / 2 + 2, "SAVE", .small, VFDInk.highlight)
+                fb.tap(sx, ry, saveW, rowH, name: "history:save:\(item.id)", action: {
+                    var name: String = picked.label
+                    if name.hasPrefix("Show: ") { name = String(name.dropFirst(6)) }
+                    let refusal: String? = ctx.store.saveCustomPreset(label: name, hex: picked.hex)
+                    ui.setString(VFDTxScreen.historyNoteKey, refusal ?? ("SAVED TO THE LIBRARY: " + name))
+                })
+                fb.hline(c, ry + rowH - 1, w, VFDInk.dim)
+            }
+            index += 1
+        }
+        fb.popClip()
+        VFDW.listScrollbar(fb, listTop, viewH, total, s)
+        fb.wantsAnimation = true
     }
 }

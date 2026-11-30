@@ -132,6 +132,18 @@ final class TxEngine: ObservableObject {
     @Published private(set) var randomShowEnabled: Bool = false
     @Published private(set) var randomShowIntervalMs: Int = 3000
     @Published private(set) var randomShowLabel: String = ""
+    /// Every effect the show has made, newest first (kept across launches).
+    @Published private(set) var showHistory: [ShowHistoryEntry] = ShowHistoryLog.load()
+
+    func clearShowHistory() {
+        showHistory = []
+        ShowHistoryLog.save(showHistory)
+    }
+
+    func removeShowHistory(_ id: Int) {
+        showHistory.removeAll { $0.id == id }
+        ShowHistoryLog.save(showHistory)
+    }
     @Published private(set) var replayActive: Bool = false
     @Published private(set) var replayProgress: Int = 0
     @Published private(set) var replayTotal: Int = 0
@@ -831,9 +843,13 @@ final class TxEngine: ObservableObject {
     private func randomShowTick(_ generation: Int) {
         if !randomShowEnabled || generation != randomClock.generation { return }
         if randomClock.jobPending { return }
-        let step = LabPacketBuilder.buildRandomShowStep()
+        // Mostly newly generated effects (BandShowGenerator); now and then one of the classic steps.
+        let step: (label: String, hex: String) = Int.random(in: 0..<5) == 0
+            ? LabPacketBuilder.buildRandomShowStep() : BandShowGenerator.next()
         let label: String = step.label
         let hex: String = step.hex
+        showHistory = ShowHistoryLog.adding(showHistory, label: label, hex: hex, at: Date().timeIntervalSince1970)
+        ShowHistoryLog.save(showHistory)
         pendingRandomLabel = label
         randomClock.jobPending = true
         runRadioJob(
