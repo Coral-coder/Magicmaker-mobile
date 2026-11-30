@@ -194,6 +194,8 @@ enum BandBlocks {
             var at: Int = 0
             if let first = b.first, first & 0xF8 == 0x58 { at = Int(first & 0x07) + 2 }
             if at + 1 < b.count, b[at] == 0x48, let known = builtIn(Int(b[at + 1])) { return known.name + ", adjusted" }
+            // A wait first and a wait-and-loop last: a sequence of scenes.
+            if let first = b.first, first & 0xF0 == 0xF0 || first == 0x44, b.count >= 4, b[b.count - 2] == 0x45 { return "Scene sequence" }
             return "Custom"
         }
     }

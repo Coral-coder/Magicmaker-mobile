@@ -243,14 +243,18 @@ enum BandControls {
     // MARK: Timing & flow
 
     private static let flow: [BandControl] = [
+        BandControl(opcode: 0x14, name: "Store an effect on the band", family: .flow,
+                    doc: "Keeps the 17 bytes after the key and id on the band as a stored effect; this packet plays nothing. A later packet runs it with 48 <id> like a built-in, so an effect can be longer than one packet. The id needs bit 5 or 6 set (60–7F is safe); up to 15 are kept, all under one key — storing with a different key wipes the others. Checked on the band's firmware: store, then call seven seconds later, and it plays.",
+                    format: "14  key  id  + 17 program bytes", bytes: [0x14, 0x01, 0x60, 0x0E, 0xE4, 0x30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    caution: "The preview cannot show a stored effect being called: the app does not know what a band has stored.", lightsOnItsOwn: false),
         BandControl(opcode: 0x44, name: "Wait, then continue", family: .flow,
-                    doc: "Pause the program for a number of motion steps, then carry on with the next instruction. Lets one packet play stage after stage.",
-                    format: "44  steps", bytes: [0x44, 0x08], lightsOnItsOwn: false),
+                    doc: "Hold what is showing, then carry on with the next instruction: one packet plays scene after scene. The byte counts double ticks of 0.1 s (44 05 = 1 s), whatever the speed setting. Everything after a wait has to sit in the first 19 program bytes. Checked on the band's firmware.",
+                    format: "44  n   (n × 0.2 s)", bytes: [0x44, 0x08], lightsOnItsOwn: false),
         BandControl(opcode: 0x45, name: "Wait, then loop", family: .flow,
-                    doc: "Pause for a number of steps, then start the program again from the top — a repeating multi-stage loop.",
-                    format: "45  steps", bytes: [0x45, 0x08], lightsOnItsOwn: false),
+                    doc: "Hold what is showing, then start the program again from the top: the last step of a looping scene sequence (the Lab's SCENES builds these). The byte counts double ticks of 0.1 s.",
+                    format: "45  n   (n × 0.2 s)", bytes: [0x45, 0x08], lightsOnItsOwn: false),
         BandControl(opcode: 0xF0, name: "Wait (short)", family: .flow,
-                    doc: "Pause for a number of steps with the count baked into the opcode (F0 waits forever; F1–FF wait that many).",
+                    doc: "Hold what is showing for 1–15 ticks of 0.1 s (the count is the opcode's low digit), then carry on.",
                     format: "Fx", bytes: [0xF4], lightsOnItsOwn: false),
         BandControl(opcode: 0x46, name: "Wait until a test holds", family: .flow,
                     doc: "Pause until the condition in the following test instruction becomes true, then continue at it. Pair it with a Condition.",

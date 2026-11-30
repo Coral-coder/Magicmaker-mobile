@@ -212,6 +212,37 @@ rotate → `D0 37 F4 D2 46 00 64 FC` motion/timing operands → `B9` a haptics o
 
 The app can decode these for you byte by byte (see §8); nothing in a valid packet is opaque.
 
+### 5.2a Scenes: one packet, several looks in turn **[verified on the firmware]**
+
+A program can hold and carry on, so one packet can play a sequence:
+
+| Bytes | Meaning |
+|---|---|
+| `F1`–`FF` | hold what is showing for 1–15 ticks, then carry on |
+| `44 n` | hold for `2n` ticks, then carry on |
+| `45 n` | hold for `2n` ticks, then start the program again (loop) |
+| `F0` | hold for good |
+
+A tick is 0.1 s whatever the speed setting. `0E E4 F5 0E F5 45 05` is blue for 0.5 s, red for 1 s,
+round again. The band resumes from a 19-byte copy of the program, so a sequence has to fit in
+**19 program bytes** (six one-colour scenes, or two five-colour ones); longer and it sticks on the
+first scene. The Lab builds these under MOTION → MAKE A SCENE SEQUENCE.
+
+### 5.2b Stored effects: longer than one packet **[verified on the firmware]**
+
+`14 <key> <id> + 17 bytes` stores those 17 bytes on the band as effect `<id>` and plays nothing.
+Any later packet runs it with `48 <id>`, exactly like a built-in (arguments included). The id needs
+bit 5 or 6 set (`60`–`7F`); the band keeps up to 15, all under one key (a store with another key
+wipes the rest). Calling an id that was never stored makes the band ignore the packet. They live in
+memory, so expect them to be gone after the band sleeps.
+
+### 5.2c What the bytes that are not instructions do
+
+`03 04 05 07 08`, `15`–`1F`, `35`–`43`, `49 4B 4D 4F`, `90`–`9F` and `E0`–`EF` are not
+instructions: the band **stops reading the program** at one and ignores the rest. `8x` is a test
+(`80`–`87` stop if true, `88`–`8F` carry on only if true; equal / less / shared bit / either
+non-zero / in range).
+
 ### 5.3 How to always build something that works
 
 - Start from a **colour opcode** (`0E` or `0F`) so there's always something lit.

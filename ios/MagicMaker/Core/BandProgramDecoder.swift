@@ -98,9 +98,145 @@ enum BandProgramDecoder {
 
     // MARK: - One instruction
 
+    /// An operand as the engine reads it: 80+ is "the value of" a parameter or driver, below that a
+    /// fixed number (the byte doubled).
+    private static func operandText(_ v: Int) -> String {
+        if v & 0x80 != 0 { return BandParams.driverName(v & 0x7F) }
+        return "\(v * 2)"
+    }
+
+    private static let primaries: [String] = ["off", "blue", "green", "cyan", "red", "magenta", "yellow", "white"]
+
+    /// The instructions whose behaviour is spelled out exactly from the engine's interpreter.
+    private static func exact(_ p: [UInt8], _ i: Int) -> (length: Int, title: String, detail: String)? {
+        let op: Int = Int(p[i])
+        func b(_ k: Int) -> Int { i + k < p.count ? Int(p[i + k]) : 0 }
+        let rest: Int = p.count - i
+        switch op {
+        case 0x03, 0x04, 0x05, 0x07, 0x08, 0x15...0x1F, 0x35...0x43, 0x49, 0x4B, 0x4D, 0x4F, 0x90...0x9F, 0xE0...0xEF:
+            return (rest, "Stop", "\(hexb(op)) is not an instruction: the band stops reading the program here" + (rest > 1 ? " and ignores the \(rest - 1) byte(s) after it." : "."))
+        case 0x80...0x8F:
+            let kind: Int = op & 7
+            let x: String = operandText(b(1)), y: String = operandText(b(2))
+            var test: String
+            switch kind {
+            case 0: test = "\(x) equals \(y)"
+            case 1: test = "\(x) is less than \(y)"
+            case 2: test = "\(x) and \(y) share a set bit"
+            case 3: test = "\(x) or \(y) is not zero"
+            case 4: test = "\(y) is between \(x) and \(operandText(b(3)))"
+            default: test = ""
+            }
+            let size: Int = kind == 4 ? 4 : 3
+            if test.isEmpty {
+                return (size, "Condition", op & 8 != 0 ? "Never true: the program stops here." : "Always passes: carries on.")
+            }
+            return (size, "Condition", (op & 8 != 0 ? "Carry on only if " : "Stop here if ") + test + ".")
+        case 0x44:
+            return (2, "Wait", "Hold for \(operandText(b(1))) ticks of 0.1 s, then carry on with the rest (which must sit in the first 19 program bytes).")
+        case 0x45:
+            return (2, "Wait and loop", "Hold for \(operandText(b(1))) ticks of 0.1 s, then run the program again from its start.")
+        case 0x46, 0x47:
+            return (1, "Wait until", "Hold here; carry on when the condition right after this is met.")
+        case 0xF0:
+            return (rest, "Hold forever", "The program rests here for good: what is showing stays" + (rest > 1 ? " and the \(rest - 1) byte(s) after it never run." : "."))
+        case 0xF1...0xFF:
+            return (1, "Wait", "Hold for \(op & 0x0F) tick(s) of 0.1 s, then carry on with the rest (which must sit in the first 19 program bytes).")
+        case 0x4C, 0x4E:
+            return (op == 0x4E ? 3 : 2, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + ".")
+        case 0x14:
+            return (rest, "Store effect", "Keep the bytes after the first three on the band as stored effect \(hexb(b(2) & 0x7F)) (key \(hexb(b(1) & 0x3F))); a later packet can run it with 48 \(hexb(b(2) & 0x7F)). This packet itself plays nothing.")
+        case 0x01:
+            let x: Int = b(1)
+            let how: String = x == 0 ? "freshly at random" : (x == 0xFF ? "from this band's own ID (each band differs, the same every time)" : "to \(operandText(x)) (every band then makes the same \"random\" choices)")
+            return (2, "Seed random", "Set the random generator " + how + ".")
+        case 0x02:
+            return (3, "Copy parameter", "\(BandParams.name(b(1))) = the value of \(BandParams.driverName(b(2) & 0x7F)) right now.")
+        case 0x06:
+            return (3, "Halve toward", "\(BandParams.name(b(1))) moves halfway toward \(b(2)).")
+        case 0x0A:
+            let ctl: Int = b(2), n: Int = min(ctl & 0x0F, 8)
+            let vals: String = (0..<n).map { hexb(b(3 + $0)) }.joined(separator: " ")
+            let how: String = ctl & 0x80 != 0 ? "by the seeded random byte (the same choice until reseeded)" : (ctl & 0x40 != 0 ? "by the distance position" : "at random each time")
+            return (n + 3, "Pick from list", "\(BandParams.name(b(1))) = one of \(vals), chosen \(how).")
+        case 0x0B:
+            return (2, "Set clock", "Jump the motion clock to step \(b(1)).")
+        case 0x0C:
+            return (2, "Reset clock", "Engine tick back to 100 ms and the motion clock to step \(b(1)).")
+        case 0xA0...0xAF:
+            return (1, "Reset clock", "Engine tick back to 100 ms and the motion clock to step \(op & 0x0F).")
+        case 0x0D:
+            return (1, "Random clock", "Start the motion clock at a random step and a random moment, so bands drift apart.")
+        case 0x7C:
+            return (1, "Reset + random clock", "Reset the engine, then start the motion clock at a random step and moment.")
+        case 0x10:
+            return (6, "LED order", "The order Rotate and Shuffle use: positions " + (1...5).map { "\(b($0) % 5 + 1)" }.joined(separator: " ") + ".")
+        case 0x13:
+            let cols: String = (0..<5).map { (k: Int) -> String in
+                let x: Int = b(1 + k)
+                return "#" + hexb(((x >> 4) & 3) * 85) + hexb(((x >> 2) & 3) * 85) + hexb((x & 3) * 85)
+            }.joined(separator: " ")
+            return (6, "Packed RGB", "Centre, then the corners clockwise: \(cols) (2 bits per channel).")
+        case 0x12:
+            let n: Int = b(1) & 0x0F
+            return (n + 2, "Gradient colours", (1...3).contains(n) ? "Gradient C = \(n) palette colour(s): " + (0..<n).map { colourName(b(2 + $0) & 0x1F) }.joined(separator: ", ") + "." : "Needs 1–3 colours; with \(n) the band changes nothing.")
+        case 0x28:
+            let n: Int = b(1) & 0x0F
+            return (n + 2, "Gradient RGB", (3...9).contains(n) ? "Gradient C = \(n / 3) RGB colour(s), three bytes each." : "Needs 3–9 bytes; with \(n) the band changes nothing.")
+        case 0x29:
+            let n: Int = b(1) & 0x0F
+            let which: String = b(1) & 0x10 != 0 ? "B" : "A"
+            return (n + 2, "Gradient palette", (1...5).contains(n) ? "Your gradient \(which) = \(n) palette colour(s): " + (0..<n).map { colourName(b(2 + $0) & 0x1F) }.joined(separator: ", ") + "." : "Needs 1–5 colours; with \(n) the band changes nothing.")
+        case 0x24:
+            return (1, "Reset engine", "Everything back to idle; all LEDs on colour slot 1, which is black.")
+        case 0x25:
+            return (1, "Freeze frame", "Reset the engine but keep what the LEDs show right now as the five slot colours.")
+        case 0x26:
+            return (1, "Load defaults", "Parameters back to their idle values; all LEDs on colour slot 1, which is black.")
+        case 0x27:
+            return (1, "Engine init", "Does nothing unless followed by 06 04 86 (full engine re-initialise).")
+        case 0x2C:
+            return (1, "Save frame", "Copy what the LEDs show right now into parameters 23–31 (gradient B and pattern data).")
+        case 0x2D:
+            return (1, "Restore frame", "Put the frame saved by 2C back as the five slot colours.")
+        case 0x2A, 0x2B:
+            return (2, "Tap tempo", "Count a tap; on tap \(b(1)) the time since the last one becomes the engine tick" + (op == 0x2A ? " and the clock restarts." : "."))
+        case 0x2E, 0x2F:
+            let d: Int = Int(Int8(bitPattern: UInt8(b(2))))
+            return (3, "Add to parameter", "\(BandParams.name(b(1))) \(d < 0 ? "−" : "+") \(abs(d))" + (op == 0x2F ? ", stopping at 0 and 255." : ", wrapping round."))
+        case 0x36, 0x37:
+            return (rest, "Stop", "\(hexb(op)) is not an instruction: the band stops reading the program here" + (rest > 1 ? " and ignores the \(rest - 1) byte(s) after it." : "."))
+        case 0x60...0x67:
+            return (1, "Quick colour", "Reset the colours, then all five LEDs \(primaries[op & 7]).")
+        case 0x68...0x6F:
+            return (1, "Quick colour", "Reset the colours, then the top-right LED \(primaries[op & 7]); the others go dark.")
+        case 0x71, 0x73, 0x75:
+            let id: Int = 0x37 + (op - 0x71) / 2
+            return (1, "Level full", "\(BandParams.name(id)) = full.")
+        case 0x72, 0x74, 0x76:
+            let id: Int = 0x37 + (op - 0x72) / 2
+            return (1, "Level zero", "\(BandParams.name(id)) = 0.")
+        case 0x77:
+            return (1, "LED layout", "Each LED shows its own colour slot (centre 1, corners 2–5); centre and corner levels full.")
+        case 0x78:
+            return (1, "LED layout", "Centre shows colour slot 1, all four corners slot 2; centre and corner levels full.")
+        case 0x79:
+            return (1, "LED layout", "Centre off; top corners show colour slot 2, bottom corners slot 1; levels full.")
+        case 0x7B:
+            return (2, "Set hold", "\(BandParams.name(0x36)) = \(BandParams.valueText(0x36, b(1))).")
+        case 0xC0...0xCF:
+            let n: Int = op & 0x0F
+            let names: String = (0...n).map { BandParams.name(b(1) + $0) }.joined(separator: ", ")
+            return (n + 3, "Set by pointer", "Write \(n + 1) value(s) to the parameters that \(names) point at.")
+        default:
+            return nil
+        }
+    }
+
     private static func step(_ p: [UInt8], _ i: Int) -> (length: Int, title: String, detail: String) {
         let op = p[i]
         func b(_ k: Int) -> Int { i + k < p.count ? Int(p[i + k]) : 0 }
+        if let known = exact(p, i) { return known }
 
         switch op {
         case 0x0E:

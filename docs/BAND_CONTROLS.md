@@ -239,23 +239,31 @@ Define one of the two palette-index gradients the sources can read (set bit 0x10
 
 Pause, wait for a condition, branch — build multi-stage effects in one packet.
 
-### Wait, then continue  ·  `44  steps`
+### Store an effect on the band  ·  `14  key  id  + 17 program bytes`
 
-Pause the program for a number of motion steps, then carry on with the next instruction. Lets one packet play stage after stage.
+Keeps the 17 bytes after the key and id on the band as a stored effect; this packet plays nothing. A later packet runs it with 48 <id> like a built-in, so an effect can be longer than one packet. The id needs bit 5 or 6 set (60–7F is safe); up to 15 are kept, all under one key — storing with a different key wipes the others. Checked on the band's firmware: store, then call seven seconds later, and it plays.
+
+- Example bytes: `1401600EE4300000000000000000000000000000`
+- Flow/targeting: ends or gates the run; combine with other steps.
+- Note: The preview cannot show a stored effect being called: the app does not know what a band has stored.
+
+### Wait, then continue  ·  `44  n   (n × 0.2 s)`
+
+Hold what is showing, then carry on with the next instruction: one packet plays scene after scene. The byte counts double ticks of 0.1 s (44 05 = 1 s), whatever the speed setting. Everything after a wait has to sit in the first 19 program bytes. Checked on the band's firmware.
 
 - Example bytes: `4408`
 - Flow/targeting: ends or gates the run; combine with other steps.
 
-### Wait, then loop  ·  `45  steps`
+### Wait, then loop  ·  `45  n   (n × 0.2 s)`
 
-Pause for a number of steps, then start the program again from the top — a repeating multi-stage loop.
+Hold what is showing, then start the program again from the top: the last step of a looping scene sequence (the Lab's SCENES builds these). The byte counts double ticks of 0.1 s.
 
 - Example bytes: `4508`
 - Flow/targeting: ends or gates the run; combine with other steps.
 
 ### Wait (short)  ·  `Fx`
 
-Pause for a number of steps with the count baked into the opcode (F0 waits forever; F1–FF wait that many).
+Hold what is showing for 1–15 ticks of 0.1 s (the count is the opcode's low digit), then carry on.
 
 - Example bytes: `F4`
 - Flow/targeting: ends or gates the run; combine with other steps.

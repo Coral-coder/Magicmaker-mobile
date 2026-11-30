@@ -315,7 +315,66 @@ struct LabComposerPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            scenesRows(p)
             motionFacts(p)
+        }
+    }
+
+    private func sceneOptions(last: Bool, removable: Bool) -> [(value: Int, label: String)] {
+        var out: [(value: Int, label: String)] = []
+        for h in BandScenes.holdChoices(last: last) { out.append((value: h, label: "Hold " + BandScenes.holdText(h))) }
+        if removable { out.append((value: -1, label: "Remove this scene")) }
+        return out
+    }
+
+    /// SCENES: a looping sequence of looks, each held for a while.
+    @ViewBuilder
+    private func scenesRows(_ p: String) -> some View {
+        if let scenes = BandScenes.scenes(p) {
+            ForEach(scenes.indices, id: \.self) { n in
+                let last: Bool = n == scenes.count - 1
+                let options: [(value: Int, label: String)] = sceneOptions(last: last, removable: scenes.count > 1)
+                choiceRow("Scene \(n + 1) of \(scenes.count)", "Hold " + BandScenes.holdText(scenes[n].hold), options, scenes[n].hold) { picked in
+                    var edit: [BandScenes.Scene] = scenes
+                    if picked == -1 { edit.remove(at: n) } else { edit[n].hold = picked }
+                    apply(BandScenes.setting(p, edit), picked == -1 ? "Scene removed" : "Scene \(n + 1): hold " + BandScenes.holdText(picked))
+                }
+                if let step = BandScenes.colourStep(p, n) {
+                    let fields: [StepField] = step.fields.filter { $0.kind == .palette }
+                    ForEach(fields.indices, id: \.self) { k in
+                        LabPaletteStrip(label: "Scene \(n + 1) · " + fields[k].label, selected: BandComposer.value(p, step, fields[k]) ?? 0) { picked in
+                            apply(BandComposer.setting(p, step, fields[k], to: picked), "Scene \(n + 1): " + BandBlocks.colourLabel(picked))
+                        }
+                    }
+                }
+            }
+            Button {
+                var edit: [BandScenes.Scene] = scenes
+                if let tail = scenes.last { edit.append(BandScenes.Scene(colour: BandScenes.variation(of: tail.colour), hold: tail.hold)) }
+                if let next = BandScenes.setting(p, edit) {
+                    apply(next, "Scene \(edit.count) added")
+                } else {
+                    message = "No room: a sequence is 19 bytes at most — use one-colour scenes for up to six"
+                }
+            } label: {
+                Text("+ ADD SCENE").font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.cyanDim, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button {
+                if let next = BandScenes.starting(p) {
+                    apply(next, "Two scenes that take turns — set each one's colours and time below")
+                } else {
+                    message = "These colours are too long for a sequence — pick a simpler layout first"
+                }
+            } label: {
+                Text("MAKE A SCENE SEQUENCE").font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.cyanDim, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
     }
 

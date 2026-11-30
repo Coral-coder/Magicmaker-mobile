@@ -251,6 +251,51 @@ do {
     }
     expect(BandComposer.slotRGB(displayHex: "12") == nil, "short hex rejected")
 }
+// 10. Scenes: a sequence reads back, plays each look for its hold, loops, and keeps the buzz.
+do {
+    let bases = ["8301E90900250FB5B2B9B6A4B0", "8301E90500250EFBB0", "8301E90600250F5B55B0", "8301E1E0E9070025480F8830B3".replacingOccurrences(of: "E1E0", with: "E100")]
+    for base in bases {
+        guard let two = BandScenes.starting(base), let sc = BandScenes.scenes(two) else { expect(false, "starting \(base)"); continue }
+        expect(sc.count == 2 && sc[0].hold == 5 && sc[1].hold == 6, "two scenes from \(base): \(sc)")
+        expect(BandComposer.buzz(two) == BandComposer.buzz(base), "buzz kept")
+        expect(BandCheck.check(two).plays && BandCheck.check(two).moves, "sequence \(two) plays and moves")
+        expect(BandBlocks.motionName(BandComposer.motion(two)) == "Scene sequence", "named: \(BandBlocks.motionName(BandComposer.motion(two)))")
+        // Every hold option reads back as the band will use it.
+        for h in BandScenes.holdOptions {
+            for at in 0..<2 {
+                var edit = sc
+                edit[at].hold = h
+                guard let e = BandScenes.setting(two, edit), let back = BandScenes.scenes(e) else { expect(false, "hold \(h) nil"); continue }
+                expect(back[at].hold == BandScenes.roundedHold(h, last: at == 1), "hold \(h) at \(at) reads \(back[at].hold)")
+                expect(back[1 - at] == sc[1 - at], "other scene kept")
+            }
+        }
+        // The frames follow the holds: scene 1 for 5 steps, scene 2 for 6, then scene 1 again.
+        if let loc = BandComposer.locate(two), let frames = BandFrameGenerator.timeline(body: loc.body)?.main, frames.count >= 12 {
+            // A hold counts 0.1 s engine ticks, whatever the speed setting.
+            func at(_ ms: Int) -> [BandRGB] {
+                var t = 0
+                for f in frames { if ms < t + f.durationMs { return f.leds }; t += f.durationMs }
+                return frames[frames.count - 1].leds
+            }
+            expect(at(0) == at(450) && at(500) == at(1050) && at(1100) == at(0), "holds in frames of \(two)")
+            expect(at(450) != at(500), "scene 2 differs in \(two)")
+        } else { expect(false, "sequence render") }
+    }
+    // Six one-colour scenes fit; a seventh does not.
+    var many: [BandScenes.Scene] = []
+    for c in [0xE4, 0xF5, 0xFB, 0xE6, 0xF2, 0xF9] { many.append(BandScenes.Scene(colour: [0x0E, UInt8(c)], hold: 2)) }
+    if let six = BandScenes.setting("8301E90500250EFBB0", many), let loc = BandComposer.locate(six), let frames = BandFrameGenerator.timeline(body: loc.body)?.main {
+        var seen: [[BandRGB]] = []
+        for f in frames where !seen.contains(where: { $0 == f.leds }) { seen.append(f.leds) }
+        expect(seen.count == 6, "six scenes show six looks (\(seen.count))")
+        expect(BandScenes.scenes(six)?.count == 6, "six scenes read back")
+    } else { expect(false, "six scenes nil") }
+    many.append(BandScenes.Scene(colour: [0x0E, 0xE8], hold: 2))
+    expect(BandScenes.setting("8301E90500250EFBB0", many) == nil, "seven scenes do not fit")
+    expect(BandScenes.scenes("8301E90900250FB5B2B9B6A4B0") == nil, "a plain look is not a sequence")
+    expect(BandScenes.scenes("8301E90600250EFB30B0") == nil, "rotate is not a sequence")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

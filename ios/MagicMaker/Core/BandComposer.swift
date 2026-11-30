@@ -792,3 +792,150 @@ struct BandCheck: Equatable {
                          plays: true, lit: true, moves: tl.animates, buzzes: buzzes, durationMs: tl.totalMs)
     }
 }
+
+// MARK: - Scenes: a sequence of looks, each held for a while, looping
+
+/// A program can WAIT and carry on, and wait-and-start-over. That makes a sequence: look 1 for a
+/// few steps, look 2 for a few steps, … and round again. Confirmed on the band's firmware; the
+/// looped part has to fit the band's 19-byte continuation, which `setting` enforces.
+enum BandScenes {
+    struct Scene: Equatable {
+        /// The scene's colour step (0E… / 0F…) and any any-colour writes after it.
+        var colour: [UInt8]
+        /// How long it shows, in engine ticks of 0.1 s (the speed setting does not change this).
+        var hold: Int
+    }
+
+    /// The most program bytes a sequence can have: the band resumes from a 19-byte copy.
+    static let maxBytes: Int = 19
+
+    static let holdOptions: [Int] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 30, 40, 60, 100]
+
+    /// A hold in words: "0.5 s".
+    static func holdText(_ hold: Int) -> String {
+        return hold % 10 == 0 ? "\(hold / 10) s" : String(format: "%.1f s", Double(hold) / 10.0)
+    }
+
+    /// The hold the band will really use: the last scene (and any hold over 15) counts in twos.
+    static func roundedHold(_ hold: Int, last: Bool) -> Int {
+        let h: Int = max(1, min(254, hold))
+        if last || h > 15 { return max(2, (h + 1) / 2 * 2) }
+        return h
+    }
+
+    /// The holds on offer for a scene, as the band will use them (no doubles).
+    static func holdChoices(last: Bool) -> [Int] {
+        var out: [Int] = []
+        for h in holdOptions {
+            let real: Int = roundedHold(h, last: last)
+            if !out.contains(real) { out.append(real) }
+        }
+        return out
+    }
+
+    private static func waitBytes(_ hold: Int, last: Bool) -> [UInt8] {
+        let h: Int = roundedHold(hold, last: last)
+        if last { return [0x45, UInt8(h / 2)] }
+        if h <= 15 { return [UInt8(0xF0 | h)] }
+        return [0x44, UInt8(h / 2)]
+    }
+
+    static func bytes(_ scenes: [Scene]) -> [UInt8] {
+        var out: [UInt8] = []
+        for (n, s) in scenes.enumerated() { out += s.colour + waitBytes(s.hold, last: n == scenes.count - 1) }
+        return out
+    }
+
+    /// Where the sequence sits in the body: after the header, before a trailing buzz.
+    private static func range(_ hex: String) -> Range<Int>? {
+        guard let loc = BandComposer.locate(hex), loc.bodyLength >= 2 else { return nil }
+        var to: Int = loc.bodyLength
+        if let last = BandComposer.steps(hex).last, last.start >= 2, BandComposer.isBuzz(last) { to = last.start }
+        return 2..<max(2, to)
+    }
+
+    /// The scenes of the packet, or nil when its program is not a plain looping sequence.
+    static func scenes(_ hex: String) -> [Scene]? {
+        guard let loc = BandComposer.locate(hex), let r = range(hex) else { return nil }
+        let body: [UInt8] = loc.body
+        var out: [Scene] = []
+        var colourFrom: Int? = nil
+        var done: Bool = false
+        for s in BandComposer.steps(hex) where s.start >= r.lowerBound && s.start < r.upperBound {
+            if done { return nil }
+            let op: Int = Int(body[s.start])
+            if BandComposer.isColourStep(s) {
+                if colourFrom != nil { return nil }
+                colourFrom = s.start
+            } else if s.title == "Any colour" {
+                if colourFrom == nil { return nil }
+            } else if op & 0xF0 == 0xF0 || op == 0x44 || op == 0x45 {
+                guard let from = colourFrom else { return nil }
+                var hold: Int = op & 0x0F
+                if op == 0x44 || op == 0x45 {
+                    let n: Int = Int(body[s.start + 1])
+                    if n & 0x80 != 0 || s.length < 2 { return nil }
+                    hold = n * 2
+                }
+                if hold < 1 { return nil }
+                out.append(Scene(colour: Array(body[from..<s.start]), hold: hold))
+                colourFrom = nil
+                if op == 0x45 { done = true }
+            } else {
+                return nil
+            }
+        }
+        return done && !out.isEmpty ? out : nil
+    }
+
+    /// The packet with its program replaced by this sequence (a trailing buzz stays). nil when
+    /// there are no scenes or they do not fit.
+    static func setting(_ hex: String, _ scenes: [Scene]) -> String? {
+        guard !scenes.isEmpty, let r = range(hex) else { return nil }
+        let b: [UInt8] = bytes(scenes)
+        if b.count > maxBytes { return nil }
+        return BandComposer.replacingBody(hex, r, with: b)
+    }
+
+    /// A second look to start from: the same layout with its colours moved on.
+    static func variation(of colour: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = colour
+        guard out.count >= 2 else { return [0x0E, 0xE4] }
+        if out[0] == 0x0E {
+            out[1] = (out[1] & 0xE0) | UInt8((Int(out[1] & 0x1F) + 9) % 0x1C)
+            return Array(out.prefix(2))
+        }
+        if out[0] == 0x0F {
+            let n: Int = min(Int(out[1] >> 5), out.count - 1)
+            if n >= 2 {
+                // Turn the colours one place round the LEDs.
+                let cols: [UInt8] = (1...n).map { out[$0] & 0x1F }
+                for k in 0..<n { out[1 + k] = (out[1 + k] & 0xE0) | cols[(k + n - 1) % n] }
+            } else if n == 1 {
+                out[1] = (out[1] & 0xE0) | UInt8((Int(out[1] & 0x1F) + 9) % 0x1C)
+            }
+            return Array(out.prefix(1 + max(1, n)))
+        }
+        return [0x0E, 0xE4]
+    }
+
+    /// Turn the packet into a two-scene sequence built from its colours (its motion is replaced).
+    static func starting(_ hex: String) -> String? {
+        guard let loc = BandComposer.locate(hex) else { return nil }
+        var first: [UInt8] = [0x0E, 0xFB]
+        if let cur = BandComposer.colours(hex) {
+            first = Array(loc.body[cur.step.start..<(cur.step.start + cur.step.length)])
+        }
+        return setting(hex, [Scene(colour: first, hold: 5), Scene(colour: variation(of: first), hold: 6)])
+    }
+
+    /// The step of scene `index`'s colour (for editing its colours through the step's fields).
+    static func colourStep(_ hex: String, _ index: Int) -> ProgramStep? {
+        var n: Int = 0
+        for s in BandComposer.steps(hex) where s.start >= 2 && BandComposer.isColourStep(s) {
+            if n == index { return s }
+            n += 1
+        }
+        return nil
+    }
+}

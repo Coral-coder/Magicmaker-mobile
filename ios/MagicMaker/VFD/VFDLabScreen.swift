@@ -2866,7 +2866,68 @@ extension VFDLabScreen {
                 VFDLabScreen.setPacket(ctx, BandComposer.settingMotion(hex, choices[picked].motion))
             })
         })
+        y = scenesRows(ctx, fb, hex, c, y, w)
         return motionFacts(ctx, fb, hex, c, y, w)
+    }
+
+    /// SCENES: a looping sequence of looks, each held for a while. One row per scene (its hold),
+    /// its colours under it, and + ADD SCENE.
+    fileprivate static func scenesRows(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ c: Int, _ top: Int,
+                                       _ w: Int) -> Int {
+        var y: Int = top
+        guard let scenes = BandScenes.scenes(hex) else {
+            ghostButton(fb, c, y, "MAKE A SCENE SEQUENCE", action: {
+                if let next = BandScenes.starting(hex) {
+                    VFDLabScreen.setPacket(ctx, next, "Two scenes that take turns — set each one's colours and time below")
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "These colours are too long for a sequence — pick a simpler layout first")
+                }
+            })
+            return y + VFDW.ctrlH + VFDW.gap
+        }
+        for (n, scene) in scenes.enumerated() {
+            let index: Int = n
+            let last: Bool = n == scenes.count - 1
+            y = pickerRow(fb, c, y, w, "SCENE \(n + 1) OF \(scenes.count)", "HOLD " + BandScenes.holdText(scene.hold), action: {
+                var options: [(Int, String)] = []
+                for h in BandScenes.holdOptions {
+                    let real: Int = BandScenes.roundedHold(h, last: last)
+                    if !options.contains(where: { (o: (Int, String)) -> Bool in o.0 == real }) {
+                        options.append((real, "Hold " + BandScenes.holdText(real)))
+                    }
+                }
+                if scenes.count > 1 { options.append((-1, "Remove this scene")) }
+                VFDLabScreen.openPicker(ctx, "SCENE \(index + 1)", options, scene.hold, { (picked: Int) -> Void in
+                    var edit: [BandScenes.Scene] = scenes
+                    if picked == -1 { edit.remove(at: index) } else { edit[index].hold = picked }
+                    VFDLabScreen.setPacket(ctx, BandScenes.setting(hex, edit))
+                })
+            })
+            if let step = BandScenes.colourStep(hex, n) {
+                let stepStart: Int = step.start
+                let body: [UInt8] = BandComposer.locate(hex)?.body ?? []
+                for field in step.fields where field.kind == StepField.Kind.palette {
+                    let offset: Int = field.offset
+                    let at: Int = stepStart + offset
+                    let code: String = at < body.count ? "#" + String(format: "%02X", Int(body[at]) & 0x1F) : ""
+                    y = pickerRow(fb, c + 6, y, w - 6, field.label, code, action: {
+                        VFDLabScreen.openGallery(ctx, "colour:\(stepStart):\(offset)")
+                    })
+                }
+            }
+        }
+        ghostButton(fb, c, y, "+ ADD SCENE", action: {
+            var edit: [BandScenes.Scene] = scenes
+            if let tail = scenes.last {
+                edit.append(BandScenes.Scene(colour: BandScenes.variation(of: tail.colour), hold: tail.hold))
+            }
+            if let next = BandScenes.setting(hex, edit) {
+                VFDLabScreen.setPacket(ctx, next, "Scene \(edit.count) added")
+            } else {
+                VFDLabScreen.setPacketMessage(ctx, "No room: a sequence is 19 bytes at most — use one-colour scenes for up to six")
+            }
+        })
+        return y + VFDW.ctrlH + VFDW.gap
     }
 
     /// One timing picker: `kind`'s options, the current one named, applied through `change`.
