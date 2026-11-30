@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import com.magicmaker.android.core.BandEffectModel
 import com.magicmaker.android.ui.BandLedAnimation
 import com.magicmaker.android.ui.WandPulse
+import com.magicmaker.android.ui.display
 import com.magicmaker.android.ui.labSwatchColor
 import com.magicmaker.android.ui.starlightGlowColor
 import org.junit.Assert.assertEquals
@@ -61,11 +62,13 @@ class VFDColorsAnimTest {
             perLed = listOf(0x19, 0x19, 0x15, 0x19, 0x19),
         )
         val time = 12.0
+        // Both the VFD band face and the band preview put the LED colour through the band's display
+        // mapping (vivid like the real diffuser), so the expected colour does too.
         for (z in 0 until 5) {
             val expected: Color? = BandLedAnimation.color(model, z, BandLedAnimation.phase(time))
-            assertEquals(expected?.let { VFDColors.rgb(it) }, VFDColors.bandLED(model, z, time))
+            assertEquals(expected?.let { VFDColors.rgb(it.display()) }, VFDColors.bandLED(model, z, time))
         }
-        assertEquals(VFDColors.labSwatch(0x15), VFDColors.bandLED(model, 2, time))
+        assertEquals(VFDColors.rgb(labSwatchColor(0x15).display()), VFDColors.bandLED(model, 2, time))
     }
 
     @Test
