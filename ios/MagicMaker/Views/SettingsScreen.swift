@@ -209,8 +209,11 @@ struct SettingsScreen: View {
             Toggle("", isOn: Binding(get: { vm.keepAwakeActive }, set: { on in vm.setKeepAwake(on) }))
                 .labelsHidden()
                 .tint(MMTheme.cyan)
-                .disabled(!vm.remoteLinkReady && !vm.keepAwakeActive)
                 .accessibilityLabel("Keep band awake")
+            if !vm.remoteLinkReady {
+                Text(vm.relayBackend == .esp32 ? "STARTS WHEN THE ESP32 LINKS" : "NO RELAY LINKED")
+                    .font(MMTheme.techLabel(8)).foregroundStyle(MMTheme.textDim)
+            }
         }
     }
 

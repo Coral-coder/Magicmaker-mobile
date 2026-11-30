@@ -173,11 +173,18 @@ extension VFDSettingsScreen {
 
         // KEEP BAND AWAKE (moved here from the Lab): the relay streams wake pings between sends.
         let awake: Bool = ctx.vm.keepAwakeActive
-        y = VFDW.toggle(fb, L, c, y, w, "KEEP BAND AWAKE", awake, enabled: ctx.vm.remoteLinkReady || awake,
+        // Never greyed out: with no relay linked the switch still takes the tap (the ESP32 gets the
+        // command as soon as it links) and the line under it says what is missing.
+        y = VFDW.toggle(fb, L, c, y, w, "KEEP BAND AWAKE", awake,
                         name: "toggle:KEEP BAND AWAKE", labelColor: awake ? VFDInk.highlight : VFDInk.dim,
                         action: {
                             ctx.vm.setKeepAwake(!ctx.vm.keepAwakeActive)
                         })
+        if !ctx.vm.remoteLinkReady {
+            let esp: Bool = ctx.vm.relayBackend == .esp32
+            y = hint(fb, c, y, w, esp ? (awake ? "ESP32 NOT LINKED YET — KEEP-AWAKE STARTS WHEN IT LINKS" : "ESP32 NOT LINKED — TURN IT ON AND IT STARTS WHEN THE ESP32 LINKS")
+                                       : "NO RELAY LINKED — KEEP-AWAKE RUNS ON THE RELAY, LINK ONE ON THE LINK TAB")
+        }
         // What goes on air (PacketFilters): the same switches as the standard Settings screen.
         let defaults: UserDefaults = UserDefaults.standard
         let wakeAll: Bool = PacketFilters.wakeAllEnabled
