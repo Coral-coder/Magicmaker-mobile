@@ -5,9 +5,10 @@ import Foundation
 /// (SETTINGS → BAND PREVIEW) and are kept across launches.
 struct BandFaceStyle: Equatable {
     enum Kind: Int, CaseIterable {
-        case dots = 0, glow, ring, frosted
+        case dots = 0, glow, ring, frosted, puck
         var label: String {
             switch self {
+            case .puck: return "Puck (ring + artwork)"
             case .dots: return "Five dots"
             case .glow: return "Soft glow"
             case .ring: return "Edge ring"
@@ -49,6 +50,13 @@ struct BandFaceStyle: Equatable {
     var cut: Double = 0.5
     /// 0 = the picture as it is (soft edges), 1 = a hard two-tone stencil.
     var hardness: Double = 0.0
+    /// The user's picture in colour: size x size x 3 bytes, or empty. Its colours tint the light
+    /// that comes through it (PUCK style).
+    var customRGB: [UInt8] = []
+    /// How much the picture's own colours tint the light, 0 (white light) ... 1 (full colour).
+    var tint: Double = 0.6
+    /// How strongly the centre LED backlights the artwork compared with the corners, 0...1.
+    var backlight: Double = 0.6
 
     private static let key: String = "band.face.style.v1"
 
@@ -66,6 +74,9 @@ struct BandFaceStyle: Equatable {
         if let v = d["invert"] as? Bool { s.invert = v }
         if let v = d["cut"] as? Double { s.cut = v }
         if let v = d["hardness"] as? Double { s.hardness = v }
+        if let v = d["tint"] as? Double { s.tint = v }
+        if let v = d["backlight"] as? Double { s.backlight = v }
+        if let v = d["rgb"] as? Data, v.count == BandFaceRender.size * BandFaceRender.size * 3 { s.customRGB = [UInt8](v) }
         if let v = d["mask"] as? Data, v.count == BandFaceRender.size * BandFaceRender.size { s.customMask = [UInt8](v) }
         return s
     }
@@ -73,7 +84,9 @@ struct BandFaceStyle: Equatable {
     func save() {
         var d: [String: Any] = ["kind": kind.rawValue, "spread": spread, "ring": ring, "gain": gain,
                                 "sil": silhouette.rawValue, "silOpacity": silhouetteOpacity, "silSize": silhouetteSize,
-                                "stencil": stencil, "invert": invert, "cut": cut, "hardness": hardness]
+                                "stencil": stencil, "invert": invert, "cut": cut, "hardness": hardness,
+                                "tint": tint, "backlight": backlight]
+        if customRGB.count == BandFaceRender.size * BandFaceRender.size * 3 { d["rgb"] = Data(customRGB) }
         if customMask.count == BandFaceRender.size * BandFaceRender.size { d["mask"] = Data(customMask) }
         UserDefaults.standard.set(d, forKey: BandFaceStyle.key)
     }
@@ -91,10 +104,18 @@ enum BandFaceRender {
         var style: BandFaceStyle
         /// size*size*5 weights: how much of LED k reaches each cell.
         var weights: [Float]
+        /// size*size*5 weights of the LEDs seen DIRECTLY (no diffusing layer in the way): what
+        /// shows through a stencil's cut.
+        var direct: [Float]
         /// size*size silhouette coverage 0...1 (already scaled and placed).
         var mask: [Float]
         /// size*size faint body tone (the unlit puck).
         var body: [Float]
+        /// PUCK style: size*size*5 weights of the backlight behind the face, how much of the face
+        /// (inside the ring) each cell is, and the artwork's tint per cell (red, green, blue).
+        var back: [Float]
+        var inner: [Float]
+        var tint: [Float]
     }
 
     private static let lock: NSLock = NSLock()
@@ -140,6 +161,13 @@ enum BandFaceRender {
     private static func build(_ style: BandFaceStyle, _ n: Int) -> Plan {
         let size: Int = n
         var weights = [Float](repeating: 0, count: n * n * 5)
+        var direct = [Float](repeating: 0, count: n * n * 5)
+        var back = [Float](repeating: 0, count: n * n * 5)
+        var inner = [Float](repeating: 0, count: n * n)
+        var tint = [Float](repeating: 1, count: n * n * 3)
+        let hasColour: Bool = style.silhouette == .custom && style.customRGB.count == BandFaceRender.size * BandFaceRender.size * 3
+        let tintAmount: Double = min(1, max(0, style.tint))
+        let centreShare: Double = min(1, max(0, style.backlight))
         var mask = [Float](repeating: 0, count: n * n)
         var body = [Float](repeating: 0, count: n * n)
         let centres = ledCentres(n)
@@ -173,6 +201,25 @@ enum BandFaceRender {
                     }
                     if style.invert { m = 1 - m }
                 }
+                if style.kind == .puck {
+                    // The face is what lies inside the ring.
+                    inner[cell] = Float(min(1, max(0, (-d - ringWidth) / 1.6)))
+                    if hasColour {
+                        let silK: Double = silScale * 0.9
+                        let full: Double = Double(BandFaceRender.size - 1) / 2.0, c0: Double = Double(n - 1) / 2.0
+                        let kk: Double = Double(BandFaceRender.size) / Double(n)
+                        let sx: Int = Int(((x - c0) / silK * kk + full).rounded()), sy: Int = Int(((y - c0) / silK * kk + full).rounded())
+                        if sx >= 0 && sy >= 0 && sx < BandFaceRender.size && sy < BandFaceRender.size {
+                            let i: Int = (sy * BandFaceRender.size + sx) * 3
+                            let cr: Double = Double(style.customRGB[i]), cg: Double = Double(style.customRGB[i + 1]), cb: Double = Double(style.customRGB[i + 2])
+                            let top: Double = max(1, max(cr, max(cg, cb)))
+                            // The colour as a filter: its brightest channel passes everything.
+                            tint[cell * 3] = Float(1 - tintAmount * (1 - cr / top))
+                            tint[cell * 3 + 1] = Float(1 - tintAmount * (1 - cg / top))
+                            tint[cell * 3 + 2] = Float(1 - tintAmount * (1 - cb / top))
+                        }
+                    }
+                }
                 mask[cell] = Float(m * inside)
                 body[cell] = Float(inside * 0.035)
                 for k in 0..<5 {
@@ -191,16 +238,30 @@ enum BandFaceRender {
                             let band: Double = min(1, max(0, (d + ringWidth) / 2.0)) * min(1, max(0, 0.5 - d))
                             w = 1.7 * band * gauss(x, y, centres[k], 95 * unit * spread)
                         }
+                    case .puck:
+                        // The corners feed a wide band of light round the edge; the colours run
+                        // into each other along it.
+                        if k > 0 {
+                            let band: Double = min(1, max(0, (d + ringWidth) / 1.6)) * min(1, max(0, 0.5 - d))
+                            w = 1.9 * band * gauss(x, y, centres[k], 105 * unit * spread)
+                        }
                     case .frosted:
                         w = (k == 0 ? 0.75 * gauss(x, y, centres[k], 60 * unit * spread)
                                     : 0.95 * gauss(x, y, centres[k], 80 * unit * spread)) * inside
                     }
                     weights[cell * 5 + k] = Float(w)
+                    if style.kind == .puck {
+                        // Behind the face: mostly the centre LED, with the corners spilling in.
+                        back[cell * 5 + k] = Float(k == 0 ? (0.35 + 1.25 * centreShare) * gauss(x, y, centres[0], 78 * unit * spread)
+                                                          : (0.75 - 0.5 * centreShare) * gauss(x, y, centres[k], 70 * unit * spread))
+                    }
+                    // Seen through a cut: the LED itself, tight and bright, with a little bloom.
+                    direct[cell * 5 + k] = Float((1.5 * gauss(x, y, centres[k], 17 * unit) + 0.35 * gauss(x, y, centres[k], 46 * unit)) * inside)
                 }
             }
         }
         _ = size
-        return Plan(n: n, style: style, weights: weights, mask: mask, body: body)
+        return Plan(n: n, style: style, weights: weights, direct: direct, mask: mask, body: body, back: back, inner: inner, tint: tint)
     }
 
     /// The face as size*size*3 bytes (red, green, blue per cell, row by row) for five LED colours
@@ -229,11 +290,36 @@ enum BandFaceRender {
                 if w == 0 { continue }
                 r += w * lr[k]; g += w * lg[k]; b += w * lb[k]
             }
-            if style.silhouette != .none {
+            if style.kind == .puck {
+                // The face: opaque except where the artwork lets the backlight through. The layer's
+                // opacity says how much still glows through the plain face.
+                var br: Float = 0, bg: Float = 0, bb: Float = 0
+                for k in 0..<5 {
+                    let w: Float = p.back[base + k]
+                    if w == 0 { continue }
+                    br += w * lr[k]; bg += w * lg[k]; bb += w * lb[k]
+                }
+                let art: Float = style.silhouette == .none ? 0 : p.mask[cell]
+                let pass: Float = (art + (1 - art) * (1 - t)) * p.inner[cell]
+                r += br * pass * p.tint[cell * 3]
+                g += bg * pass * p.tint[cell * 3 + 1]
+                b += bb * pass * p.tint[cell * 3 + 2]
+            } else if style.silhouette != .none {
                 if style.stencil {
-                    // A carving: the uncut part holds the light back, the cut lets it through.
-                    let pass: Float = 1 - t * (1 - p.mask[cell])
-                    r *= pass; g *= pass; b *= pass
+                    // The face is a LAYER over the LEDs with the shape CUT into it. Through the
+                    // layer the light arrives spread out and held back by the layer's opacity;
+                    // through the cut the LEDs are seen directly.
+                    var dr: Float = 0, dg: Float = 0, db: Float = 0
+                    for k in 0..<5 {
+                        let w: Float = p.direct[base + k]
+                        if w == 0 { continue }
+                        dr += w * lr[k]; dg += w * lg[k]; db += w * lb[k]
+                    }
+                    let cut: Float = p.mask[cell]
+                    let through: Float = (1 - t) * (1 - cut)
+                    r = r * through + cut * (dr + 0.35 * r)
+                    g = g * through + cut * (dg + 0.35 * g)
+                    b = b * through + cut * (db + 0.35 * b)
                 } else {
                     // An emblem on the face, lit by the centre LED.
                     let m: Float = p.mask[cell] * t
@@ -255,7 +341,7 @@ enum BandFaceRender {
 
     /// A size x size coverage mask from a greyscale picture (`pixels`: w*h bytes, 0 = black) and
     /// its alpha (`alpha`, same size, or empty when the picture has none): the shape is whatever is
-    /// opaque, or - for a picture with no transparency - whatever is darker than the background.
+    /// opaque, or - for a picture with no transparency - its brightness (bright = lets light through).
     static func mask(gray pixels: [UInt8], alpha: [UInt8], width w: Int, height h: Int) -> [UInt8] {
         let n: Int = size
         guard w > 0, h > 0, pixels.count >= w * h else { return [] }
@@ -265,9 +351,6 @@ enum BandFaceRender {
             for a in alpha.prefix(w * h) where a < lo { lo = a }
             useAlpha = lo < 250
         }
-        // Without transparency: the corners say what the background is.
-        let corners: [Int] = [0, w - 1, (h - 1) * w, h * w - 1]
-        let background: Int = corners.map { Int(pixels[$0]) }.reduce(0, +) / 4
         var out = [UInt8](repeating: 0, count: n * n)
         let side: Int = max(w, h)
         for yy in 0..<n {
@@ -278,9 +361,28 @@ enum BandFaceRender {
                 if useAlpha {
                     out[yy * n + xx] = alpha[i]
                 } else {
-                    let diff: Int = abs(Int(pixels[i]) - background)
-                    out[yy * n + xx] = UInt8(min(255, diff * 3))
+                    // Any picture: its bright parts let light through (INVERT swaps that).
+                    out[yy * n + xx] = pixels[i]
                 }
+            }
+        }
+        return out
+    }
+}
+
+extension BandFaceRender {
+    /// A picture's colours at the face's own size: size x size x 3 bytes from `rgb` (w*h*3).
+    static func colours(rgb: [UInt8], width w: Int, height h: Int) -> [UInt8] {
+        let n: Int = size
+        guard w > 0, h > 0, rgb.count >= w * h * 3 else { return [] }
+        var out = [UInt8](repeating: 0, count: n * n * 3)
+        let side: Int = max(w, h)
+        for yy in 0..<n {
+            for xx in 0..<n {
+                let sx: Int = xx * side / n - (side - w) / 2, sy: Int = yy * side / n - (side - h) / 2
+                if sx < 0 || sy < 0 || sx >= w || sy >= h { continue }
+                let i: Int = (sy * w + sx) * 3, o: Int = (yy * n + xx) * 3
+                out[o] = rgb[i]; out[o + 1] = rgb[i + 1]; out[o + 2] = rgb[i + 2]
             }
         }
         return out

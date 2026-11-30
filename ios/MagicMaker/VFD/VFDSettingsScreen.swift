@@ -317,11 +317,17 @@ extension VFDSettingsScreen {
                         onDec: { change { (s: inout BandFaceStyle) -> Void in s.gain = step(s.gain, -0.05) } },
                         onInc: { change { (s: inout BandFaceStyle) -> Void in s.gain = step(s.gain, 0.05) } },
                         onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.gain = v } })
-        if style.kind == .ring {
+        if style.kind == .ring || style.kind == .puck {
             y = VFDW.slider(fb, L, c, y, w, "RING WIDTH", pct(style.ring), style.ring, name: "slider:FACE RING",
                             onDec: { change { (s: inout BandFaceStyle) -> Void in s.ring = step(s.ring, -0.05) } },
                             onInc: { change { (s: inout BandFaceStyle) -> Void in s.ring = step(s.ring, 0.05) } },
                             onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.ring = v } })
+        }
+        if style.kind == .puck {
+            y = VFDW.slider(fb, L, c, y, w, "CENTRE BACKLIGHT", pct(style.backlight), style.backlight, name: "slider:FACE BACKLIGHT",
+                            onDec: { change { (s: inout BandFaceStyle) -> Void in s.backlight = step(s.backlight, -0.05) } },
+                            onInc: { change { (s: inout BandFaceStyle) -> Void in s.backlight = step(s.backlight, 0.05) } },
+                            onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.backlight = v } })
         }
         let hasMine: Bool = style.customMask.count == n * n
         VFDW.menuButton(fb, L, c, y, "SILHOUETTE: " + style.silhouette.label, name: "menu:FACESIL", action: {
@@ -338,7 +344,7 @@ extension VFDSettingsScreen {
         })
         y += VFDW.ctrlH + VFDW.gap
         if style.silhouette != .none {
-            y = VFDW.slider(fb, L, c, y, w, "SILHOUETTE STRENGTH", pct(style.silhouetteOpacity), style.silhouetteOpacity,
+            y = VFDW.slider(fb, L, c, y, w, style.kind == .puck ? "FACE OPACITY" : (style.stencil ? "LAYER OPACITY" : "SILHOUETTE STRENGTH"), pct(style.silhouetteOpacity), style.silhouetteOpacity,
                             name: "slider:FACE SIL OPACITY",
                             onDec: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteOpacity = step(s.silhouetteOpacity, -0.05) } },
                             onInc: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteOpacity = step(s.silhouetteOpacity, 0.05) } },
@@ -350,11 +356,20 @@ extension VFDSettingsScreen {
                             onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = v } })
         }
         if style.silhouette != .none {
-            // STENCIL: like a carved pumpkin - the light only comes through the cut.
-            y = VFDW.toggle(fb, L, c, y, w, "STENCIL (CARVING)", style.stencil, name: "toggle:FACE STENCIL",
-                            labelColor: style.stencil ? VFDInk.highlight : VFDInk.dim, action: {
-                                change { (s: inout BandFaceStyle) -> Void in s.stencil = !s.stencil }
-                            })
+            if style.kind == .puck {
+                if style.silhouette == .custom {
+                    y = VFDW.slider(fb, L, c, y, w, "ARTWORK TINT", pct(style.tint), style.tint, name: "slider:FACE TINT",
+                                    onDec: { change { (s: inout BandFaceStyle) -> Void in s.tint = step(s.tint, -0.05) } },
+                                    onInc: { change { (s: inout BandFaceStyle) -> Void in s.tint = step(s.tint, 0.05) } },
+                                    onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.tint = v } })
+                }
+            } else {
+                // STENCIL: a layer over the LEDs with the shape cut into it.
+                y = VFDW.toggle(fb, L, c, y, w, "STENCIL (CARVING)", style.stencil, name: "toggle:FACE STENCIL",
+                                labelColor: style.stencil ? VFDInk.highlight : VFDInk.dim, action: {
+                                    change { (s: inout BandFaceStyle) -> Void in s.stencil = !s.stencil }
+                                })
+            }
             y = VFDW.toggle(fb, L, c, y, w, "INVERT (SWAP CUT AND SOLID)", style.invert, name: "toggle:FACE INVERT",
                             labelColor: style.invert ? VFDInk.highlight : VFDInk.dim, action: {
                                 change { (s: inout BandFaceStyle) -> Void in s.invert = !s.invert }
@@ -371,16 +386,21 @@ extension VFDSettingsScreen {
                                 onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.cut = v } })
             }
         }
-        return hint(fb, c, y, w, "STRENGTH: 0 % SEE-THROUGH, 100 % SOLID. STENCIL OFF: THE SHAPE IS LIT BY THE CENTRE LED. STENCIL ON: LIGHT ONLY COMES THROUGH THE CUT, LIKE A CARVED PUMPKIN; INVERT SWAPS WHICH PART IS CUT. STENCIL EDGE TURNS A SOFT PICTURE INTO A HARD TWO-TONE STENCIL AND CUT MOVES WHERE THE LINE FALLS. MY IMAGE: ANY PICTURE - HIGH CONTRAST WORKS BEST.")
+        return hint(fb, c, y, w, style.kind == .puck
+            ? "PUCK: THE CORNER LEDS LIGHT THE RING; THE FACE IS BLACK EXCEPT WHERE THE ARTWORK LETS THE BACKLIGHT THROUGH. ANY PICTURE WORKS: ITS BRIGHT PARTS GLOW (INVERT SWAPS THAT), ITS COLOURS TINT THE LIGHT. FACE OPACITY 100 % = ONLY THE ARTWORK GLOWS. STENCIL EDGE AND CUT TURN A PHOTO INTO CLEAN SHAPES."
+            : "STENCIL OFF: THE SHAPE IS AN EMBLEM LIT BY THE CENTRE LED. STENCIL ON: A LAYER OVER THE LEDS WITH THE SHAPE CUT INTO IT - THE LEDS SHOW THROUGH THE CUT AND LAYER OPACITY SETS HOW MUCH THE REST LETS THROUGH. INVERT SWAPS CUT AND LAYER. STENCIL EDGE MAKES A SOFT PICTURE A HARD STENCIL; CUT MOVES THE LINE.")
     }
 
     /// The photo picker for the user's own silhouette, in a sheet.
     fileprivate static func pickSilhouette(_ ctx: VFDContext) {
         ctx.sheet(id: "vfd.silhouette") {
-            VFDSilhouettePicker(onDone: { (mask: [UInt8]?) -> Void in
-                if let m = mask, m.count == BandFaceRender.size * BandFaceRender.size {
+            VFDSilhouettePicker(onDone: { (picked: [UInt8]?) -> Void in
+                let cells: Int = BandFaceRender.size * BandFaceRender.size
+                // The picker hands back the mask followed by the picture's colours.
+                if let all = picked, all.count == cells * 4 {
                     var next: BandFaceStyle = VFDBandFace.style
-                    next.customMask = m
+                    next.customMask = Array(all[0..<cells])
+                    next.customRGB = Array(all[cells...])
                     next.silhouette = .custom
                     VFDBandFace.set(next)
                 }
@@ -795,7 +815,7 @@ private struct VFDSilhouettePicker: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("MY SILHOUETTE").font(MMTheme.techHeader()).foregroundStyle(MMTheme.cyan)
-            Text("Pick a picture with a dark shape on a plain light background, or one with a clear background. It becomes the shape on the band preview.")
+            Text("Pick any picture. Its bright parts let the light through and its colours tint it; a picture with a clear background keeps its shape. INVERT, STENCIL EDGE and CUT in Settings tidy it up.")
                 .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textDim).multilineTextAlignment(.center)
             PhotosPicker(selection: $item, matching: .images) {
                 Text("CHOOSE A PICTURE").font(MMTheme.techLabel()).foregroundStyle(MMTheme.cyan)
@@ -824,8 +844,18 @@ private struct VFDSilhouettePicker: View {
 
     /// The picture as a silhouette mask: drawn small, then its darkness or opacity read per cell.
     static func mask(from data: Data) -> [UInt8]? {
-        guard let image = UIImage(data: data), let cg = image.cgImage else { return nil }
+        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
         let side: Int = 110
+        // Draw it upright first: a photo's pixels are often stored turned, with a note saying so.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let fit: CGFloat = CGFloat(side) / max(image.size.width, image.size.height)
+        let fw: CGFloat = image.size.width * fit, fh: CGFloat = image.size.height * fit
+        let upright: UIImage = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(x: (CGFloat(side) - fw) / 2, y: (CGFloat(side) - fh) / 2, width: fw, height: fh))
+        }
+        guard let cg = upright.cgImage else { return nil }
         var rgba = [UInt8](repeating: 0, count: side * side * 4)
         let space = CGColorSpaceCreateDeviceRGB()
         let ok: Bool = rgba.withUnsafeMutableBytes { (buf: UnsafeMutableRawBufferPointer) -> Bool in
@@ -840,15 +870,23 @@ private struct VFDSilhouettePicker: View {
         }
         if !ok { return nil }
         var gray = [UInt8](repeating: 0, count: side * side), alpha = [UInt8](repeating: 0, count: side * side)
-        let hasAlpha: Bool = cg.alphaInfo != .none && cg.alphaInfo != .noneSkipLast && cg.alphaInfo != .noneSkipFirst
+        var colour = [UInt8](repeating: 0, count: side * side * 3)
+        // A picture that fills the frame and is solid everywhere has no shape of its own.
+        var clear: Int = 0
+        for i in 0..<(side * side) where rgba[i * 4 + 3] < 128 { clear += 1 }
+        let letterbox: Int = side * side - Int(fw.rounded()) * Int(fh.rounded())
+        let hasAlpha: Bool = clear > letterbox + side
         for i in 0..<(side * side) {
             let a: Int = Int(rgba[i * 4 + 3])
-            // Un-premultiply over white so a clear area reads as light.
-            let r: Int = Int(rgba[i * 4]) + (255 - a), g: Int = Int(rgba[i * 4 + 1]) + (255 - a), b: Int = Int(rgba[i * 4 + 2]) + (255 - a)
+            // Clear areas (and the bars beside a picture that is not square) stay dark: no light there.
+            let r: Int = Int(rgba[i * 4]), g: Int = Int(rgba[i * 4 + 1]), b: Int = Int(rgba[i * 4 + 2])
             gray[i] = UInt8(min(255, (r * 30 + g * 59 + b * 11) / 100))
             alpha[i] = UInt8(a)
+            colour[i * 3] = UInt8(min(255, r)); colour[i * 3 + 1] = UInt8(min(255, g)); colour[i * 3 + 2] = UInt8(min(255, b))
         }
         let mask: [UInt8] = BandFaceRender.mask(gray: gray, alpha: hasAlpha ? alpha : [], width: side, height: side)
-        return mask.isEmpty ? nil : mask
+        let tints: [UInt8] = BandFaceRender.colours(rgb: colour, width: side, height: side)
+        if mask.isEmpty || tints.isEmpty { return nil }
+        return mask + tints
     }
 }

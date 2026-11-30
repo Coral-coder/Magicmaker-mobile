@@ -427,7 +427,19 @@ do {
     var pix = [UInt8](repeating: 240, count: 100 * 100)
     for y in 30..<70 { for x in 30..<70 { pix[y * 100 + x] = 10 } }
     let mask = BandFaceRender.mask(gray: pix, alpha: [], width: 100, height: 100)
-    expect(mask.count == n * n && mask[(n / 2) * n + n / 2] > 200 && mask[0] == 0, "mask from a picture")
+    expect(mask.count == n * n && mask[(n / 2) * n + n / 2] < 40 && mask[0] > 200, "mask from a picture: brightness is translucency")
+    // Puck: a ring from the corners, the artwork backlit by the centre, the plain face dark.
+    style = BandFaceStyle(); style.kind = .puck; style.silhouette = .classic; style.silhouetteOpacity = 1
+    let puck = BandFaceRender.render([white, blue, blue, blue, blue], style)
+    let ringCell = at(puck, n / 2, 6), artCell = at(puck, n / 2, n / 2 + 3), plainCell = at(puck, n / 2, n - 13)
+    expect(ringCell.2 > 120 && ringCell.2 > ringCell.0, "puck: the ring is blue \(ringCell)")
+    expect(artCell.0 > 120 && artCell.1 > 120, "puck: the artwork is lit white \(artCell)")
+    expect(plainCell.0 + plainCell.1 + plainCell.2 < 90, "puck: the plain face is dark \(plainCell)")
+    style.silhouetteOpacity = 0.3
+    let seeThrough = BandFaceRender.render([white, blue, blue, blue, blue], style)
+    let lit = at(seeThrough, n / 2, n - 13)
+    expect(lit.0 + lit.1 + lit.2 > plainCell.0 + plainCell.1 + plainCell.2 + 60, "puck: a thinner layer glows")
+    style = BandFaceStyle()
 }
 // 17. Tune the show: the options are honoured, the default changes nothing, and whatever is
 // switched off the generator still returns something the band plays and lights.
