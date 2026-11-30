@@ -132,6 +132,9 @@ final class TxEngine: ObservableObject {
     @Published private(set) var randomShowEnabled: Bool = false
     @Published private(set) var randomShowIntervalMs: Int = 3000
     @Published private(set) var randomShowLabel: String = ""
+    /// The packet of the show effect made last (the one `randomShowLabel` names): what IMAGINE's
+    /// NOW PLAYING card plays. Empty until the show, or SKIP, has made one.
+    @Published private(set) var randomShowHex: String = ""
     /// Every effect the show has made, newest first (kept across launches).
     @Published private(set) var showHistory: [ShowHistoryEntry] = ShowHistoryLog.load()
 
@@ -933,9 +936,21 @@ final class TxEngine: ObservableObject {
         }
     }
 
-    private func randomShowTick(_ generation: Int) {
-        if !randomShowEnabled || generation != randomClock.generation { return }
-        if randomClock.jobPending { return }
+    /// SKIP: a newly generated effect goes out now. While the show runs, its clock starts again
+    /// from this effect (the one queued or waiting is dropped); while it is stopped, one effect
+    /// is made, kept in the history and sent once, and the show stays stopped.
+    func skipShow() {
+        if randomShowEnabled {
+            startRandomShow()
+            refreshIdleTimer()
+            return
+        }
+        let made: (label: String, hex: String) = nextShowStep()
+        transmit(hex: made.hex, label: made.label)
+    }
+
+    /// Makes the show's next effect, keeps it in the history and publishes it as the current one.
+    private func nextShowStep() -> (label: String, hex: String) {
         // Mostly newly generated effects (BandShowGenerator); now and then one of the classic steps.
         // The classic steps know nothing of TUNE THE SHOW: they only join in when nothing is ruled out.
         let step: (label: String, hex: String) = (Int.random(in: 0..<5) == 0 && BandShowOptions.load().isEverything)
@@ -946,6 +961,17 @@ final class TxEngine: ObservableObject {
         lastShowHex = hex
         showHistory = ShowHistoryLog.adding(showHistory, label: label, hex: hex, at: Date().timeIntervalSince1970)
         ShowHistoryLog.save(showHistory)
+        if randomShowLabel != label { randomShowLabel = label }
+        if randomShowHex != hex { randomShowHex = hex }
+        return (label: label, hex: hex)
+    }
+
+    private func randomShowTick(_ generation: Int) {
+        if !randomShowEnabled || generation != randomClock.generation { return }
+        if randomClock.jobPending { return }
+        let made: (label: String, hex: String) = nextShowStep()
+        let label: String = made.label
+        let hex: String = made.hex
         pendingRandomLabel = label
         randomClock.jobPending = true
         runRadioJob(

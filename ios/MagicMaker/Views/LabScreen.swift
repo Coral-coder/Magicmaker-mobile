@@ -1,9 +1,10 @@
 import SwiftUI
 
 // LAB tab: compose a packet, read what it does, edit its bytes, send it through the relay and keep
-// it as a preset. Port of Android `LabTabScreen`, `LabModeBar`, `PacketInspector` and
-// `RandomLightShowSection` (LabPacketBuilderPanel.kt), plus the MBLE tap section the iPhone Lab
-// has always had. Transmission timing lives on the Settings tab, as on Android.
+// it as a preset. Port of Android `LabTabScreen`, `LabModeBar` and `PacketInspector`
+// (LabPacketBuilderPanel.kt), plus the MBLE tap section the iPhone Lab has always had.
+// Transmission timing lives on the Settings tab, as on Android; the random light show
+// (Android's `RandomLightShowSection`) lives on the IMAGINE tab (ImagineScreen).
 
 struct LabScreen: View {
     @EnvironmentObject var vm: AppViewModel
@@ -100,7 +101,6 @@ struct LabScreen: View {
     private var extrasGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
             LabScreenDivider()
-            LabRandomShowSection()
             LabControlsSection(hex: hex, onAdd: { built in useBuiltHex(built) })
             presetSection
             LabMbleSection()
@@ -598,91 +598,6 @@ private struct LabByteCell: View {
             "0123456789ABCDEF".contains(c)
         }
         return String(digits.prefix(2))
-    }
-}
-
-// MARK: - Random light show
-
-/// A surprise packet on a loop until stopped (Android `RandomLightShowSection`). The show runs in
-/// `TxEngine`, so it keeps playing across tab switches while the app is open.
-private struct LabRandomShowSection: View {
-    @EnvironmentObject var tx: TxEngine
-
-    @State private var intervalMs: Double = 3000
-    @State private var primed: Bool = false
-
-    init() {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MMSectionTitle("RANDOM LIGHT SHOW")
-            Text("Shoots a surprise packet — colors, duals, fades, rainbows, effects — on a loop until stopped.")
-                .font(MMTheme.techLabel(9))
-                .foregroundStyle(MMTheme.textDim)
-                .fixedSize(horizontal: false, vertical: true)
-            SettingSlider(
-                title: "INTERVAL",
-                value: $intervalMs,
-                range: 500...30000,
-                step: 250,
-                unit: "ms",
-                hint: "Pause between packets (each packet also plays for the command burst time).",
-                onCommit: { ms in intervalCommitted(ms) }
-            )
-            controlRow
-        }
-        .onAppear {
-            if !primed {
-                intervalMs = Double(tx.randomShowIntervalMs)
-                primed = true
-            }
-        }
-    }
-
-    private var controlRow: some View {
-        HStack(spacing: 8) {
-            Button {
-                tx.setRandomShow(enabled: !tx.randomShowEnabled, intervalMs: LabRandomShowSection.milliseconds(intervalMs))
-            } label: {
-                Text(tx.randomShowEnabled ? "STOP SHOW" : "START SHOW")
-                    .font(MMTheme.techLabel())
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MMTheme.cyan)
-            if tx.randomShowEnabled {
-                Text(showLabelText)
-                    .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.cyan)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Toggle("BUZZ", isOn: Binding(get: { tx.showBuzzEnabled }, set: { tx.setShowBuzz($0) }))
-                .font(MMTheme.techLabel())
-                .tint(MMTheme.cyan)
-                .fixedSize()
-        }
-    }
-
-    private var showLabelText: String {
-        let current: String = tx.randomShowLabel
-        if current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Rolling the dice…".uppercased()
-        }
-        return current.uppercased()
-    }
-
-    /// A new pace applies to a running show at once; otherwise it is kept for START.
-    private func intervalCommitted(_ ms: Double) {
-        intervalMs = ms
-        if tx.randomShowEnabled {
-            tx.setRandomShow(enabled: true, intervalMs: LabRandomShowSection.milliseconds(ms))
-        }
-    }
-
-    private static func milliseconds(_ value: Double) -> Int {
-        if !value.isFinite { return 3000 }
-        let bounded: Double = min(max(value, 0), 3_600_000)
-        return Int(bounded)
     }
 }
 

@@ -1,14 +1,21 @@
 import MapKit
 import SwiftUI
 
-// MAP tab: where packets were heard (every logged packet carries the phone's position) and where
-// their transmitters probably are, from RSSI-weighted observations. Port of Android `MapTab.kt`,
-// with MapKit in place of osmdroid; the bucketing and estimates live in `Core/MapMath.swift`.
+// The capture map: where packets were heard (every logged packet carries the phone's position) and
+// where their transmitters probably are, from RSSI-weighted observations. Port of Android
+// `MapTab.kt`, with MapKit in place of osmdroid; the bucketing and estimates live in
+// `Core/MapMath.swift`, the heatmap's weights and colours in `Core/MapHeat.swift`.
+//
+// The map has no tab of its own: `MapPanel` is a section of the DIAG tab (style .section), the
+// street map inside the VFD theme's DIAG screen (style .bare, laid over the grid as an embed) and,
+// with its title header, a whole screen (`MapScreen`, style .screen: the VFD plot's OPEN STREET
+// MAP sheet). The mode and the heatmap choices are UserDefaults (`MapPrefs`), so every place the
+// map shows, in either theme, follows the same ones.
 
-private enum MapScreenMode: CaseIterable, Identifiable {
-    case captures
-    case transmitters
-    case both
+private enum MapScreenMode: Int, CaseIterable, Identifiable {
+    case captures = 0
+    case transmitters = 1
+    case both = 2
 
     var id: String { label }
 
@@ -31,16 +38,43 @@ private let mapCaptureTagPrefix: String = "c|"
 private let mapTxTagPrefix: String = "t|"
 private let mapEmptyText: String = "NO GPS-TAGGED CAPTURES YET — RECORD A SESSION WITH LOCATION ON"
 
-/// Streams every logged position off the main thread and turns them into map points. The
-/// store's own `forEachLoggedLocation` is tied to the main actor, so this uses the file helper
-/// behind it, after the rows still queued for the session file have been written.
-private func mapScreenLoadData() -> CaptureMapData {
+/// One load: the map points and the heat cells made from the same logged rows.
+private struct MapScreenLoad {
+    let data: CaptureMapData
+    let heat: [MapHeatCell]
+}
+
+/// Streams every logged position off the main thread and turns them into map points and heat
+/// cells. The store's own `forEachLoggedLocation` is tied to the main actor, so this uses the file
+/// helper behind it, after the rows still queued for the session file have been written.
+private func mapScreenLoadData() -> MapScreenLoad {
     SessionLogFiles.flushPendingRows()
     var builder = MapMath.Builder()
+    var heat = MapHeat.Builder()
     SessionLogFiles.forEachLoggedLocation { lat, lng, rssi, address, label, category in
         builder.add(lat: lat, lng: lng, rssi: rssi, address: address, label: label, category: category)
+        heat.add(lat: lat, lng: lng, rssi: rssi)
     }
-    return builder.build()
+    return MapScreenLoad(data: builder.build(), heat: heat.build())
+}
+
+/// At most this many heat circles are drawn on the street map (the heaviest cells).
+private let mapHeatCircleLimit: Int = 400
+
+/// One heat circle of the street map.
+private struct MapHeatSpot {
+    let key: String
+    let lat: Double
+    let lng: Double
+    let weight: Double
+}
+
+/// The heat colour of a weight, see-through so the street map stays readable under it (a heavier
+/// cell is more solid).
+private func mapHeatColor(_ weight: Double) -> Color {
+    let c = MapHeat.color(weight)
+    let color: Color = Color(red: Double(c.r) / 255.0, green: Double(c.g) / 255.0, blue: Double(c.b) / 255.0)
+    return color.opacity(0.22 + 0.28 * min(1.0, max(0.0, weight)))
 }
 
 private func mapCoordinate(_ lat: Double, _ lng: Double) -> CLLocationCoordinate2D {
@@ -70,11 +104,54 @@ private struct MapScreenInfo {
     let detail: String
 }
 
+/// How much of the map's own chrome a `MapPanel` shows.
+enum MapPanelStyle {
+    /// A whole screen: the CAPTURE MAP title header, the mode bar, the heatmap bar, the map.
+    case screen
+    /// A section of another screen: the counts and REFRESH, the mode bar, the heatmap bar, the map.
+    case section
+    /// Only the map (the VFD theme draws the controls on its grid).
+    case bare
+}
+
+/// REFRESH from outside a `MapPanel` (the VFD DIAG map section's button): every panel on screen
+/// loads again.
+@MainActor
+final class MapReloadSignal: ObservableObject {
+    static let shared: MapReloadSignal = MapReloadSignal()
+
+    @Published private(set) var tick: Int = 0
+
+    init() {}
+
+    func bump() {
+        tick += 1
+    }
+}
+
+/// The capture map as a whole screen (the VFD plot's OPEN STREET MAP sheet).
 struct MapScreen: View {
+    init() {}
+
+    var body: some View {
+        MapPanel(style: .screen)
+    }
+}
+
+struct MapPanel: View {
     @EnvironmentObject var vm: AppViewModel
 
+    let style: MapPanelStyle
+
+    @ObservedObject private var reload: MapReloadSignal = MapReloadSignal.shared
+    @AppStorage(MapPrefs.modeKey) private var modeRaw: Int = 0
+    @AppStorage(MapPrefs.heatOnKey) private var heatOn: Bool = MapPrefs.heatOnDefault
+    @AppStorage(MapPrefs.pinsOnKey) private var pinsOn: Bool = MapPrefs.pinsOnDefault
+    @AppStorage(MapPrefs.heatByKey) private var heatByRaw: String = MapHeatMetric.packets.rawValue
+    @AppStorage(MapPrefs.heatRadiusKey) private var heatRadiusRaw: String = MapHeatRadius.medium.rawValue
+
     @State private var data: CaptureMapData? = nil
-    @State private var mode: MapScreenMode = .captures
+    @State private var heat: [MapHeatCell] = []
     @State private var camera: MapCameraPosition = .automatic
     /// Tag of the tapped marker ("c|<cell>" or "t|<source>").
     @State private var selection: String? = nil
@@ -84,21 +161,38 @@ struct MapScreen: View {
     /// Nothing to plot, so the map was centred on the phone instead.
     @State private var centeredOnPhone: Bool = false
 
-    init() {}
+    init(style: MapPanelStyle) {
+        self.style = style
+    }
+
+    private var mode: MapScreenMode {
+        return MapScreenMode(rawValue: modeRaw) ?? MapScreenMode.captures
+    }
+
+    private var heatMetric: MapHeatMetric {
+        return MapHeatMetric(rawValue: heatByRaw) ?? MapHeatMetric.packets
+    }
+
+    private var heatRadius: MapHeatRadius {
+        return MapHeatRadius(rawValue: heatRadiusRaw) ?? MapHeatRadius.medium
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            modeBar
-            hairline
+            if style != .bare {
+                header
+                modeBar
+                heatBar
+                hairline
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(MMTheme.navy)
-        .task(id: loadTick) {
+        .background(style == .bare ? Color.black : MMTheme.navy)
+        .task(id: loadTick + reload.tick) {
             await load()
         }
-        .onChange(of: mode) { _, _ in
+        .onChange(of: modeRaw) { _, _ in
             selection = nil
         }
     }
@@ -107,7 +201,9 @@ struct MapScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            MMSectionTitle("CAPTURE MAP")
+            if style == .screen {
+                MMSectionTitle("CAPTURE MAP")
+            }
             Spacer(minLength: 8)
             Text(countsText)
                 .font(MMTheme.techLabel())
@@ -137,19 +233,61 @@ struct MapScreen: View {
         HStack(spacing: 12) {
             ForEach(MapScreenMode.allCases) { option in
                 Button {
-                    mode = option
+                    modeRaw = option.rawValue
                 } label: {
                     Text(option.label)
                         .font(MMTheme.techLabel())
                         .foregroundStyle(option == mode ? MMTheme.cyan : MMTheme.textDim)
                         .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
+                // Borderless: inside a List row (DIAG) each button keeps its own tap.
+                .buttonStyle(.borderless)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 2)
+    }
+
+    /// HEAT and PINS on / off, what the heat stands for and how far a cell spreads (a tap on
+    /// either of the last two steps to the next choice).
+    private var heatBar: some View {
+        HStack(spacing: 12) {
+            heatBarButton(heatOn ? "HEAT: ON" : "HEAT: OFF", on: heatOn) {
+                heatOn.toggle()
+            }
+            heatBarButton(pinsOn ? "PINS: ON" : "PINS: OFF", on: pinsOn) {
+                pinsOn.toggle()
+            }
+            heatBarButton("BY " + heatMetric.label, on: heatOn) {
+                heatByRaw = (heatMetric == .packets ? MapHeatMetric.signal : MapHeatMetric.packets).rawValue
+            }
+            heatBarButton(heatRadius.label, on: heatOn) {
+                heatRadiusRaw = nextRadius(after: heatRadius).rawValue
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
+    }
+
+    private func heatBarButton(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(on ? MMTheme.cyan : MMTheme.textDim)
+                .lineLimit(1)
+                .padding(.vertical, 2)
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func nextRadius(after radius: MapHeatRadius) -> MapHeatRadius {
+        switch radius {
+        case .small: return MapHeatRadius.medium
+        case .medium: return MapHeatRadius.large
+        case .large: return MapHeatRadius.small
+        }
     }
 
     private var hairline: some View {
@@ -166,7 +304,12 @@ struct MapScreen: View {
             if !current.captures.isEmpty || centeredOnPhone {
                 MapScreenCanvas(
                     data: current,
+                    heat: heat,
                     mode: mode,
+                    showHeat: heatOn,
+                    showPins: pinsOn,
+                    heatMetric: heatMetric,
+                    heatRadius: heatRadius,
                     selectedTag: selection,
                     version: loadVersion,
                     camera: $camera,
@@ -192,12 +335,13 @@ struct MapScreen: View {
     private func load() async {
         data = nil
         selection = nil
-        let result: CaptureMapData = await Task.detached(priority: .userInitiated) { () -> CaptureMapData in
+        let result: MapScreenLoad = await Task.detached(priority: .userInitiated) { () -> MapScreenLoad in
             mapScreenLoadData()
         }.value
         if Task.isCancelled { return }
-        recenter(on: result)
-        data = result
+        recenter(on: result.data)
+        heat = result.heat
+        data = result.data
         loadVersion += 1
     }
 
@@ -228,11 +372,16 @@ struct MapScreen: View {
 }
 
 /// The map itself, with the tapped marker's details and the empty-state note. It redraws only
-/// when the points, the mode, the selection or the load change, not on every update of the
-/// screen around it.
+/// when the points, the mode, the heatmap choices, the selection or the load change, not on every
+/// update of the screen around it.
 private struct MapScreenCanvas: View, Equatable {
     let data: CaptureMapData
+    let heat: [MapHeatCell]
     let mode: MapScreenMode
+    let showHeat: Bool
+    let showPins: Bool
+    let heatMetric: MapHeatMetric
+    let heatRadius: MapHeatRadius
     let selectedTag: String?
     let version: Int
     let camera: Binding<MapCameraPosition>
@@ -240,6 +389,8 @@ private struct MapScreenCanvas: View, Equatable {
 
     nonisolated static func == (lhs: MapScreenCanvas, rhs: MapScreenCanvas) -> Bool {
         lhs.version == rhs.version && lhs.mode == rhs.mode && lhs.selectedTag == rhs.selectedTag
+            && lhs.showHeat == rhs.showHeat && lhs.showPins == rhs.showPins
+            && lhs.heatMetric == rhs.heatMetric && lhs.heatRadius == rhs.heatRadius
     }
 
     var body: some View {
@@ -253,9 +404,14 @@ private struct MapScreenCanvas: View, Equatable {
     }
 
     private var mapView: some View {
-        let showCaptures: Bool = mode != .transmitters
-        let showTransmitters: Bool = mode != .captures
+        let showCaptures: Bool = showPins && mode != .transmitters
+        let showTransmitters: Bool = showPins && mode != .captures
+        let spots: [MapHeatSpot] = showHeat ? heatSpots : []
         return Map(position: camera, selection: selection) {
+            // The heat is made of overlays, so it always draws under the pins.
+            ForEach(spots, id: \.key) { spot in
+                heatCircle(spot)
+            }
             if showCaptures {
                 ForEach(data.captures, id: \.key) { point in
                     captureMarker(point)
@@ -271,6 +427,29 @@ private struct MapScreenCanvas: View, Equatable {
                 .annotationTitles(.hidden)
             }
         }
+    }
+
+    /// The heat cells with any weight, the heaviest `mapHeatCircleLimit`, lightest first so the
+    /// strongest circles are drawn last (on top).
+    private var heatSpots: [MapHeatSpot] {
+        let weights: [Double] = MapHeat.weights(heat, by: heatMetric)
+        var out: [MapHeatSpot] = []
+        var i: Int = 0
+        for cell in heat {
+            let w: Double = i < weights.count ? weights[i] : 0
+            if w > 0.02 {
+                out.append(MapHeatSpot(key: cell.key, lat: cell.lat, lng: cell.lng, weight: w))
+            }
+            i += 1
+        }
+        out.sort { (a: MapHeatSpot, b: MapHeatSpot) -> Bool in a.weight > b.weight }
+        let kept: [MapHeatSpot] = Array(out.prefix(mapHeatCircleLimit))
+        return Array(kept.reversed())
+    }
+
+    private func heatCircle(_ spot: MapHeatSpot) -> some MapContent {
+        MapCircle(center: mapCoordinate(spot.lat, spot.lng), radius: heatRadius.meters)
+            .foregroundStyle(mapHeatColor(spot.weight))
     }
 
     private func captureMarker(_ point: CapturePoint) -> some MapContent {

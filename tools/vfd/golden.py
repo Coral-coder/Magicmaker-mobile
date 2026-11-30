@@ -1149,7 +1149,7 @@ TAB_CASES = [
     ("auto", "AUTO-RESPONSE RULES AND STACKS", DEFAULT_TELEMETRY, True, "ARMED", ALARM, 0, None),
     ("Link", "LINK", "", False, "BT OFF", ALARM, 0, "bt"),
     ("logs", "LOGS", "mm/rf ble:scan | lower case | ok", False, "REFRESH", DIM, 0, "refresh"),
-    ("map", "MAP", " | | MM/RF | | RX:1 | ", True, None, HIGHLIGHT, 12, None),
+    ("imagine", "IMAGINE", " | | MM/RF | | RX:1 | ", True, None, HIGHLIGHT, 12, None),
     ("diag", "DIAGNOSTICS", "A" * 80, False, "A VERY LONG RIGHT STATUS TEXT", TEXT, 0, "right"),
     ("lab", "LAB", "MM/RF BLE:SCAN | RX:1284 | " + "X" * 30 + " | TAIL", False, "REC", HIGHLIGHT, 0, None),
     ("settings", "SETTINGS", DEFAULT_TELEMETRY, False, None, HIGHLIGHT, 0, None),

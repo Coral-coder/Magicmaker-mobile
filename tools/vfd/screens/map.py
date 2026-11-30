@@ -43,7 +43,9 @@ import widgets as W
 import vfd
 from vfd import UNLIT, HIGHLIGHT, TEXT, DIM, text_width, fit_text
 
-TAB = "map"
+# The map has no tab of its own any more: the app draws this plot in a box of the DIAG tab's MAP
+# section (VFDMapScreen.section). The preview keeps the whole content area, under the DIAG tab.
+TAB = "diag"
 TITLE = "CAPTURE MAP"
 
 # ---------------------------------------------------------------------------------------------

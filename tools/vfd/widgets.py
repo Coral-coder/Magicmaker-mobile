@@ -47,10 +47,11 @@ from vfd import UNLIT, HIGHLIGHT, TEXT, DIM, ALARM, text_width, fit_text
 #: The ten tabs in app order: (key, label). Keys are ContentView.MainTab raw values.
 TABS = [
     ("scan", "SCAN"), ("tx", "TX"), ("wand", "WAND"), ("auto", "AUTO"), ("link", "LINK"),
-    ("logs", "LOGS"), ("map", "MAP"), ("diag", "DIAG"), ("lab", "LAB"), ("settings", "SETTINGS"),
+    ("logs", "LOGS"), ("imagine", "IMAGINE"), ("diag", "DIAG"), ("lab", "LAB"), ("settings", "SETTINGS"),
 ]
-#: Short forms used when a label does not fit its tab cell (SETTINGS = 47 cells > 46 / 39).
-TAB_SHORT = {"settings": "SETUP"}
+#: Short forms used when a label does not fit its tab cell (SETTINGS = 47 cells > 46 / 39;
+#: IMAGINE = 41 cells + 4 > 44 / 39 on the narrower screens).
+TAB_SHORT = {"settings": "SETUP", "imagine": "IMAGIN"}
 TAB_COLS = 5
 
 MARGIN = 3          # empty columns at the left and right screen edges

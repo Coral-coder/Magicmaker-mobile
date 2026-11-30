@@ -142,11 +142,11 @@ enum VFDW {
     static let tabs: [(key: String, label: String)] = [
         (key: "scan", label: "SCAN"), (key: "tx", label: "TX"), (key: "wand", label: "WAND"),
         (key: "auto", label: "AUTO"), (key: "link", label: "LINK"), (key: "logs", label: "LOGS"),
-        (key: "map", label: "MAP"), (key: "diag", label: "DIAG"), (key: "lab", label: "LAB"),
+        (key: "imagine", label: "IMAGINE"), (key: "diag", label: "DIAG"), (key: "lab", label: "LAB"),
         (key: "settings", label: "SETTINGS"),
     ]
     /// Short forms used when a label does not fit its tab cell.
-    static let tabShort: [String: String] = ["settings": "SETUP"]
+    static let tabShort: [String: String] = ["settings": "SETUP", "imagine": "IMAGIN"]
     static let tabCols: Int = 5
 
     /// Empty columns at the left and right screen edges.

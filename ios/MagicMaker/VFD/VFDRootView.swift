@@ -10,6 +10,13 @@ import UIKit
 // hold, scroll with a fling, slider drags, swipes), the overlays and the animation clock. The view
 // draws when the renderer asks and on its own clock, and takes the touches itself, so neither
 // depends on SwiftUI updating it; SwiftUI hosts it and shows the alerts and the sheet.
+//
+// Embeds: a screen can ask for a standard SwiftUI view inside the grid (the MapKit street map in
+// DIAG, the smooth band face in the Lab) with `ctx.embed(id:c:r:w:h:)` while it draws. The
+// renderer collects the requests of each frame (full rectangle and the part inside the current
+// clip, in points), publishes the list when it changed, and VFDRootView lays the matching views
+// over the grid (VFDEmbedLayer). A view that is not asked for in a frame goes away; all are hidden
+// while a VFD menu is open (the menu is drawn on the grid, under them).
 
 // MARK: - Overlay requests
 
@@ -48,6 +55,29 @@ private enum VFDQueuedAlert {
 struct VFDSheetItem: Identifiable {
     let id: String
     let content: () -> AnyView
+}
+
+/// The SwiftUI views that can sit inside the grid (`VFDContext.embed`).
+enum VFDEmbedID {
+    /// The MapKit capture map (MapPanel, bare) in DIAG's MAP section. Takes touches.
+    static let map: String = "diag.map"
+    /// The smooth band face (BandFaceView) at the top of the Lab; `payload` is the packet hex.
+    /// Takes no touches: the grid under it keeps the face's tap and hold.
+    static let bandFace: String = "lab.face"
+}
+
+/// One SwiftUI view over the grid for the frame on screen: where it is in the display view's
+/// points, and how much of it the content window shows.
+struct VFDEmbed: Equatable, Identifiable {
+    let id: String
+    /// What the view shows (the band face: its packet hex).
+    let payload: String
+    /// The whole rectangle asked for.
+    let frame: CGRect
+    /// The part of `frame` inside the clip it was asked under; zero-sized when none of it is.
+    let visible: CGRect
+    /// Whether the view takes touches (only while all of it is visible).
+    let interactive: Bool
 }
 
 /// What one frame is drawn from: the engines, the theme and the tab.
@@ -163,7 +193,12 @@ struct VFDRootView: View {
     /// prompt alert. It draws when the renderer asks and on its own clock and takes the touches
     /// itself; each update here hands it fresh inputs and draws again.
     private var grid: some View {
-        VFDDisplay(renderer: renderer, inputs: frameInputs)
+        ZStack(alignment: .topLeading) {
+            VFDDisplay(renderer: renderer, inputs: frameInputs)
+            // Standard views inside the grid, in the display view's own points (same origin: both
+            // fill the stack, which ignores the safe area).
+            VFDEmbedLayer(embeds: renderer.embeds)
+        }
             .ignoresSafeArea()
             .background(Color.black)
             .alert(promptTitle, isPresented: promptPresented, presenting: renderer.promptRequest) { req in
@@ -228,6 +263,86 @@ struct VFDRootView: View {
                 if !shown { renderer.confirmDismissed() }
             }
         )
+    }
+}
+
+// MARK: - Embeds
+
+/// The embedded views of the frame on screen, each at its rectangle over the grid. The layer
+/// itself takes no touches: anywhere but on an interactive embed they reach the grid under it.
+@MainActor
+struct VFDEmbedLayer: View {
+    let embeds: [VFDEmbed]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+                .allowsHitTesting(false)
+            ForEach(embeds) { (embed: VFDEmbed) in
+                VFDEmbedHost(embed: embed)
+            }
+        }
+    }
+}
+
+/// One embedded view: laid out at its whole rectangle, masked to the visible part (so a view
+/// scrolled half under the header or the tab bar is cut there, not drawn over them), hidden when
+/// nothing of it shows. It takes touches only when it is interactive and wholly visible.
+@MainActor
+struct VFDEmbedHost: View {
+    let embed: VFDEmbed
+
+    var body: some View {
+        let full: CGRect = embed.frame
+        let part: CGRect = embed.visible
+        let shown: Bool = part.width > 0 && part.height > 0
+        let whole: Bool = shown && part == full
+        return content
+            .frame(width: full.width, height: full.height)
+            .mask(alignment: .topLeading) {
+                Rectangle()
+                    .frame(width: max(0, part.width), height: max(0, part.height))
+                    .offset(x: part.minX - full.minX, y: part.minY - full.minY)
+            }
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(embed.interactive && whole)
+            .offset(x: full.minX, y: full.minY)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if embed.id == VFDEmbedID.map {
+            MapPanel(style: .bare)
+        } else if embed.id == VFDEmbedID.bandFace {
+            VFDBandFaceEmbed(hex: embed.payload)
+        } else {
+            Color.clear
+        }
+    }
+}
+
+/// The smooth band face (BandFaceView, in the style of SETTINGS → BAND PREVIEW) playing `hex` on a
+/// loop, in step with the dot-matrix face it stands in for (VFDColors.bandLEDs: the effect, then
+/// 0.8 s dark).
+@MainActor
+struct VFDBandFaceEmbed: View {
+    let hex: String
+    private let timeline: BandTimeline?
+
+    init(hex: String) {
+        self.hex = hex
+        self.timeline = BandFrameGenerator.timeline(fromHex: hex)
+    }
+
+    var body: some View {
+        let loop: Double = Double(max(1, (timeline?.totalMs ?? 0) + 800))
+        return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let seconds: Double = context.date.timeIntervalSinceReferenceDate
+            let ms: Int = Int((seconds * 1000).truncatingRemainder(dividingBy: loop).magnitude)
+            let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
+            BandFaceView(leds: leds, spill: false)
+        }
+        .background(Color.black)
     }
 }
 
@@ -846,6 +961,8 @@ final class VFDRenderer: ObservableObject {
     @Published var promptText: String = ""
     @Published var confirmRequest: VFDConfirmRequest?
     @Published var sheetItem: VFDSheetItem?
+    /// The SwiftUI views over the grid for the frame on screen (VFDEmbedLayer shows them).
+    @Published private(set) var embeds: [VFDEmbed] = []
 
     /// Movement (pt) before a touch counts as a drag.
     static let slop: CGFloat = 8
@@ -899,6 +1016,15 @@ final class VFDRenderer: ObservableObject {
     private var tickerEpoch: Double = 0
     private var tickerCycle: Int = 0
 
+    // embeds
+    /// The embeds asked for by the frame being drawn (its real pass only).
+    private var frameEmbeds: [VFDEmbed] = []
+    /// True while the screen draws its real pass: only then does `requestEmbed` record anything.
+    private var collectingEmbeds: Bool = false
+    /// The list waiting to be published on the next main-actor turn.
+    private var embedsWanted: [VFDEmbed] = []
+    private var embedPublishScheduled: Bool = false
+
     // menu
     private var menu: VFDMenuRequest?
     private var menuScroll: Int = 0
@@ -940,7 +1066,7 @@ final class VFDRenderer: ObservableObject {
         case .auto: return VFDAutoScreen.self
         case .link: return VFDLinkScreen.self
         case .logs: return VFDLogsScreen.self
-        case .map: return VFDMapScreen.self
+        case .imagine: return VFDImagineScreen.self
         case .diag: return VFDDiagScreen.self
         case .lab: return VFDLabScreen.self
         case .settings: return VFDSettingsScreen.self
@@ -1128,7 +1254,7 @@ final class VFDRenderer: ObservableObject {
 
     /// Tab bar tap (or `VFDContext.selectTab`). The tab already shown scrolls back to the top.
     func selectTab(key: String) {
-        guard let next = MainTab(rawValue: key), let inputs = self.inputs else { return }
+        guard let next = MainTab.from(key), let inputs = self.inputs else { return }
         menu = nil
         fling = nil
         if key == currentTab {
@@ -1208,6 +1334,7 @@ final class VFDRenderer: ObservableObject {
         ctx.setDisplay(scale: Double(self.scale), pitch: self.pitch)
         let base: VFDBase = inputs.settings.base
         compose(ctx, fb: fb, probe: probe, L: L, inputs: inputs, base: base)
+        publishEmbeds()
         let image: CGImage? = makeImage(fb, base: base)
         let grid: VFDGridGeometry = VFDGridGeometry(cols: cols, rows: rows, pitch: pitch, scale: scale)
         let animating: Bool = fb.wantsAnimation || fling != nil
@@ -1216,6 +1343,66 @@ final class VFDRenderer: ObservableObject {
             scheduleShow()
         }
         return VFDPaintedFrame(image: image, grid: grid, animating: animating, slowInterval: slowInterval)
+    }
+
+    // MARK: embeds
+
+    /// `VFDContext.embed`: a screen asks, while it draws, for the SwiftUI view `id` over the cells
+    /// (c, r, w, h) in drawing coordinates of `buffer`. Recorded on the real pass only (the
+    /// scratch pass draws the same content), with the buffer's scroll origin applied and the part
+    /// inside its current clip worked out, both in the display view's points. Asking twice for one
+    /// id keeps the last rectangle.
+    func requestEmbed(id: String, payload: String, c: Int, r: Int, w: Int, h: Int, interactive: Bool,
+                      on buffer: VFDFrameBuffer) {
+        if !collectingEmbeds || w <= 0 || h <= 0 { return }
+        let top: Int = r + buffer.originY
+        let clip = buffer.clipRect
+        let c0: Int = max(c, clip.c)
+        let r0: Int = max(top, clip.r)
+        let c1: Int = min(c + w, clip.c + clip.w)
+        let r1: Int = min(top + h, clip.r + clip.h)
+        let pt: CGFloat = cellPt
+        let frame: CGRect = CGRect(x: CGFloat(c) * pt, y: CGFloat(top) * pt, width: CGFloat(w) * pt,
+                                   height: CGFloat(h) * pt)
+        var visible: CGRect = CGRect(x: frame.minX, y: frame.minY, width: 0, height: 0)
+        if c1 > c0 && r1 > r0 {
+            visible = CGRect(x: CGFloat(c0) * pt, y: CGFloat(r0) * pt, width: CGFloat(c1 - c0) * pt,
+                             height: CGFloat(r1 - r0) * pt)
+        }
+        let key: String = id
+        frameEmbeds.removeAll(where: { (old: VFDEmbed) -> Bool in old.id == key })
+        frameEmbeds.append(VFDEmbed(id: id, payload: payload, frame: frame, visible: visible,
+                                    interactive: interactive))
+    }
+
+    /// After a frame: publish its embeds if they differ from the published ones. Never during the
+    /// frame (it may be drawn while SwiftUI updates its views): the change is made on the next
+    /// main-actor turn, once, with the newest list. While a VFD menu is open every embed is
+    /// published with nothing visible: the menu is drawn on the grid, which the embedded views
+    /// sit over, so they are hidden (and take no touches) but keep their state until it closes.
+    private func publishEmbeds() {
+        var next: [VFDEmbed] = frameEmbeds
+        if menu != nil {
+            next = frameEmbeds.map { (embed: VFDEmbed) -> VFDEmbed in
+                let none: CGRect = CGRect(x: embed.frame.minX, y: embed.frame.minY, width: 0, height: 0)
+                return VFDEmbed(id: embed.id, payload: embed.payload, frame: embed.frame, visible: none,
+                                interactive: embed.interactive)
+            }
+        }
+        if embedPublishScheduled {
+            embedsWanted = next
+            return
+        }
+        if next == embeds { return }
+        embedsWanted = next
+        embedPublishScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.embedPublishScheduled = false
+            if self.embeds != self.embedsWanted {
+                self.embeds = self.embedsWanted
+            }
+        }
     }
 
     private func contextFor(_ inputs: VFDFrameInputs, fb: VFDFrameBuffer, L: VFDLayout) -> VFDContext {
@@ -1367,7 +1554,11 @@ final class VFDRenderer: ObservableObject {
         let depth: Int = fb.clipDepth
         let firstTap: Int = fb.taps.count
         ctx.use(fb)
+        // The real pass: the embeds asked for now are this frame's (a second run replaces them).
+        frameEmbeds.removeAll(keepingCapacity: true)
+        collectingEmbeds = true
         let end: Int? = screen.draw(ctx)
+        collectingEmbeds = false
         VFDRenderer.popClips(fb, to: depth)
         VFDW.dropHiddenTaps(fb, from: firstTap, window: win, L)
         if let e = end {

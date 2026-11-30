@@ -1,21 +1,27 @@
 import Foundation
 import SwiftUI
 
-/// MAP tab in the VFD theme: tools/vfd/screens/map.py on the real capture locations.
+/// The capture map of the VFD theme: the body of the DIAG tab's MAP section
+/// (VFDDiagScreen draws the folding header, then `VFDMapScreen.section`). The plot is
+/// tools/vfd/screens/map.py on the real capture locations, drawn into a fixed-height box of the
+/// scrolling page.
 ///
-/// CAPTURES / TRANSMITTERS / BOTH, then a pixel plot of every logged position (MapMath's capture
-/// points and transmitter estimates, loaded off the main thread like MapScreen does), north up,
-/// centred on the mean of everything plotted and about 1000 m across, with a reseau cross every
-/// 100 m, a scale bar and the counts in the top border and a legend in the bottom border. Every
-/// pin is selectable (the info panel shows what MapScreen's does; × or the bare map closes it).
-/// MapKit's street map (pan, zoom) cannot be drawn on the grid: HOLD anywhere on the plot opens a
-/// menu with OPEN STREET MAP, which shows the standard MAP screen in a sheet. REFRESH reloads (dim
-/// while loading).
+/// The box holds a pixel plot of every logged position (MapMath's capture points and transmitter
+/// estimates, loaded off the main thread like MapPanel does), north up, centred on the mean of
+/// everything plotted and about 1000 m across, with a reseau cross every 100 m, a scale bar and
+/// the counts in the top border and a legend in the bottom border. Behind the pins the HEATMAP
+/// shades the cells in true colour (MapHeat: blue, green, yellow, red by packets or by signal).
+/// Every pin is selectable (the info panel shows what MapPanel's does; × or the bare map closes
+/// it). HOLD anywhere on the plot opens a menu with OPEN STREET MAP (the standard map in a sheet).
+/// With SETTINGS → MAP: STANDARD STREET MAP on, the box holds the real MapKit map instead
+/// (`ctx.embed`), and the controls under it drive that map through the same preferences.
+/// Under the box: CAPTURES / TRANSMITTERS / BOTH, REFRESH, HEATMAP, PINS and HEAT BY.
 @MainActor
-enum VFDMapScreen: VFDScreen {
+enum VFDMapScreen {
     static let title: String = "CAPTURE MAP"
 
     static let modes: [String] = ["CAPTURES", "TRANSMITTERS", "BOTH"]
+    static let heatBy: [String] = ["PACKETS", "SIGNAL"]
     static let emptyText: String = "NO GPS-TAGGED CAPTURES YET — RECORD A SESSION WITH LOCATION ON"
     /// mapInitialSpanMeters: about what the standard map first shows across.
     static let spanMeters: Double = 1000
@@ -25,6 +31,8 @@ enum VFDMapScreen: VFDScreen {
     static let captureBin: Int = 15
     static let captureTag: String = "c|"
     static let txTag: String = "t|"
+    /// Rows of the map box (less on a short content area, so the controls stay in reach).
+    static let boxRows: Int = 170
     /// 7 x 7 transmitter pin: a ring with a centre dot.
     static let txRing: [String] = [
         "..###..",
@@ -36,53 +44,104 @@ enum VFDMapScreen: VFDScreen {
         "..###..",
     ]
 
-    static func headerRight(_ ctx: VFDContext) -> (text: String, action: () -> Void)? {
-        return (text: "REFRESH", action: {
-            VFDMapModel.shared.refresh(ctx)
-        })
-    }
-
-    /// REFRESH is shown disabled while the map loads.
-    static func headerRightColor(_ ctx: VFDContext) -> UInt8 {
-        return VFDMapModel.shared.data == nil ? VFDInk.dim : VFDInk.highlight
-    }
-
-    /// MapScreen loads each time it appears (.task(id: loadTick)).
+    /// The section became visible (DIAG shown with the section open, or the section opened): the
+    /// plot loads again, as MapPanel loads each time it appears. The street map loads by itself.
     static func onShow(_ ctx: VFDContext) {
+        if MapPrefs.standardMap { return }
         VFDMapModel.shared.show(ctx)
     }
 
-    static func draw(_ ctx: VFDContext) -> Int? {
-        let fb: VFDFrameBuffer = ctx.fb
-        let L: VFDLayout = ctx.L
-        let model: VFDMapModel = VFDMapModel.shared
-        let c: Int = L.left
-        let w: Int = L.width
-        // The map does not scroll with the content: undo the scroll offset.
-        let scroll: Int = -fb.originY
-        fb.pushClip(0, L.contentTop + scroll, fb.cols, L.contentH, dy: scroll)
-        let y: Int = VFDW.options(fb, L, c, L.contentTop, w, VFDMapScreen.modes, selected: model.mode, name: "mode",
-                                  onSelect: { (index: Int) in
-                                      VFDMapModel.shared.setMode(index)
-                                  })
-        if let data = model.data, let loaded = model.load {
-            if !data.captures.isEmpty || model.centeredOnPhone {
-                VFDMapScreen.plot(ctx, model, data, loaded, c, y + 1, w, bottom: L.contentBottom)
-            } else {
-                VFDMapScreen.centredNote(fb, L, c, y, w, VFDMapScreen.emptyText)
-            }
+    /// REFRESH: reload whichever map the box holds.
+    static func refresh(_ ctx: VFDContext) {
+        if MapPrefs.standardMap {
+            MapReloadSignal.shared.bump()
         } else {
-            VFDMapScreen.centredNote(fb, L, c, y, w, "LOADING…")
+            VFDMapModel.shared.refresh(ctx)
         }
-        fb.popClip()
-        return nil
     }
 
-    /// HOLD on the plot: MapKit's street map cannot be drawn on the grid, so it opens the standard
-    /// MAP screen in a sheet.
+    /// Height of the map box on this layout.
+    static func boxHeight(_ L: VFDLayout) -> Int {
+        return max(60, min(VFDMapScreen.boxRows, L.contentH - 70))
+    }
+
+    /// The MAP section's body from row `top` of a scrolling page (drawing coordinates): the map
+    /// box, then the mode options and the controls. Returns the next free row.
+    static func section(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let ui: VFDUIState = ctx.ui
+        let model: VFDMapModel = VFDMapModel.shared
+        let standard: Bool = MapPrefs.standardMap
+        let boxH: Int = VFDMapScreen.boxHeight(L)
+        var y: Int = top
+        if standard {
+            // The MapKit map sits over these cells (interactive: pan and zoom go to it).
+            fb.box(c, y, w, boxH, VFDInk.dim)
+            ctx.embed(id: VFDEmbedID.map, c + 1, y + 1, w - 2, boxH - 2, interactive: true)
+        } else {
+            VFDMapScreen.drawPlot(ctx, c, y, w, boxH)
+        }
+        y += boxH + VFDW.gap
+
+        let mode: Int = MapPrefs.mode
+        y = VFDW.options(fb, L, c, y, w, VFDMapScreen.modes, selected: mode, name: "mode",
+                         onSelect: { (index: Int) in
+                             VFDMapModel.shared.select(nil)
+                             ui.setStoredInt(MapPrefs.modeKey, index)
+                         })
+        let loading: Bool = !standard && model.isLoading
+        VFDW.button(fb, L, c, y, nil, "REFRESH", enabled: !loading, name: "button:MAP REFRESH", action: {
+            VFDMapScreen.refresh(ctx)
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        let heatOn: Bool = MapPrefs.heatOn
+        y = VFDW.toggle(fb, L, c, y, w, "HEATMAP", heatOn, name: "toggle:MAP HEATMAP",
+                        labelColor: heatOn ? VFDInk.highlight : VFDInk.dim, action: {
+                            ui.setStoredBool(MapPrefs.heatOnKey, !MapPrefs.heatOn)
+                        })
+        let pinsOn: Bool = MapPrefs.pinsOn
+        y = VFDW.toggle(fb, L, c, y, w, "PINS", pinsOn, name: "toggle:MAP PINS",
+                        labelColor: pinsOn ? VFDInk.highlight : VFDInk.dim, action: {
+                            VFDMapModel.shared.select(nil)
+                            ui.setStoredBool(MapPrefs.pinsOnKey, !MapPrefs.pinsOn)
+                        })
+        let byIndex: Int = MapPrefs.heatBy == MapHeatMetric.signal ? 1 : 0
+        y = VFDW.options(fb, L, c, y, w, VFDMapScreen.heatBy, selected: byIndex, label: "HEAT BY",
+                         enabled: heatOn, name: "option:MAP HEAT BY", onSelect: { (index: Int) in
+                             let next: MapHeatMetric = index == 1 ? MapHeatMetric.signal : MapHeatMetric.packets
+                             ui.setStoredString(MapPrefs.heatByKey, next.rawValue)
+                         })
+        return y
+    }
+
+    /// The plot, or LOADING… / the empty note, in the box (c, top, w, h) of a scrolling page.
+    /// Everything is drawn in the page's drawing coordinates under its clip, so it scrolls and is
+    /// cut with the page; the taps go through the same clip.
+    static func drawPlot(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int, _ h: Int) {
+        let fb: VFDFrameBuffer = ctx.fb
+        let model: VFDMapModel = VFDMapModel.shared
+        let bottom: Int = top + h
+        if let data = model.data, let loaded = model.load {
+            if !data.captures.isEmpty || model.centeredOnPhone {
+                VFDMapScreen.plot(ctx, model, data, loaded, c, top, w, bottom: bottom)
+            } else {
+                fb.box(c, top, w, h, VFDInk.dim)
+                VFDMapScreen.centredNote(fb, c, top, w, bottom: bottom, VFDMapScreen.emptyText)
+            }
+        } else {
+            fb.box(c, top, w, h, VFDInk.dim)
+            VFDMapScreen.centredNote(fb, c, top, w, bottom: bottom, "LOADING…")
+        }
+    }
+
+    /// HOLD on the plot: the MapKit street map in a sheet (SETTINGS → MAP: STANDARD STREET MAP
+    /// puts it in the box itself).
     fileprivate static func streetMapMenu(_ ctx: VFDContext) {
         let streetMap: VFDMenuItem = VFDMenuItem("OPEN STREET MAP", action: {
-            ctx.openStandard("map")
+            ctx.sheet(id: "map.street") {
+                MapScreen()
+            }
         })
         ctx.menu(title: VFDMapScreen.title, items: [streetMap])
     }
@@ -206,12 +265,12 @@ enum VFDMapScreen: VFDScreen {
         return best
     }
 
-    /// Centred dim text in the space left (the empty state, or LOADING…).
-    fileprivate static func centredNote(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ c: Int, _ y: Int, _ w: Int,
+    /// Centred dim text between rows y and bottom (the empty state, or LOADING…).
+    fileprivate static func centredNote(_ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int, bottom: Int,
                                         _ s: String) {
         let lines: [String] = balancedWrap(s, w - 12)
         let half: Int = VFDMath.floorDiv(lines.count * VFDW.line, 2)
-        let mid: Int = max(y, VFDMath.floorDiv(y + L.contentBottom, 2) - half)
+        let mid: Int = max(y, VFDMath.floorDiv(y + bottom, 2) - half)
         var i: Int = 0
         for ln in lines {
             fb.text(VFDW.cx(c, w, ln), mid + i * VFDW.line, ln, .small, VFDInk.dim)
@@ -466,9 +525,11 @@ enum VFDMapScreen: VFDScreen {
         let mpc: Int = max(1, VFDMath.roundHalfAway(VFDMapScreen.spanMeters / Double(iw)))
         let proj = VFDMapProjection(ccol: ix0 + VFDMath.floorDiv(iw, 2), crow: VFDMath.floorDiv(iy0 + iy1, 2),
                                     mpc: mpc)
-        let showCaptures: Bool = model.mode != 1
-        let showTx: Bool = model.mode != 0
-        let info: VFDMapInfo? = VFDMapScreen.selectedInfo(model, data, loaded)
+        let mode: Int = MapPrefs.mode
+        let pins: Bool = MapPrefs.pinsOn
+        let showCaptures: Bool = pins && mode != 1
+        let showTx: Bool = pins && mode != 0
+        let info: VFDMapInfo? = pins ? VFDMapScreen.selectedInfo(model, data, loaded) : nil
 
         // Cells the north arrow, the info panel and the transmitter pins clear later: capture
         // dots there take no tap.
@@ -500,6 +561,9 @@ enum VFDMapScreen: VFDScreen {
             VFDMapModel.shared.select(nil)
         }, long: hold)
         fb.pushClip(ix0, iy0, iw, ih)
+        if MapPrefs.heatOn {
+            VFDMapScreen.drawHeat(fb, model, loaded, proj, ix0, iy0, iw, ih)
+        }
         VFDMapScreen.drawReseau(fb, proj, ix0, ix1, iy0, iy1)
         if showCaptures {
             var capCells: [(c: Int, r: Int)] = []
@@ -551,6 +615,57 @@ enum VFDMapScreen: VFDScreen {
             scaleBar(fb, c + w - 7, capRow, bar, scaleLabel)
         }
         legend(fb, c + 6, legRow, c + w - 6, showCaptures: showCaptures, showTx: showTx)
+    }
+
+    /// The heatmap behind the pins: every plot cell with heat is shaded in the true colour of its
+    /// step (MapHeat.raster over the heat cells' plot positions, MapHeat.levelColor), drawn as
+    /// runs of equal step. The raster is kept between frames (VFDMapHeatCache).
+    fileprivate static func drawHeat(_ fb: VFDFrameBuffer, _ model: VFDMapModel, _ loaded: VFDMapLoad,
+                                     _ proj: VFDMapProjection, _ ix0: Int, _ iy0: Int, _ iw: Int, _ ih: Int) {
+        if iw <= 0 || ih <= 0 || loaded.heat.isEmpty { return }
+        let metric: MapHeatMetric = MapPrefs.heatBy
+        let radius: MapHeatRadius = MapPrefs.heatRadius
+        let key: String = model.loadKey + "|" + metric.rawValue + "|" + radius.rawValue
+            + "|\(iw)x\(ih)|\(proj.mpc)|\(proj.ccol - ix0),\(proj.crow - iy0)"
+        let cache: VFDMapHeatCache = VFDMapHeatCache.shared
+        if cache.key != key {
+            let weights: [Double] = MapHeat.weights(loaded.heat, by: metric)
+            var spots: [(c: Int, r: Int, weight: Double)] = []
+            spots.reserveCapacity(loaded.heat.count)
+            var i: Int = 0
+            while i < loaded.heat.count && i < loaded.heatX.count && i < loaded.heatY.count && i < weights.count {
+                let p = proj.at(loaded.heatX[i], loaded.heatY[i])
+                spots.append((c: p.c - ix0, r: p.r - iy0, weight: weights[i]))
+                i += 1
+            }
+            let cells: Int = max(1, VFDMath.roundHalfAway(radius.meters / Double(max(1, proj.mpc))))
+            cache.levels = MapHeat.raster(width: iw, height: ih, spots: spots, radius: cells)
+            cache.key = key
+        }
+        let levels: [UInt8] = cache.levels
+        if levels.count != iw * ih { return }
+        var inks: [UInt8] = [VFDInk.unlit]
+        for step in 1...MapHeat.levels {
+            let colour = MapHeat.levelColor(step)
+            inks.append(fb.rgb(VFDRGB(colour.r, colour.g, colour.b)))
+        }
+        var row: Int = 0
+        while row < ih {
+            let base: Int = row * iw
+            var col: Int = 0
+            while col < iw {
+                let level: Int = Int(levels[base + col])
+                var run: Int = 1
+                while col + run < iw && Int(levels[base + col + run]) == level {
+                    run += 1
+                }
+                if level > 0 && level < inks.count {
+                    fb.fill(ix0 + col, iy0 + row, run, 1, inks[level])
+                }
+                col += run
+            }
+            row += 1
+        }
     }
 
     /// A reseau cross every 100 m (whole multiples of 100 m from the centre), inside the plot.
@@ -707,15 +822,30 @@ private struct VFDMapInfo {
     let isTx: Bool
 }
 
-/// One load: MapMath's points, the mean of everything plotted (nil when there is nothing), and
-/// every point's position in metres east / north of that centre.
+/// One load: MapMath's points, the heat cells made from the same rows, the mean of everything
+/// plotted (nil when there is nothing), and every point's and heat cell's position in metres east
+/// / north of that centre.
 private struct VFDMapLoad {
     let data: CaptureMapData
+    let heat: [MapHeatCell]
     let center: (lat: Double, lng: Double)?
     let capX: [Double]
     let capY: [Double]
     let txX: [Double]
     let txY: [Double]
+    let heatX: [Double]
+    let heatY: [Double]
+}
+
+/// The heat raster of the plot last drawn, and what it was made for.
+@MainActor
+private final class VFDMapHeatCache {
+    static let shared: VFDMapHeatCache = VFDMapHeatCache()
+
+    var key: String = ""
+    var levels: [UInt8] = []
+
+    init() {}
 }
 
 /// Streams every logged position off the main thread and turns them into map points, after the
@@ -723,12 +853,16 @@ private struct VFDMapLoad {
 private func vfdMapLoadData() -> VFDMapLoad {
     SessionLogFiles.flushPendingRows()
     var builder = MapMath.Builder()
+    var heatBuilder = MapHeat.Builder()
     SessionLogFiles.forEachLoggedLocation { lat, lng, rssi, address, label, category in
         builder.add(lat: lat, lng: lng, rssi: rssi, address: address, label: label, category: category)
+        heatBuilder.add(lat: lat, lng: lng, rssi: rssi)
     }
     let data: CaptureMapData = builder.build()
+    let heat: [MapHeatCell] = heatBuilder.build()
     guard let center = MapMath.center(of: data) else {
-        return VFDMapLoad(data: data, center: nil, capX: [], capY: [], txX: [], txY: [])
+        return VFDMapLoad(data: data, heat: [], center: nil, capX: [], capY: [], txX: [], txY: [],
+                          heatX: [], heatY: [])
     }
     let mLat: Double = MapMath.metersPerDegree
     let mLng: Double = MapMath.metersPerDegree * cos(center.lat / 180.0 * Double.pi)
@@ -744,14 +878,21 @@ private func vfdMapLoadData() -> VFDMapLoad {
         txX.append((estimate.lng - center.lng) * mLng)
         txY.append((estimate.lat - center.lat) * mLat)
     }
-    return VFDMapLoad(data: data, center: center, capX: capX, capY: capY, txX: txX, txY: txY)
+    var heatX: [Double] = []
+    var heatY: [Double] = []
+    for cell in heat {
+        heatX.append((cell.lng - center.lng) * mLng)
+        heatY.append((cell.lat - center.lat) * mLat)
+    }
+    return VFDMapLoad(data: data, heat: heat, center: center, capX: capX, capY: capY, txX: txX, txY: txY,
+                      heatX: heatX, heatY: heatY)
 }
 
 // MARK: - Screen state
 
-/// MapScreen's @State, kept while the app runs. Each show of the tab and each REFRESH starts a
-/// load (MapScreen loads each time it appears); the load runs off the main thread and lands later
-/// with a redraw. Drawing only reads this state.
+/// The plot's state, kept while the app runs. Each show of the section and each REFRESH starts a
+/// load (MapPanel loads each time it appears); the load runs off the main thread and lands later
+/// with a redraw. Drawing only reads this state. The mode is a preference (MapPrefs.mode).
 @MainActor
 private final class VFDMapModel {
     static let shared: VFDMapModel = VFDMapModel()
@@ -760,8 +901,6 @@ private final class VFDMapModel {
     private(set) var load: VFDMapLoad? = nil
     /// Nothing to plot, so the map was centred on the phone's last fix instead.
     private(set) var centeredOnPhone: Bool = false
-    /// 0 CAPTURES, 1 TRANSMITTERS, 2 BOTH (MapScreen starts on CAPTURES).
-    private(set) var mode: Int = 0
     /// Tag of the tapped pin ("c|<cell>" or "t|<source>").
     private(set) var selection: String? = nil
 
@@ -772,9 +911,12 @@ private final class VFDMapModel {
     private var loadDone: String? = nil
     private var loadRunning: String? = nil
 
+    /// Names the load on show ("" before the first): what was made from it is kept under it.
+    var loadKey: String { return loadDone ?? "" }
+
     init() {}
 
-    /// The tab was shown (VFDMapScreen.onShow): load again, unless a load is still on its way
+    /// The section was shown (VFDMapScreen.onShow): load again, unless a load is still on its way
     /// (one visit can be reported twice, e.g. a tab change that also closes a sheet).
     func show(_ ctx: VFDContext) {
         if loadRunning == nil {
@@ -823,17 +965,15 @@ private final class VFDMapModel {
         ctx.redraw()
     }
 
-    /// REFRESH (disabled while loading).
+    /// A load is on its way (REFRESH is shown disabled).
+    var isLoading: Bool { return loadRunning != nil }
+
+    /// REFRESH: nothing while a load runs; else load again (also the first load, when the section
+    /// was never shown with the plot in it).
     func refresh(_ ctx: VFDContext) {
-        if data == nil { return }
+        if loadRunning != nil { return }
         loadTick += 1
         update(ctx)
-    }
-
-    func setMode(_ index: Int) {
-        if index < 0 || index > 2 { return }
-        mode = index
-        selection = nil
     }
 
     func select(_ tag: String?) {

@@ -3,6 +3,9 @@ import UIKit
 
 /// DIAG tab in the VFD theme: tools/vfd/screens/diag.py on the live engines.
 ///
+/// MAP first: a folding section (remembered) with the capture map in a fixed-height box, its mode
+/// options and the heatmap controls (VFDMapScreen.section; the dot-matrix plot, or the MapKit
+/// street map when SETTINGS → MAP: STANDARD STREET MAP is on). Then
 /// STATUS (BLUETOOTH, SCAN, LOG, LOCATION | RX, LIGHTS, AUTO, TX-AUTO | RELAY, TX as DiagStatusBlock
 /// reads them), the crash header (CRASH LOG · CLEAN, or HAS ENTRIES with SHARE and CLEAR; a tap
 /// opens the newest 4000 characters in a box that scrolls on its own), BROADCAST SOURCES · n, then
@@ -32,9 +35,22 @@ enum VFDDiagScreen: VFDScreen {
         return nil
     }
 
-    /// DiagScreen reads the crash log each time it appears.
+    /// DiagScreen reads the crash log each time it appears; the open map loads again.
     static func onShow(_ ctx: VFDContext) {
         VFDDiagModel.shared.reload()
+        if !MapPrefs.diagMapCollapsed {
+            VFDMapScreen.onShow(ctx)
+        }
+    }
+
+    /// The MAP section header: a tap folds the map away or opens it (and loads it).
+    fileprivate static func toggleMap(_ ctx: VFDContext) {
+        let ui: VFDUIState = ctx.ui
+        let folded: Bool = ui.storedBool(MapPrefs.diagMapCollapsedKey, default: false)
+        ui.setStoredBool(MapPrefs.diagMapCollapsedKey, !folded)
+        if folded {
+            VFDMapScreen.onShow(ctx)
+        }
     }
 
     static func draw(_ ctx: VFDContext) -> Int? {
@@ -45,6 +61,13 @@ enum VFDDiagScreen: VFDScreen {
         let c: Int = L.left
         let w: Int = L.width
         var y: Int = L.contentTop
+        let mapCollapsed: Bool = ui.storedBool(MapPrefs.diagMapCollapsedKey, default: false)
+        y = VFDW.section(fb, L, c, y, w, "MAP", collapsed: mapCollapsed, action: {
+            VFDDiagScreen.toggleMap(ctx)
+        })
+        if !mapCollapsed {
+            y = VFDMapScreen.section(ctx, c, y, w)
+        }
         y = VFDDiagScreen.statusBlock(ctx, c, y, w)
         y = VFDDiagScreen.crashHeader(ctx, model, c, y + 2, w)
         let crashCollapsed: Bool = ui.bool(VFDDiagScreen.crashCollapsedKey, default: true)

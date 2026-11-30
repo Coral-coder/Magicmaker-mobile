@@ -300,6 +300,21 @@ final class VFDContext {
     func redraw() {
         renderer?.requestRedraw()
     }
+
+    // MARK: embeds
+
+    /// A standard SwiftUI view inside the grid for this frame: the view `id` (one of VFDEmbedID)
+    /// is laid over the cells (c, r, w, h), given like every drawing call in the buffer's drawing
+    /// coordinates under its current clip, so it scrolls with the page and is cut where the
+    /// content is. Call it from `draw` in every frame the view should stay; leave the cells under
+    /// it unlit. `payload` is what the view shows (see VFDEmbedID); `interactive` views take the
+    /// touches on their rectangle while all of it is visible, the others let them through to the
+    /// taps registered on the grid under them.
+    func embed(id: String, _ c: Int, _ r: Int, _ w: Int, _ h: Int, payload: String = "",
+               interactive: Bool = false) {
+        renderer?.requestEmbed(id: id, payload: payload, c: c, r: r, w: w, h: h, interactive: interactive,
+                               on: fb)
+    }
 }
 
 // MARK: - UI state
@@ -633,7 +648,7 @@ struct VFDStandardScreen: View {
         case "auto": AutoScreen()
         case "link": LinkScreen()
         case "logs": LogsScreen()
-        case "map": MapScreen()
+        case "imagine": ImagineScreen()
         case "diag": DiagScreen()
         case "lab": LabScreen()
         default: SettingsScreen()

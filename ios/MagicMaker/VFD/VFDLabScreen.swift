@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// LAB tab in the VFD theme: tools/vfd/screens/lab.py drawn from the standard LabScreen's real
-/// state (LabScreen, LabModeBar, LabBuilderPanel, LabPacketInspector, LabRandomShowSection,
-/// LabMbleSection, LabThemesSection).
+/// state (LabScreen, LabModeBar, LabBuilderPanel, LabPacketInspector, LabMbleSection,
+/// LabThemesSection). The random light show is on the IMAGINE tab (VFDImagineScreen).
 ///
 /// The band preview is pinned under the header: the face's five LEDs in their true colours,
 /// animated by BandLedAnimation exactly as BandPreviewView does (30 fps while something moves),
@@ -10,7 +10,8 @@ import SwiftUI
 /// under it scrolls in its own region (the page itself never scrolls): the mode bar, PACKET
 /// BUILDER (type chips, summary card, the type's fields, FRAMING, PACKET ANATOMY, USE IN HEX
 /// FIELD / LOAD HEX), the HEX OUTPUT and LABEL fields, the PACKET INSPECTOR, SEND / SAVE / TAG,
-/// RANDOM LIGHT SHOW, MY PRESETS, MBLE TAP and HAWKEYE THEMES.
+/// MY PRESETS, MBLE TAP and HAWKEYE THEMES. With SETTINGS → BAND PREVIEW: STANDARD on, the face
+/// is the smooth SwiftUI BandFaceView laid over the grid (ctx.embed) instead of dot-matrix cells.
 ///
 /// The standard screens keep their working state in @State; here it lives in this tab's
 /// VFDUIState (see VFDLabState), synced from the store on first entry and whenever another screen
@@ -89,9 +90,6 @@ private enum VFDLabKeys {
     static let controlsOpen: String = "controlsOpen"
     static let paramGroup: String = "paramGroup"
     static let controlsFamily: String = "controlsFamily"
-    static let interval: String = "intervalMs"
-    static let intervalDrag: String = "intervalDrag"
-    static let intervalDraft: String = "intervalDraft"
     static let token: String = "mbleToken"
     /// @AppStorage("lab_extended") of LabScreen.
     static let extended: String = "lab_extended"
@@ -152,9 +150,6 @@ private struct VFDLabModel {
     let pingHex: String
     let inspectorOpen: Bool
     let themesCollapsed: Bool
-    let intervalMs: Double
-    let intervalDragging: Bool
-    let intervalDraft: Double
     let token: String
 }
 
@@ -210,8 +205,6 @@ private enum VFDLabCopy {
     static let wakeDetail: String = "Tells nearby bands to listen before the effect arrives. The captured show packets all start this way."
     static let byteHint: String = "Color bytes use low 5 bits (00–1F). E0=preset · 80/80=dual · A0×5=rainbow · 40/40=xfade · tail B0|vib."
     static let linkWarning: String = "LINK NOT READY — CONNECT A RELAY ON THE LINK TAB TO SEND"
-    static let showText: String = "Shoots a surprise packet — colors, duals, fades, rainbows, effects — on a loop until stopped."
-    static let intervalHint: String = "Pause between packets (each packet also plays for the command burst time)."
     static let savedMsg: String = "Saved preset — see TX + Auto tabs"
     static let rgbNames: [String] = ["RED", "GREEN", "BLUE"]
     static let zoneLabels: [String] = ["BOT-L", "TOP-L", "CENTRE", "TOP-R", "BOT-R"]
@@ -748,35 +741,6 @@ extension VFDLabScreen {
             VFDMenuItem("DELETE", destructive: true, action: { VFDLabScreen.askDelete(ctx, item) }),
         ]
         ctx.menu(title: preset.label, items: items)
-    }
-
-    // MARK: random show
-
-    fileprivate static func intervalValue(_ ctx: VFDContext) -> Double {
-        let ui: VFDUIState = labUI(ctx)
-        if ui.has(VFDLabKeys.interval) {
-            return ui.double(VFDLabKeys.interval, default: 3000)
-        }
-        return Double(ctx.tx.randomShowIntervalMs)
-    }
-
-    /// LabRandomShowSection.intervalCommitted: a new pace applies to a running show at once.
-    fileprivate static func commitInterval(_ ctx: VFDContext, _ ms: Double) {
-        labUI(ctx).setDouble(VFDLabKeys.interval, ms)
-        if ctx.tx.randomShowEnabled {
-            ctx.tx.setRandomShow(enabled: true, intervalMs: showMilliseconds(ms))
-        }
-    }
-
-    fileprivate static func toggleShow(_ ctx: VFDContext) {
-        let next: Bool = !ctx.tx.randomShowEnabled
-        ctx.tx.setRandomShow(enabled: next, intervalMs: showMilliseconds(intervalValue(ctx)))
-    }
-
-    fileprivate static func showMilliseconds(_ value: Double) -> Int {
-        if !value.isFinite { return 3000 }
-        let bounded: Double = min(max(value, 0), 3_600_000)
-        return Int(bounded)
     }
 
     /// SettingSlider.snap: the nearest multiple of step (halves up), kept inside the range.
@@ -1439,8 +1403,6 @@ extension VFDLabScreen {
         let undoTo: String = ui.string(VFDLabKeys.segmentUndoTo)
         let undoAvailable: Bool = ui.has(VFDLabKeys.segmentUndo) && !undoTo.isEmpty && undoTo == built
         let classified: ClassifiedPacket? = MagicClassifier.classify(HexUtils.canonicalHex(st.hex))
-        let intervalDragging: Bool = ui.bool(VFDLabKeys.intervalDrag)
-        let interval: Double = intervalValue(ctx)
         return VFDLabModel(
             ui: ui,
             state: st,
@@ -1461,9 +1423,6 @@ extension VFDLabScreen {
             pingHex: ui.string(VFDLabKeys.ping, default: PacketBuilder.wakeupPing),
             inspectorOpen: ui.bool(VFDLabKeys.inspector),
             themesCollapsed: ui.storedBool(VFDLabKeys.themesCollapsed, default: true),
-            intervalMs: interval,
-            intervalDragging: intervalDragging,
-            intervalDraft: ui.double(VFDLabKeys.intervalDraft, default: interval),
             token: ui.string(VFDLabKeys.token)
         )
     }
@@ -1526,7 +1485,13 @@ extension VFDLabScreen {
         let top: Int = y + 1
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
-        bandFace(fb, c, faceTop, hex, ctx.time)
+        if MapPrefs.standardBand {
+            // SETTINGS → BAND PREVIEW: STANDARD: the smooth SwiftUI face sits over these cells. It
+            // takes no touches, so the tap and the hold below stay with the grid under it.
+            ctx.embed(id: VFDEmbedID.bandFace, c, faceTop, face, face, payload: hex)
+        } else {
+            bandFace(fb, c, faceTop, hex, ctx.time)
+        }
         // Tapping the band display sends the Lab's packet.
         VFDW.tap(fb, c, faceTop, face, face, "preview:send", action: {
             VFDLabScreen.sendPacket(ctx)
@@ -3537,9 +3502,6 @@ extension VFDLabScreen {
         if kind.hasPrefix("colour:") {
             return colourPage(ctx, fb, L, m, kind, c, top, w)
         }
-        if kind == "showtune" {
-            return showTunePage(ctx, fb, L, m, c, top, w)
-        }
         if kind == "longeffect" {
             return longEffectPage(ctx, fb, L, m, c, top, w)
         }
@@ -4237,105 +4199,6 @@ extension VFDLabScreen {
         return top + VFDW.ctrlH + VFDW.gap + 2
     }
 
-    // MARK: Tune the show
-
-    fileprivate static func saveShowOptions(_ ctx: VFDContext, _ options: BandShowOptions) {
-        BandShowOptions.save(options)
-        ctx.redraw()
-    }
-
-    /// TUNE THE SHOW: which kinds of effect the random show may make, no flashing, how fast, and
-    /// "only these colours" as a grid of the 29 palette colours to tap in and out.
-    fileprivate static func showTunePage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
-                                         _ c: Int, _ top: Int, _ w: Int) -> Int {
-        let options: BandShowOptions = BandShowOptions.load()
-        var y: Int = subPageHeader(ctx, fb, c, top, w, "TUNE THE SHOW")
-        y = note(fb, c, y, w, "What the random light show may make. Now: " + options.summary + ".", VFDInk.text)
-        if !options.isEverything {
-            ghostButton(fb, c, y, "ALLOW EVERYTHING", action: {
-                VFDLabScreen.saveShowOptions(ctx, BandShowOptions.all)
-            })
-            y += VFDW.ctrlH + VFDW.gap
-        }
-        y = VFDW.label(fb, L, c, y, w, "KINDS OF EFFECT", color: VFDInk.highlight)
-        for kind in BandShowOptions.Kind.allCases {
-            let which: BandShowOptions.Kind = kind
-            let on: Bool = options.allows(which)
-            y = VFDW.toggle(fb, L, c, y, w, which.label, on, name: "toggle:SHOW KIND " + which.rawValue,
-                            labelColor: on ? VFDInk.highlight : VFDInk.dim, action: {
-                                VFDLabScreen.saveShowOptions(ctx, options.setting(which, !on))
-                            })
-        }
-        if options.allowedBases.isEmpty {
-            y = note(fb, c, y, w, "Every kind is off: the show plays steady colours.")
-        }
-        y = VFDW.label(fb, L, c, y, w, "FLASHING", color: VFDInk.highlight)
-        let calm: Bool = options.noFlashing
-        y = VFDW.toggle(fb, L, c, y, w, "NO FLASHING", calm, name: "toggle:SHOW NO FLASHING",
-                        labelColor: calm ? VFDInk.highlight : VFDInk.dim, action: {
-                            var next: BandShowOptions = options
-                            next.noFlashing = !calm
-                            VFDLabScreen.saveShowOptions(ctx, next)
-                        })
-        var left: [String] = []
-        for id in BandShowOptions.flashingBuiltIns {
-            if let b = BandBlocks.builtIn(id) { left.append(b.name) }
-        }
-        for name in BandShowOptions.flashingRecipes { left.append(name) }
-        let leftOut: String = "Leaves out: " + left.joined(separator: ", ")
-        y = note(fb, c, y, w, leftOut + " — and anything else the band's engine shows going on and off twice a second or faster.")
-        y = VFDW.label(fb, L, c, y, w, "HOW FAST", color: VFDInk.highlight)
-        let speeds: [Int] = options.allowedSpeeds
-        for speed in 0..<4 {
-            let step: Int = speed
-            let on: Bool = speeds.contains(step)
-            let only: Bool = on && speeds.count == 1
-            let title: String = step < BandShowOptions.speedLabels.count ? BandShowOptions.speedLabels[step] : "Speed \(step)"
-            y = VFDW.toggle(fb, L, c, y, w, title, on, enabled: !only, name: "toggle:SHOW SPEED \(step)",
-                            labelColor: on ? VFDInk.highlight : VFDInk.dim, action: {
-                                VFDLabScreen.saveShowOptions(ctx, options.togglingSpeed(step))
-                            })
-        }
-        y = note(fb, c, y, w, "The time one frame lasts; a pass is 30 frames. At least one stays on.")
-        y = VFDW.label(fb, L, c, y, w, "ONLY THESE COLOURS", color: VFDInk.highlight)
-        let picked: [Int] = options.restrictsColours ? options.allowedColours : []
-        var words: String = "None picked: the show uses every colour. Tap colours to keep it to them."
-        if !picked.isEmpty {
-            words = "\(picked.count) picked. Effects that bring their own colours, and RGB, are left out."
-        }
-        y = note(fb, c, y, w, words, picked.isEmpty ? VFDInk.dim : VFDInk.text)
-        let cols: Int = 8
-        let gap: Int = 3
-        let bw: Int = (w - (cols - 1) * gap) / cols
-        let bh: Int = bw + 10
-        for i in 0..<BandShowOptions.colourCount {
-            let index: Int = i
-            let x: Int = c + (i % cols) * (bw + gap)
-            let ty: Int = y + (i / cols) * (bh + gap)
-            let code: String = String(format: "%02X", i)
-            let on: Bool = picked.contains(index)
-            fb.fill(x, ty, bw, bw, fb.rgb(VFDColors.starlightGlow(i)))
-            if on {
-                fb.box(x - 1, ty - 1, bw + 2, bh + 1, VFDInk.highlight)
-            }
-            fb.text(VFDW.cx(x, bw, code), ty + bw + 2, code, .small, on ? VFDInk.highlight : VFDInk.dim)
-            VFDW.tap(fb, x, ty, bw, bh, "showcolour:\(i)", action: {
-                VFDLabScreen.saveShowOptions(ctx, options.togglingColour(index))
-            })
-        }
-        let rows: Int = (BandShowOptions.colourCount + cols - 1) / cols
-        y += rows * (bh + gap) + VFDW.gap
-        if !picked.isEmpty {
-            ghostButton(fb, c, y, "EVERY COLOUR", action: {
-                var next: BandShowOptions = options
-                next.palette = []
-                VFDLabScreen.saveShowOptions(ctx, next)
-            })
-            y += VFDW.ctrlH + VFDW.gap
-        }
-        return y + VFDW.gap
-    }
-
     // MARK: Gradients as strips of colour
 
     /// A palette entry as a screen colour; nil for "off" (1D) and the entries that are not a colour.
@@ -4907,90 +4770,11 @@ extension VFDLabScreen {
     fileprivate static func extrasGroup(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                         _ c: Int, _ top: Int, _ w: Int) -> Int {
         var y: Int = hairline(fb, c, top, w)
-        y = randomShow(ctx, fb, L, m, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w)
-        y = controlsSection(ctx, fb, L, m, c, y, w)
+        // The random light show, its interval and TUNE THE SHOW live on the IMAGINE tab.
+        y = controlsSection(ctx, fb, L, m, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w)
         y = presetsSection(ctx, fb, L, m, c, y, w)
         y = mbleSection(ctx, fb, L, m, c, y, w)
         return themesSection(ctx, fb, L, m, c, y, w)
-    }
-
-    /// RANDOM LIGHT SHOW: the text, INTERVAL MS (SettingSlider 500...30000 step 250, committed on
-    /// release), START / STOP SHOW and the current packet's label while it runs.
-    fileprivate static func randomShow(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
-                                       _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = VFDW.section(fb, L, c, top, w, "RANDOM LIGHT SHOW")
-        y = note(fb, c, y, w, VFDLabCopy.showText)
-        y = pickerRow(fb, c, y, w, "TUNE THE SHOW", BandShowOptions.load().summary, action: {
-            VFDLabScreen.openSubPage(ctx, "showtune")
-        })
-        y = intervalSlider(ctx, fb, L, m, c, y, w)
-        let running: Bool = ctx.tx.randomShowEnabled
-        let lab: String = running ? "STOP SHOW" : "START SHOW"
-        let bw: Int = VFDText.width(lab) + 12
-        VFDW.button(fb, L, c, y + 1, bw, lab, primary: true, action: {
-            VFDLabScreen.toggleShow(ctx)
-        })
-        if running {
-            let current: String = ctx.tx.randomShowLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown: String = current.isEmpty ? "Rolling the dice…" : ctx.tx.randomShowLabel
-            fb.textFit(c + bw + 8, y + 1 + VFDW.ctrlText, VFDW.upper(shown), w - bw - 8, .small, VFDInk.highlight)
-        }
-        y += 1 + VFDW.ctrlH + VFDW.gap
-        let whenEnds: Bool = ctx.tx.showWhenEffectEnds
-        y = VFDW.toggle(fb, L, c, y, w, "NEXT WHEN EFFECT ENDS", whenEnds, name: "toggle:SHOW WHEN ENDS",
-                        labelColor: whenEnds ? VFDInk.highlight : VFDInk.dim, action: {
-                            ctx.tx.setShowWhenEffectEnds(!ctx.tx.showWhenEffectEnds)
-                        })
-        let buzzes: Bool = ctx.tx.showBuzzEnabled
-        return VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", buzzes, name: "toggle:SHOW BUZZES",
-                           labelColor: buzzes ? VFDInk.highlight : VFDInk.dim, action: {
-                               ctx.tx.setShowBuzz(!ctx.tx.showBuzzEnabled)
-                           })
-    }
-
-    fileprivate static func intervalSlider(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout,
-                                           _ m: VFDLabModel, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        let ui: VFDUIState = m.ui
-        let low: Double = 500
-        let high: Double = 30000
-        let step: Double = 250
-        let value: Double = m.intervalMs
-        let raw: Double = m.intervalDragging ? m.intervalDraft : value
-        let shown: Double = snap(raw, low, high, step)
-        let frac: Double = (shown - low) / (high - low)
-        let valueText: String = String(Int(shown.rounded()))
-        let end: Int = VFDW.slider(fb, L, c, top, w, "INTERVAL MS", valueText, frac, hint: VFDLabCopy.intervalHint,
-                                   name: "slider:INTERVAL", canDec: value > low, canInc: value < high,
-                                   onDec: {
-                                       ui.setBool(VFDLabKeys.intervalDrag, false)
-                                       let next: Double = VFDLabScreen.snap(value - step, low, high, step)
-                                       VFDLabScreen.commitInterval(ctx, next)
-                                   },
-                                   onInc: {
-                                       ui.setBool(VFDLabKeys.intervalDrag, false)
-                                       let next: Double = VFDLabScreen.snap(value + step, low, high, step)
-                                       VFDLabScreen.commitInterval(ctx, next)
-                                   })
-        // The bar's drag: the value follows the finger and is committed on release.
-        let barRow: Int = VFDW.groupTop(L, top) + VFDW.labelH
-        let bx: Int = c + VFDW.stepW + 4
-        let bw: Int = w - 2 * (VFDW.stepW + 4)
-        VFDW.tap(fb, bx - 2, barRow, bw + 4, VFDW.ctrlH, "slider:INTERVAL:bar",
-                 drag: { (fraction: Double, ended: Bool) -> Void in
-                     let span: Double = Double(bw + 4)
-                     let barW: Double = Double(max(1, bw))
-                     let pos: Double = (fraction * span - 2.0) / barW
-                     let f: Double = min(max(pos, 0.0), 1.0)
-                     let ms: Double = low + f * (high - low)
-                     if ended {
-                         ui.setBool(VFDLabKeys.intervalDrag, false)
-                         VFDLabScreen.commitInterval(ctx, VFDLabScreen.snap(ms, low, high, step))
-                     } else {
-                         ui.setDouble(VFDLabKeys.intervalDraft, ms)
-                         ui.setBool(VFDLabKeys.intervalDrag, true)
-                     }
-                 })
-        return end
     }
 
     /// MY PRESETS (n): one row per user preset (tap loads it, the bin deletes it after a confirm,

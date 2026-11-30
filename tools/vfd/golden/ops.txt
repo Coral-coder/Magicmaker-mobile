@@ -1047,7 +1047,7 @@ tab_label	wand
 tab_label	auto
 tab_label	link
 tab_label	logs
-tab_label	map
+tab_label	imagine
 tab_label	diag
 tab_label	lab
 tab_label	settings
@@ -1091,7 +1091,7 @@ state
 end_frame
 checkpoint
 clear	0
-frame	map	MAP	 | | MM/RF | | RX:1 | 	1	\N	1	12	\N
+frame	imagine	IMAGINE	 | | MM/RF | | RX:1 | 	1	\N	1	12	\N
 state
 end_frame
 checkpoint
@@ -1196,7 +1196,7 @@ clear	0
 tab_bar	logs
 checkpoint
 clear	0
-tab_bar	map
+tab_bar	imagine
 checkpoint
 clear	0
 tab_bar	diag
@@ -3261,7 +3261,7 @@ tab_label	wand
 tab_label	auto
 tab_label	link
 tab_label	logs
-tab_label	map
+tab_label	imagine
 tab_label	diag
 tab_label	lab
 tab_label	settings
@@ -3305,7 +3305,7 @@ state
 end_frame
 checkpoint
 clear	0
-frame	map	MAP	 | | MM/RF | | RX:1 | 	1	\N	1	12	\N
+frame	imagine	IMAGINE	 | | MM/RF | | RX:1 | 	1	\N	1	12	\N
 state
 end_frame
 checkpoint
@@ -3410,7 +3410,7 @@ clear	0
 tab_bar	logs
 checkpoint
 clear	0
-tab_bar	map
+tab_bar	imagine
 checkpoint
 clear	0
 tab_bar	diag

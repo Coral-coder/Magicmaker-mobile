@@ -65,6 +65,8 @@ struct SettingsScreen: View {
                 header
                 SettingsAppearanceSection()
                     .padding(.top, 8)
+                SettingsMapSection()
+                    .padding(.top, 8)
                 transmissionSection
                 SettingsScanFilterSection(onChange: { on in scanFilterChanged(on) })
                     .padding(.top, 8)
@@ -471,6 +473,10 @@ struct SettingsScreen: View {
 /// with the system colour picker. Both themes read these from `VFDSettings`.
 private struct SettingsAppearanceSection: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
+    /// VFD theme only: the standard view inside the grid (the street map in DIAG, the smooth band
+    /// face in the Lab). Both off by default.
+    @AppStorage(MapPrefs.standardMapKey) private var standardMap: Bool = false
+    @AppStorage(MapPrefs.standardBandKey) private var standardBand: Bool = false
 
     init() {}
 
@@ -487,6 +493,24 @@ private struct SettingsAppearanceSection: View {
                 baseColourBlock
                     .padding(.top, 4)
             }
+            standardLookRow(standardMap ? "VFD MAP: STANDARD STREET MAP: ON" : "VFD MAP: STANDARD STREET MAP: OFF",
+                            isOn: $standardMap, accessibility: "VFD theme shows the standard street map")
+                .padding(.top, 4)
+            standardLookRow(standardBand ? "VFD BAND PREVIEW: STANDARD (SMOOTH): ON" : "VFD BAND PREVIEW: STANDARD (SMOOTH): OFF",
+                            isOn: $standardBand, accessibility: "VFD theme shows the smooth band preview")
+        }
+    }
+
+    private func standardLookRow(_ text: String, isOn: Binding<Bool>, accessibility: String) -> some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(isOn.wrappedValue ? MMTheme.cyan : MMTheme.textDim)
+            Spacer(minLength: 4)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(MMTheme.cyan)
+                .accessibilityLabel(accessibility)
         }
     }
 
@@ -553,6 +577,58 @@ private struct SettingsAppearanceSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(traits)
+    }
+}
+
+// MARK: - Map
+
+/// MAP: the capture map's heatmap (the map is a section of DIAG): on / off, what the heat stands
+/// for and how far one cell spreads. Both themes' maps follow these (`MapPrefs`).
+private struct SettingsMapSection: View {
+    @AppStorage(MapPrefs.heatOnKey) private var heatOn: Bool = MapPrefs.heatOnDefault
+    @AppStorage(MapPrefs.heatByKey) private var heatByRaw: String = MapHeatMetric.packets.rawValue
+    @AppStorage(MapPrefs.heatRadiusKey) private var heatRadiusRaw: String = MapHeatRadius.medium.rawValue
+
+    init() {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("MAP")
+                .font(MMTheme.techHeader())
+                .foregroundStyle(MMTheme.cyan)
+            HStack(spacing: 6) {
+                Text(heatOn ? "HEATMAP: ON" : "HEATMAP: OFF")
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(heatOn ? MMTheme.cyan : MMTheme.textDim)
+                Spacer(minLength: 4)
+                Toggle("", isOn: $heatOn)
+                    .labelsHidden()
+                    .tint(MMTheme.cyan)
+                    .accessibilityLabel("Heatmap on the capture map")
+            }
+            Text("HEAT BY")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            Picker("HEAT BY", selection: $heatByRaw) {
+                ForEach(MapHeatMetric.allCases, id: \.rawValue) { metric in
+                    Text(metric.label).tag(metric.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text("RADIUS")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            Picker("RADIUS", selection: $heatRadiusRaw) {
+                ForEach(MapHeatRadius.allCases, id: \.rawValue) { radius in
+                    Text(radius.label).tag(radius.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text("The map is in DIAG. By packets: how many were heard at a spot. By signal: how strong the best one was.")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

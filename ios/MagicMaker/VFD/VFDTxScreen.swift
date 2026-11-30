@@ -10,6 +10,8 @@ import UIKit
 /// own scroll region with the header of the section at the top pinned under the divider.
 /// Rows: tap sends, hold opens the packet menu, swipe left deletes, swipe right recategorizes,
 /// exactly as TxScreen's PacketRow / packetSwipeActions / packetActionSheet do.
+/// PLAYLIST opens the show playlist as a page over the controls (also reached from the IMAGINE
+/// tab, which has the show itself, its history and MORE LIKE THIS: VFDImagineScreen).
 @MainActor
 enum VFDTxScreen: VFDScreen {
     static let title: String = "TX"
@@ -42,18 +44,8 @@ enum VFDTxScreen: VFDScreen {
         // The controls stay put (iOS keeps them above the List): undo any page scroll.
         let scroll: Int = -fb.originY
         fb.pushClip(0, L.contentTop + scroll, fb.cols, L.contentH, dy: scroll)
-        if ui.bool(VFDTxScreen.variationsOpenKey) {
-            VFDTxScreen.drawVariations(ctx, ui)
-            fb.popClip()
-            return nil
-        }
         if ui.bool(VFDTxScreen.playlistOpenKey) {
             VFDTxScreen.drawPlaylist(ctx, ui)
-            fb.popClip()
-            return nil
-        }
-        if ui.bool(VFDTxScreen.historyOpenKey) {
-            VFDTxScreen.drawHistory(ctx, ui)
             fb.popClip()
             return nil
         }
@@ -237,23 +229,11 @@ enum VFDTxScreen: VFDScreen {
             })
         }
         y += VFDW.ctrlH + VFDW.gap
-        // The show's effects, to send again or save to this library; next to it the playlist.
-        let made: Int = tx.showHistory.count
-        let historyEnd: Int = VFDW.menuButton(fb, L, c, y, tx.randomShowEnabled ? "SHOW HISTORY \(made) · SHOW ON" : "SHOW HISTORY \(made)",
-                        name: "menu:SHOWHISTORY", action: {
-            ui.setBool(VFDTxScreen.historyOpenKey, true)
-        })
+        // The show playlist (the show itself and its history are on the IMAGINE tab).
         let queued: Int = ctx.store.playlist().count
         let playlistLabel: String = tx.playlistEnabled ? "PLAYLIST \(queued) · ON" : "PLAYLIST \(queued)"
-        var playlistX: Int = historyEnd + 4
-        if playlistX + VFDText.width(playlistLabel) + 11 + 12 > c + w {
-            // No room beside SHOW HISTORY: on its own row under it.
-            y += VFDW.ctrlH + VFDW.gap
-            playlistX = c
-        }
-        VFDW.menuButton(fb, L, playlistX, y, playlistLabel, name: "menu:PLAYLIST", action: {
-            ui.setString(VFDTxScreen.playlistNoteKey, "")
-            ui.setBool(VFDTxScreen.playlistOpenKey, true)
+        VFDW.menuButton(fb, L, c, y, playlistLabel, name: "menu:PLAYLIST", action: {
+            VFDTxScreen.openPlaylist(ctx, returnTo: "")
         })
         y += VFDW.ctrlH + VFDW.gap
 
@@ -392,7 +372,7 @@ enum VFDTxScreen: VFDScreen {
     }
 
     /// Rows of r ..< r + h (drawing coordinates) inside the current clip.
-    fileprivate static func clippedRows(_ fb: VFDFrameBuffer, _ r: Int, _ h: Int) -> Int {
+    static func clippedRows(_ fb: VFDFrameBuffer, _ r: Int, _ h: Int) -> Int {
         let clip = fb.clipRect
         let top: Int = max(r + fb.originY, clip.r)
         let bottom: Int = min(r + h + fb.originY, clip.r + clip.h)
@@ -1064,11 +1044,12 @@ private struct VFDTxLayout {
 }
 
 
-// MARK: - Show history
+// MARK: - Band faces of effect rows
 
-/// Band timelines of the history rows, kept between frames.
+/// Band timelines of the effect rows (the playlist here; the history and the variations on the
+/// IMAGINE tab), kept between frames.
 @MainActor
-private final class VFDTxHistoryFaces {
+final class VFDTxHistoryFaces {
     static let shared: VFDTxHistoryFaces = VFDTxHistoryFaces()
     var timelines: [String: BandTimeline] = [:]
     var dark: Set<String> = []
@@ -1093,126 +1074,13 @@ private final class VFDTxHistoryFaces {
     }
 }
 
-extension VFDTxScreen {
-    static let historyOpenKey: String = "showHistoryOpen"
-    static let historyRegion: String = "showHistory"
-    static let historyNoteKey: String = "showHistoryNote"
-
-    /// SHOW HISTORY: every effect the show has made, newest first, in a list that scrolls about
-    /// ten rows at a time. Each row plays its effect; a tap sends it, SAVE puts it in the library.
-    fileprivate static func drawHistory(_ ctx: VFDContext, _ ui: VFDUIState) {
-        let fb: VFDFrameBuffer = ctx.fb
-        let L: VFDLayout = ctx.L
-        let tx: TxEngine = ctx.tx
-        let c: Int = L.left
-        let w: Int = L.width
-        var y: Int = L.contentTop
-        y = VFDW.buttons(fb, L, c, y, w, ["← BACK", tx.randomShowEnabled ? "STOP SHOW" : "START SHOW", "CLEAR"], equal: false,
-                         onSelect: { (index: Int) in
-            if index == 0 {
-                ui.setBool(VFDTxScreen.historyOpenKey, false)
-            } else if index == 1 {
-                tx.setRandomShow(enabled: !tx.randomShowEnabled, intervalMs: nil)
-            } else {
-                ctx.confirm(title: "CLEAR THE SHOW HISTORY?", message: "Saved presets stay in the library.",
-                            confirmLabel: "CLEAR", destructive: true) {
-                    tx.clearShowHistory()
-                }
-            }
-        })
-        y = VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", tx.showBuzzEnabled, name: "toggle:SHOW BUZZES",
-                        labelColor: tx.showBuzzEnabled ? VFDInk.highlight : VFDInk.dim, action: {
-                            tx.setShowBuzz(!tx.showBuzzEnabled)
-                        })
-        y = VFDW.toggle(fb, L, c, y, w, "NEXT WHEN EFFECT ENDS", tx.showWhenEffectEnds, name: "toggle:SHOW WHEN ENDS",
-                        labelColor: tx.showWhenEffectEnds ? VFDInk.highlight : VFDInk.dim, action: {
-                            tx.setShowWhenEffectEnds(!tx.showWhenEffectEnds)
-                        })
-        let note: String = ui.string(VFDTxScreen.historyNoteKey)
-        let head: String = note.isEmpty ? "HISTORY · \(tx.showHistory.count) · TAP SENDS · MENU: MORE LIKE IT" : VFDW.upper(note)
-        fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)
-        y += VFDW.line + 2
-        fb.hline(c, y, w, VFDInk.dim)
-        let listTop: Int = y + 1
-        let viewH: Int = L.contentBottom - listTop
-        if viewH <= 0 { return }
-        let items: [ShowHistoryEntry] = tx.showHistory
-        if items.isEmpty {
-            fb.text(c, listTop + 4, "NOTHING YET — START THE SHOW", .small, VFDInk.dim)
-            fb.text(c, listTop + 4 + VFDW.line, "EVERY EFFECT IT MAKES LANDS HERE", .small, VFDInk.dim)
-            return
-        }
-        // Ten rows fill the window; never smaller than a face needs.
-        let rowH: Int = max(19, viewH / 10)
-        let total: Int = items.count * rowH
-        let s: Int = ctx.scroll(VFDTxScreen.historyRegion, limit: total - viewH)
-        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
-        fb.scrollRegion(id: VFDTxScreen.historyRegion, 0, listTop, fb.cols, viewH, contentRows: total - viewH + shownRows)
-        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
-        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
-        let saveW: Int = VFDText.width("SAVE") + 8
-        // [MENU] [SAVE] at the row's right edge.
-        let menuW: Int = VFDText.width("MENU") + 8
-        let sideW: Int = saveW + 2 + menuW
-        var index: Int = 0
-        for item in items {
-            let ry: Int = listTop + index * rowH
-            let screenTop: Int = ry - s
-            if screenTop + rowH > listTop && screenTop < listTop + viewH {
-                let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
-                VFDTxScreen.drawFace(fb, c + 1, ry + 1, leds, size: min(19, rowH - 2))
-                let tx0: Int = c + 22
-                let room: Int = w - 22 - sideW - 4
-                var label: String = VFDW.upper(item.label)
-                if label.hasPrefix("SHOW: ") { label = String(label.dropFirst(6)) }
-                let lw: Int = VFDText.width(label)
-                let ty: Int = ry + (rowH - 7) / 2
-                if lw <= room {
-                    fb.text(tx0, ty, label, .small, VFDInk.text)
-                } else {
-                    let period: Int = lw + 14
-                    let shift: Int = Int(ctx.time * 18.0) % period
-                    fb.pushClip(tx0, ty - 1, room, VFDW.line + 1)
-                    fb.text(tx0 - shift, ty, label, .small, VFDInk.text)
-                    fb.text(tx0 - shift + period, ty, label, .small, VFDInk.text)
-                    fb.popClip()
-                }
-                let picked: ShowHistoryEntry = item
-                fb.tap(c, ry, w - sideW - 2, rowH, name: "history:\(item.id)", action: {
-                    tx.transmit(hex: picked.hex, label: picked.label)
-                    ui.setString(VFDTxScreen.historyNoteKey, "SENT: " + picked.label)
-                }, long: {
-                    VFDTxScreen.showHistoryActions(ctx, ui, picked)
-                })
-                let mx: Int = c + w - sideW
-                fb.box(mx, ry + (rowH - 11) / 2, menuW, 11, VFDInk.dim)
-                fb.text(mx + 4, ry + (rowH - 11) / 2 + 2, "MENU", .small, VFDInk.text)
-                fb.tap(mx, ry, menuW + 1, rowH, name: "history:menu:\(item.id)", action: {
-                    VFDTxScreen.showHistoryActions(ctx, ui, picked)
-                })
-                let sx: Int = c + w - saveW
-                fb.box(sx, ry + (rowH - 11) / 2, saveW, 11, VFDInk.dim)
-                fb.text(sx + 4, ry + (rowH - 11) / 2 + 2, "SAVE", .small, VFDInk.highlight)
-                fb.tap(sx, ry, saveW, rowH, name: "history:save:\(item.id)", action: {
-                    VFDTxScreen.saveToLibrary(ctx, ui, label: picked.label, hex: picked.hex,
-                                              noteKey: VFDTxScreen.historyNoteKey)
-                })
-                fb.hline(c, ry + rowH - 1, w, VFDInk.dim)
-            }
-            index += 1
-        }
-        fb.popClip()
-        VFDW.listScrollbar(fb, listTop, viewH, total, s)
-        fb.wantsAnimation = true
-    }
-}
-
-// MARK: - Shared row pieces and actions of the history, playlist and variation pages
+// MARK: - Shared row pieces and actions of the playlist page here and of the IMAGINE tab's history
+// and variation pages (VFDImagineScreen.swift)
 
 extension VFDTxScreen {
     /// The band face of the history rows at (x, y): the Lab's diffused face at `size`, or five
     /// LED discs for the dots style.
-    fileprivate static func drawFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], size: Int) {
+    static func drawFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], size: Int) {
         if VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style, size: size) { return }
         let spots: [(c: Int, r: Int)] = [(1, 1), (2, 0), (2, 2), (0, 2), (0, 0)]
         var z: Int = 0
@@ -1229,7 +1097,7 @@ extension VFDTxScreen {
     }
 
     /// A label at (x, y) in `room` columns: as it is when it fits, else scrolling round.
-    fileprivate static func drawRunningLabel(_ ctx: VFDContext, _ x: Int, _ y: Int, _ label: String, room: Int,
+    static func drawRunningLabel(_ ctx: VFDContext, _ x: Int, _ y: Int, _ label: String, room: Int,
                                              _ color: UInt8) {
         let fb: VFDFrameBuffer = ctx.fb
         if room <= 0 { return }
@@ -1247,20 +1115,20 @@ extension VFDTxScreen {
     }
 
     /// A show effect's label without the show's "Show: " in front.
-    fileprivate static func plainLabel(_ label: String) -> String {
+    static func plainLabel(_ label: String) -> String {
         if label.hasPrefix("Show: ") { return String(label.dropFirst(6)) }
         return label
     }
 
     /// Saves an effect as a preset of the library; the page's note line says how it went.
-    fileprivate static func saveToLibrary(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
+    static func saveToLibrary(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
         let name: String = VFDTxScreen.plainLabel(label)
         let refusal: String? = ctx.store.saveCustomPreset(label: name, hex: hex)
         ui.setString(noteKey, refusal ?? ("SAVED TO THE LIBRARY: " + name))
     }
 
     /// Adds an effect at the end of the show playlist; the page's note line says how it went.
-    fileprivate static func addToPlaylist(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
+    static func addToPlaylist(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
         let name: String = VFDTxScreen.plainLabel(label)
         let refusal: String? = ctx.store.addToPlaylist(label: name, hex: hex)
         let count: Int = ctx.store.playlist().count
@@ -1268,7 +1136,7 @@ extension VFDTxScreen {
     }
 
     /// SHARE AS QR: a sheet with the effect's link as a QR code and the system share sheet.
-    fileprivate static func share(_ ctx: VFDContext, label: String, hex: String) {
+    static func share(_ ctx: VFDContext, label: String, hex: String) {
         let name: String = VFDTxScreen.plainLabel(label)
         let link: String = EffectLink.encode(label: name, hex: hex)
         let image: UIImage? = VFDTxQR.image(link)
@@ -1305,33 +1173,6 @@ extension VFDTxScreen {
         })
     }
 
-    /// A history row's menu: SEND, MORE LIKE THIS, ADD TO PLAYLIST, SAVE, SHARE AS QR, REMOVE.
-    fileprivate static func showHistoryActions(_ ctx: VFDContext, _ ui: VFDUIState, _ entry: ShowHistoryEntry) {
-        let tx: TxEngine = ctx.tx
-        let noteKey: String = VFDTxScreen.historyNoteKey
-        let items: [VFDMenuItem] = [
-            VFDMenuItem("Send", action: {
-                tx.transmit(hex: entry.hex, label: entry.label)
-                ui.setString(noteKey, "SENT: " + entry.label)
-            }),
-            VFDMenuItem("More like this", action: {
-                VFDTxScreen.openVariations(ctx, ui, label: entry.label, hex: entry.hex)
-            }),
-            VFDMenuItem("Add to playlist", action: {
-                VFDTxScreen.addToPlaylist(ctx, ui, label: entry.label, hex: entry.hex, noteKey: noteKey)
-            }),
-            VFDMenuItem("Save to library", action: {
-                VFDTxScreen.saveToLibrary(ctx, ui, label: entry.label, hex: entry.hex, noteKey: noteKey)
-            }),
-            VFDMenuItem("Share as QR", action: {
-                VFDTxScreen.share(ctx, label: entry.label, hex: entry.hex)
-            }),
-            VFDMenuItem("Remove from history", destructive: true, action: {
-                tx.removeShowHistory(entry.id)
-            }),
-        ]
-        ctx.menu(title: VFDTxScreen.plainLabel(entry.label), items: items)
-    }
 }
 
 // MARK: - Show playlist
@@ -1340,6 +1181,31 @@ extension VFDTxScreen {
     static let playlistOpenKey: String = "playlistOpen"
     static let playlistRegion: String = "playlist"
     static let playlistNoteKey: String = "playlistNote"
+    /// The tab the playlist was opened from when that was not TX ("imagine"): ← BACK goes back
+    /// there. "" = opened here.
+    static let playlistReturnKey: String = "playlistReturn"
+
+    /// Opens the PLAYLIST page (it lives on the TX tab). From another tab (`returnTo` = that tab's
+    /// key, e.g. IMAGINE's PLAYLIST button) the TX tab is shown and ← BACK returns there.
+    static func openPlaylist(_ ctx: VFDContext, returnTo: String) {
+        let ui: VFDUIState = ctx.uiState(for: "tx")
+        ui.setString(VFDTxScreen.playlistNoteKey, "")
+        ui.setString(VFDTxScreen.playlistReturnKey, returnTo)
+        ui.setBool(VFDTxScreen.playlistOpenKey, true)
+        if !returnTo.isEmpty {
+            ctx.selectTab("tx")
+        }
+    }
+
+    /// ← BACK on the PLAYLIST page: the TX controls, or the tab it was opened from.
+    fileprivate static func closePlaylist(_ ctx: VFDContext, _ ui: VFDUIState) {
+        let returnTo: String = ui.string(VFDTxScreen.playlistReturnKey)
+        ui.setString(VFDTxScreen.playlistReturnKey, "")
+        ui.setBool(VFDTxScreen.playlistOpenKey, false)
+        if !returnTo.isEmpty {
+            ctx.selectTab(returnTo)
+        }
+    }
 
     /// PLAYLIST: saved effects in order, each with its own time. Each row plays its effect; a
     /// tap opens the row's menu (play from here, its time, up, down, remove).
@@ -1357,7 +1223,7 @@ extension VFDTxScreen {
                          primary: playing ? 1 : nil, enabled: [true, playing || !items.isEmpty, !items.isEmpty], equal: false,
                          onSelect: { (index: Int) in
             if index == 0 {
-                ui.setBool(VFDTxScreen.playlistOpenKey, false)
+                VFDTxScreen.closePlaylist(ctx, ui)
             } else if index == 1 {
                 tx.setPlaylist(enabled: !tx.playlistEnabled, startAt: nil)
                 ui.setString(VFDTxScreen.playlistNoteKey, "")
@@ -1389,8 +1255,8 @@ extension VFDTxScreen {
         if viewH <= 0 { return }
         if items.isEmpty {
             fb.text(c, listTop + 4, "THE PLAYLIST IS EMPTY", .small, VFDInk.dim)
-            fb.text(c, listTop + 4 + VFDW.line, "HOLD A LIBRARY ROW, OR OPEN A", .small, VFDInk.dim)
-            fb.text(c, listTop + 4 + 2 * VFDW.line, "SHOW HISTORY ROW'S MENU:", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + VFDW.line, "HOLD A LIBRARY ROW, OR OPEN AN", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + 2 * VFDW.line, "IMAGINE HISTORY ROW'S MENU:", .small, VFDInk.dim)
             fb.text(c, listTop + 4 + 3 * VFDW.line, "ADD TO PLAYLIST", .small, VFDInk.highlight)
             return
         }
@@ -1509,150 +1375,6 @@ extension VFDTxScreen {
             })
         }))
         ctx.menu(title: "Time · " + entry.label, items: items, selected: selectedIndex)
-    }
-}
-
-// MARK: - More like this
-
-/// The variations on show: what they are of, and the set made last.
-@MainActor
-private final class VFDTxVariations {
-    static let shared: VFDTxVariations = VFDTxVariations()
-    static let count: Int = 12
-    var sourceLabel: String = ""
-    var sourceHex: String = ""
-    var items: [(label: String, hex: String)] = []
-    init() {}
-
-    func make(label: String, hex: String) {
-        sourceLabel = label
-        sourceHex = hex
-        items = BandVariations.of(hex, count: VFDTxVariations.count)
-    }
-}
-
-extension VFDTxScreen {
-    static let variationsOpenKey: String = "variationsOpen"
-    static let variationsRegion: String = "variations"
-    static let variationsNoteKey: String = "variationsNote"
-    /// The tile sent last (its index), -1 for none.
-    static let variationsSentKey: String = "variationsSent"
-
-    /// MORE LIKE THIS: makes the variations of an effect and opens their page.
-    fileprivate static func openVariations(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String) {
-        VFDTxVariations.shared.make(label: VFDTxScreen.plainLabel(label), hex: hex)
-        ctx.setScroll(VFDTxScreen.variationsRegion, 0)
-        ui.setString(VFDTxScreen.variationsNoteKey, "")
-        ui.setInt(VFDTxScreen.variationsSentKey, -1)
-        ui.setBool(VFDTxScreen.variationsOpenKey, true)
-    }
-
-    /// The variations of one effect as animated tiles, two to a row: a tap sends one, a hold
-    /// opens its menu (save, playlist, more like it, share).
-    fileprivate static func drawVariations(_ ctx: VFDContext, _ ui: VFDUIState) {
-        let fb: VFDFrameBuffer = ctx.fb
-        let L: VFDLayout = ctx.L
-        let tx: TxEngine = ctx.tx
-        let model: VFDTxVariations = VFDTxVariations.shared
-        let c: Int = L.left
-        let w: Int = L.width
-        var y: Int = L.contentTop
-        y = VFDW.buttons(fb, L, c, y, w, ["← BACK", "NEW SET", "ORIGINAL"], equal: false,
-                         onSelect: { (index: Int) in
-            if index == 0 {
-                ui.setBool(VFDTxScreen.variationsOpenKey, false)
-            } else if index == 1 {
-                model.make(label: model.sourceLabel, hex: model.sourceHex)
-                ui.setInt(VFDTxScreen.variationsSentKey, -1)
-                ui.setString(VFDTxScreen.variationsNoteKey, "")
-            } else {
-                tx.transmit(hex: model.sourceHex, label: model.sourceLabel)
-                ui.setInt(VFDTxScreen.variationsSentKey, -1)
-                ui.setString(VFDTxScreen.variationsNoteKey, "SENT THE ORIGINAL")
-            }
-        })
-        fb.textFit(c, y + 1, "LIKE: " + VFDW.upper(model.sourceLabel), w, .small, VFDInk.text)
-        y += VFDW.line
-        let note: String = ui.string(VFDTxScreen.variationsNoteKey)
-        let head: String = note.isEmpty ? "TAP SENDS · HOLD: SAVE, PLAYLIST, MORE" : VFDW.upper(note)
-        fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)
-        y += VFDW.line + 2
-        fb.hline(c, y, w, VFDInk.dim)
-        let listTop: Int = y + 1
-        let viewH: Int = L.contentBottom - listTop
-        if viewH <= 0 { return }
-        let items: [(label: String, hex: String)] = model.items
-        if items.isEmpty {
-            fb.text(c, listTop + 4, "NO VARIATIONS OF THIS ONE", .small, VFDInk.dim)
-            fb.text(c, listTop + 4 + VFDW.line, "IT CARRIES NO LIGHT EFFECT TO CHANGE", .small, VFDInk.dim)
-            return
-        }
-        // Two tiles to a row: the face, then the label on two lines beside it.
-        let gapX: Int = 4
-        let tileW: Int = VFDMath.floorDiv(w - gapX, 2)
-        let tileH: Int = 25
-        let rowCount: Int = (items.count + 1) / 2
-        let total: Int = rowCount * tileH
-        let s: Int = ctx.scroll(VFDTxScreen.variationsRegion, limit: total - viewH)
-        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
-        fb.scrollRegion(id: VFDTxScreen.variationsRegion, 0, listTop, fb.cols, viewH, contentRows: total - viewH + shownRows)
-        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
-        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
-        let sent: Int = ui.int(VFDTxScreen.variationsSentKey, default: -1)
-        var index: Int = 0
-        for item in items {
-            let tx0: Int = c + (index % 2) * (tileW + gapX)
-            let ty0: Int = listTop + (index / 2) * tileH
-            let screenTop: Int = ty0 - s
-            if screenTop + tileH > listTop && screenTop < listTop + viewH {
-                let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
-                VFDTxScreen.drawFace(fb, tx0 + 2, ty0 + 2, leds, size: 19)
-                let textX: Int = tx0 + 24
-                let lines: [String] = VFDText.wrap(VFDW.upper(item.label), tileW - 26)
-                var lineY: Int = ty0 + 3
-                for line in lines.prefix(2) {
-                    fb.text(textX, lineY, line, .small, index == sent ? VFDInk.highlight : VFDInk.text)
-                    lineY += VFDW.line - 1
-                }
-                fb.box(tx0, ty0, tileW, tileH - 2, index == sent ? VFDInk.highlight : VFDInk.dim)
-                let pickedLabel: String = item.label
-                let pickedHex: String = item.hex
-                let pickedIndex: Int = index
-                // Sent and saved under a name that says what it is a variation of.
-                let fullLabel: String = model.sourceLabel + " · " + pickedLabel
-                fb.tap(tx0, ty0, tileW, tileH - 2, name: "variation:\(index)", action: {
-                    tx.transmit(hex: pickedHex, label: fullLabel)
-                    ui.setInt(VFDTxScreen.variationsSentKey, pickedIndex)
-                    ui.setString(VFDTxScreen.variationsNoteKey, "SENT: " + pickedLabel)
-                }, long: {
-                    VFDTxScreen.showVariationActions(ctx, ui, label: fullLabel, hex: pickedHex)
-                })
-            }
-            index += 1
-        }
-        fb.popClip()
-        VFDW.listScrollbar(fb, listTop, viewH, total, s)
-        fb.wantsAnimation = true
-    }
-
-    /// A variation tile's menu: SAVE TO LIBRARY, ADD TO PLAYLIST, MORE LIKE THIS, SHARE AS QR.
-    fileprivate static func showVariationActions(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String) {
-        let noteKey: String = VFDTxScreen.variationsNoteKey
-        let items: [VFDMenuItem] = [
-            VFDMenuItem("Save to library", action: {
-                VFDTxScreen.saveToLibrary(ctx, ui, label: label, hex: hex, noteKey: noteKey)
-            }),
-            VFDMenuItem("Add to playlist", action: {
-                VFDTxScreen.addToPlaylist(ctx, ui, label: label, hex: hex, noteKey: noteKey)
-            }),
-            VFDMenuItem("More like this", action: {
-                VFDTxScreen.openVariations(ctx, ui, label: label, hex: hex)
-            }),
-            VFDMenuItem("Share as QR", action: {
-                VFDTxScreen.share(ctx, label: label, hex: hex)
-            }),
-        ]
-        ctx.menu(title: label, items: items)
     }
 }
 

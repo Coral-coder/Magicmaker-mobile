@@ -165,6 +165,9 @@
 		EAC69BF9AE8D27F0857CEFD2 /* EffectPlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */; };
 		BBC6AE7143191179E759E875 /* BandShowOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */; };
 		0EE79BBF56FD98FD30EC888B /* BandFaceRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CA25FA6A563B570D568645 /* BandFaceRender.swift */; };
+		0ACF1E398D3244765D1B7FE7 /* MapHeat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254133C1DC755A02C927D0A4 /* MapHeat.swift */; };
+		1FC5485E57E3738D59055010 /* VFDImagineScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */; };
+		DA06B7454247F82CFE8EB052 /* ImagineScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -335,6 +338,9 @@
 		C957025DCE40FAA6158E9AC4 /* EffectLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectLink.swift; sourceTree = "<group>"; };
 		AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectPlaylist.swift; sourceTree = "<group>"; };
 		7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandShowOptions.swift; sourceTree = "<group>"; };
+		254133C1DC755A02C927D0A4 /* MapHeat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapHeat.swift; sourceTree = "<group>"; };
+		B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDImagineScreen.swift; sourceTree = "<group>"; };
+		AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagineScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -395,6 +401,7 @@
 				C7D3F7FCC2CF2A6D8227803F /* VFDCore.swift */,
 				5C1D9ECD19FD3AF4B05ECE57 /* VFDContext.swift */,
 				E05852F20FFF48F6E50703BE /* VFDAutoScreen.swift */,
+				B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */,
 			);
 			path = VFD;
 			sourceTree = "<group>";
@@ -460,6 +467,7 @@
 				C957025DCE40FAA6158E9AC4 /* EffectLink.swift */,
 				AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */,
 				7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */,
+				254133C1DC755A02C927D0A4 /* MapHeat.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -558,6 +566,7 @@
 				D489FEE6491E8D9BAD8BEE71 /* LabComposerPanel.swift */,
 				5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */,
 				714463070976DB19C4C39545 /* BandBuzzPlayer.swift */,
+				AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -826,6 +835,9 @@
 				61C39885346095D39EF2ADBE /* EffectLink.swift in Sources */,
 				EAC69BF9AE8D27F0857CEFD2 /* EffectPlaylist.swift in Sources */,
 				BBC6AE7143191179E759E875 /* BandShowOptions.swift in Sources */,
+				0ACF1E398D3244765D1B7FE7 /* MapHeat.swift in Sources */,
+				1FC5485E57E3738D59055010 /* VFDImagineScreen.swift in Sources */,
+				DA06B7454247F82CFE8EB052 /* ImagineScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -4,10 +4,20 @@ import SwiftUI
 /// The ten tabs, in Android's order (`AppTab` in `MagicMakerScreens.kt`). LINK is the iPhone side
 /// of Android's RELAY tab. The raw values are the ids `AppViewModel.requestedTab` uses
 /// (`AppViewModel.labTabId` is "lab"). Shared with the VFD theme, whose tab bar uses the same keys.
+/// IMAGINE (the light show and its history) has the slot the MAP tab had; the map is a section of
+/// DIAG now.
 enum MainTab: String, CaseIterable, Identifiable {
-    case scan, tx, wand, auto, link, logs, map, diag, lab, settings
+    case scan, tx, wand, auto, link, logs, imagine, diag, lab, settings
 
     var id: String { rawValue }
+
+    /// The tab of a stored or requested id. "map" (the tab the map had before it moved into DIAG)
+    /// gives DIAG; an unknown id gives nil.
+    static func from(_ raw: String) -> MainTab? {
+        if let tab = MainTab(rawValue: raw) { return tab }
+        if raw == "map" { return MainTab.diag }
+        return nil
+    }
 
     var title: String {
         switch self {
@@ -17,7 +27,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .auto: return "AUTO"
         case .link: return "LINK"
         case .logs: return "LOGS"
-        case .map: return "MAP"
+        case .imagine: return "IMAGINE"
         case .diag: return "DIAG"
         case .lab: return "LAB"
         case .settings: return "SETTINGS"
@@ -32,7 +42,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .auto: return "bolt.circle"
         case .link: return "link"
         case .logs: return "clock.arrow.circlepath"
-        case .map: return "mappin.and.ellipse"
+        case .imagine: return "wand.and.stars"
         case .diag: return "waveform.path.ecg"
         case .lab: return "flask"
         case .settings: return "gearshape"
@@ -113,7 +123,7 @@ struct ContentView: View {
         case .auto: AutoScreen()
         case .link: LinkScreen()
         case .logs: LogsScreen()
-        case .map: MapScreen()
+        case .imagine: ImagineScreen()
         case .diag: DiagScreen()
         case .lab: LabScreen()
         case .settings: SettingsScreen()
@@ -153,7 +163,7 @@ struct ContentView: View {
     /// Another screen asked for a tab (Load in Lab asks for the Lab): show it, then clear the ask.
     private func followRequestedTab(_ requested: String?) {
         guard let requested else { return }
-        if let wanted = MainTab(rawValue: requested) {
+        if let wanted = MainTab.from(requested) {
             tab = wanted
         }
         vm.requestedTab = nil

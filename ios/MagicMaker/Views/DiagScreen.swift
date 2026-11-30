@@ -1,7 +1,8 @@
 import SwiftUI
 
-// DIAG tab: the iPhone's own radio, scan and link state, the crash log, and every broadcaster
-// heard with its packet count and signal. Port of Android `DiagnosticsTab` and `SourceRow` in
+// DIAG tab: the capture map (a folding section at the top: `MapPanel`, with its heatmap), the
+// iPhone's own radio, scan and link state, the crash log, and every broadcaster heard with its
+// packet count and signal. Port of Android `DiagnosticsTab` and `SourceRow` in
 // `MagicMakerScreens.kt`; the status block stands in for Android's telemetry line.
 
 /// Android shows the newest 4000 characters of the crash log.
@@ -15,6 +16,8 @@ struct DiagScreen: View {
     @State private var crashCollapsed: Bool = true
     @State private var crashLog: String = ""
     @State private var deleteRequest: DeleteRequest? = nil
+    /// The MAP section is folded (remembered; the VFD theme's DIAG screen shares it).
+    @AppStorage(MapPrefs.diagMapCollapsedKey) private var mapCollapsed: Bool = false
 
     init() {}
 
@@ -37,6 +40,13 @@ struct DiagScreen: View {
         let priority: [SourceStat] = sources.filter { $0.priority }
         let other: [SourceStat] = sources.filter { !$0.priority }
         return List {
+            mapHeaderRow
+                .mmListRow()
+            if !mapCollapsed {
+                MapPanel(style: .section)
+                    .frame(height: 360)
+                    .mmListRow()
+            }
             topRows(sourceCount: sources.count)
             if sources.isEmpty {
                 emptyRow
@@ -60,6 +70,30 @@ struct DiagScreen: View {
         }
         sourcesHeader(count: sourceCount)
             .mmListRow()
+    }
+
+    // MARK: Map
+
+    /// MAP with its chevron: a tap folds the map away and brings it back.
+    private var mapHeaderRow: some View {
+        Button {
+            mapCollapsed.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: mapCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(MMTheme.textDim)
+                    .frame(width: 12)
+                Text("MAP")
+                    .font(MMTheme.techHeader())
+                    .foregroundStyle(MMTheme.cyan)
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
     }
 
     // MARK: Crash log

@@ -4,7 +4,9 @@ import PhotosUI
 /// SETTINGS tab in the VFD theme, exactly as tools/vfd/screens/settings.py draws it, on the
 /// standard SettingsScreen's real values and actions: the screen note, APPEARANCE (THEME, then
 /// BASE COLOUR with the stored colour's hex on its label row and a true-colour swatch in every
-/// chip; CUSTOM opens the system colour picker in a sheet), TRANSMISSION SETTINGS (folds, under
+/// chip; CUSTOM opens the system colour picker in a sheet; then the two STANDARD LOOK INSIDE VFD
+/// switches: the street map in DIAG, the smooth band face in the Lab), BAND PREVIEW, MAP (the
+/// capture map's heatmap: on / off, HEAT BY, RADIUS), TRANSMISSION SETTINGS (folds, under
 /// the standard screen's preference key: relay note, TX MODE switch, BROADCAST STRENGTH, the WAKE
 /// SLICE / COMMAND BURST / STARLIGHT WAND sliders), SCAN FILTER, BACKGROUND, APPLE WATCH (the watch
 /// favourites, Watch/VFDWatchSection.swift), BOARD FIRMWARE (the
@@ -32,6 +34,7 @@ enum VFDSettingsScreen: VFDScreen {
         y = VFDW.textBlock(fb, L, c, y, w, headerNote, color: VFDInk.dim)
         y = appearance(ctx, c, y, w)
         y = bandPreview(ctx, c, y, w)
+        y = mapBlock(ctx, c, y, w)
         y = transmission(ctx, c, y, w)
         y = scanFilter(ctx, c, y, w)
         y = background(ctx, c, y, w)
@@ -62,7 +65,72 @@ enum VFDSettingsScreen: VFDScreen {
         let vw: Int = VFDText.width(hx)
         fb.text(c + w - vw, r, hx, .small, VFDInk.highlight)
         fb.textFit(c, r, "BASE COLOUR", w - vw - 6, .small, VFDInk.dim)
-        return baseChips(ctx, c, r + VFDW.labelH, w)
+        y = baseChips(ctx, c, r + VFDW.labelH, w)
+        return standardLooks(ctx, c, y, w)
+    }
+
+    /// The two places where this theme can show the standard theme's view inside the grid, both
+    /// off by default: the MapKit street map in DIAG's MAP section, and the smooth band face at
+    /// the top of the Lab.
+    static func standardLooks(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let ui: VFDUIState = ctx.ui
+        var y: Int = VFDW.label(fb, L, c, top, w, "STANDARD LOOK INSIDE VFD")
+        let mapStandard: Bool = MapPrefs.standardMap
+        y = VFDW.toggle(fb, L, c, y, w, "MAP: STANDARD STREET MAP", mapStandard, name: "toggle:MAP STANDARD",
+                        labelColor: mapStandard ? VFDInk.highlight : VFDInk.dim, action: {
+                            ui.setStoredBool(MapPrefs.standardMapKey, !MapPrefs.standardMap)
+                        })
+        let bandStandard: Bool = MapPrefs.standardBand
+        y = VFDW.toggle(fb, L, c, y, w, "BAND PREVIEW: STANDARD", bandStandard, name: "toggle:BAND STANDARD",
+                        labelColor: bandStandard ? VFDInk.highlight : VFDInk.dim, action: {
+                            ui.setStoredBool(MapPrefs.standardBandKey, !MapPrefs.standardBand)
+                        })
+        return VFDW.textBlock(fb, L, c, y, w, "ON: THE STREET MAP IN DIAG AND THE SMOOTH BAND FACE IN THE LAB, AS THE STANDARD THEME SHOWS THEM.",
+                              color: VFDInk.dim)
+    }
+
+    /// MAP: the heatmap of the capture map (DIAG → MAP), for both the dot-matrix plot and the
+    /// street map: on / off, what the heat stands for and how far one cell spreads.
+    static func mapBlock(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let ui: VFDUIState = ctx.ui
+        var y: Int = VFDW.section(fb, L, c, top, w, "MAP")
+        let heatOn: Bool = MapPrefs.heatOn
+        y = VFDW.toggle(fb, L, c, y, w, "HEATMAP", heatOn, name: "toggle:MAP HEATMAP",
+                        labelColor: heatOn ? VFDInk.highlight : VFDInk.dim, action: {
+                            ui.setStoredBool(MapPrefs.heatOnKey, !MapPrefs.heatOn)
+                        })
+        let metrics: [MapHeatMetric] = MapHeatMetric.allCases
+        var metricLabels: [String] = []
+        var metricIndex: Int? = nil
+        for metric in metrics {
+            if metric == MapPrefs.heatBy { metricIndex = metricLabels.count }
+            metricLabels.append(metric.label)
+        }
+        y = VFDW.options(fb, L, c, y, w, metricLabels, selected: metricIndex, label: "HEAT BY",
+                         name: "option:MAP HEAT BY", onSelect: { (index: Int) in
+                             if index >= 0 && index < metrics.count {
+                                 ui.setStoredString(MapPrefs.heatByKey, metrics[index].rawValue)
+                             }
+                         })
+        let radii: [MapHeatRadius] = MapHeatRadius.allCases
+        var radiusLabels: [String] = []
+        var radiusIndex: Int? = nil
+        for radius in radii {
+            if radius == MapPrefs.heatRadius { radiusIndex = radiusLabels.count }
+            radiusLabels.append(radius.label)
+        }
+        y = VFDW.options(fb, L, c, y, w, radiusLabels, selected: radiusIndex, label: "RADIUS",
+                         name: "option:MAP RADIUS", onSelect: { (index: Int) in
+                             if index >= 0 && index < radii.count {
+                                 ui.setStoredString(MapPrefs.heatRadiusKey, radii[index].rawValue)
+                             }
+                         })
+        return VFDW.textBlock(fb, L, c, y, w, "THE MAP IS IN DIAG. HEAT BY PACKETS: HOW MANY WERE HEARD AT A SPOT. BY SIGNAL: HOW STRONG THE BEST ONE WAS.",
+                              color: VFDInk.dim)
     }
 
     /// The BASE COLOUR chips: VFDW.options geometry with one extra glyph slot after "[" holding a
