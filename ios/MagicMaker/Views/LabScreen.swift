@@ -255,6 +255,7 @@ struct LabScreen: View {
 
     private func inspectorEdited(_ edited: String) {
         hex = edited
+        previewHex = edited
         store.saveLabHex(edited)
     }
 
@@ -281,6 +282,7 @@ struct LabScreen: View {
 
     private func loadPreset(_ preset: MagicPacket) {
         hex = preset.hex
+        previewHex = preset.hex
         label = preset.label
         store.saveLabHex(preset.hex)
         store.saveLabLabel(preset.label)

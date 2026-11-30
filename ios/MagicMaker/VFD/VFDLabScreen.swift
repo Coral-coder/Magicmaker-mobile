@@ -449,26 +449,16 @@ extension VFDLabScreen {
             st.hex = saved
             st.label = ctx.store.getLabLabel()
             st.preview = saved
-            if tick > 0 {
-                decodeInto(&st, saved, from: "received packet", extended: extendedOn(ui))
-            }
-            applyExtended(&st, extendedOn(ui))
-            let current: String = st.built
-            if !current.isEmpty {
-                st.preview = current
-            }
+            adopt(&st, saved)
         } else if ui.int(VFDLabKeys.sync, default: 0) != tick {
             let before: String = st.built
             let saved: String = ctx.store.getLabHex()
             st.hex = saved
             st.label = ctx.store.getLabLabel()
             st.preview = saved
-            if tick > 0 {
-                let decoded: Bool = decodeInto(&st, saved, from: "received packet", extended: extendedOn(ui))
-                let after: String = st.built
-                if decoded && after != before && !after.isEmpty {
-                    st.preview = after
-                }
+            adopt(&st, saved)
+            if tick > 0 && st.built != before {
+                st.loadMsg = "Loaded from another screen"
             }
         }
         // Extended switched off elsewhere (the standard theme): the Standard / Extended rule, as
@@ -726,6 +716,8 @@ extension VFDLabScreen {
         var st: VFDLabState = resolve(ctx)
         st.hex = preset.hex
         st.label = preset.label
+        adopt(&st, preset.hex)
+        st.loadMsg = "Loaded " + preset.label
         ctx.store.saveLabHex(preset.hex)
         ctx.store.saveLabLabel(preset.label)
         saveState(ctx, st)
@@ -2632,6 +2624,18 @@ private enum VFDLabHelp {
 extension VFDLabScreen {
     fileprivate static let composerPalette: [(Int, String)] = (0...0x1F).map { (i: Int) -> (Int, String) in
         (i, BandBlocks.colourLabel(i))
+    }
+
+    /// The builder takes `hex` as its packet (kept byte-for-byte) whenever something is loaded into
+    /// the Lab: a preset, a packet sent from another screen, the saved packet on first entry.
+    fileprivate static func adopt(_ st: inout VFDLabState, _ hex: String) {
+        let digits: String = hex.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }
+        if digits.count < 4 || digits.count % 2 != 0 { return }
+        let canonical: String = HexUtils.canonicalHex(digits)
+        st.type = LabPacketBuilder.LabPacketType.raw
+        st.rawHex = canonical
+        st.ledMask = 7
+        st.preview = canonical
     }
 
     /// The single way the builder changes its packet: the builder, the hex field, the preview and

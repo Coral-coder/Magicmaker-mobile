@@ -120,6 +120,7 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
             hex = hex,
             onHexChange = { built ->
                 hex = built
+                previewHex = built
                 app.store.saveLabHex(built)
             },
         )
@@ -171,6 +172,7 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
                         .fillMaxWidth()
                         .clickable {
                             hex = preset.hex
+                            previewHex = preset.hex
                             label = preset.label
                             app.store.saveLabHex(preset.hex)
                             app.store.saveLabLabel(preset.label)
