@@ -49,7 +49,7 @@ class VFDColorsAnimTest {
         // Half white over #090909: 0.5 * 255 + 0.5 * 9 = 132.
         assertEquals(VFDRGB(132, 132, 132), VFDColors.rgb(Color.White.copy(alpha = 0.5f)))
         assertEquals(VFDColors.rgb(starlightGlowColor(0x15)), VFDColors.starlightGlow(0x15))
-        assertEquals(VFDRGB(0xFF, 0x52, 0x52), VFDColors.starlightGlow(0x15))
+        assertEquals(VFDRGB(0xFF, 0x00, 0x00), VFDColors.starlightGlow(0x15))
         assertEquals(VFDColors.rgb(labSwatchColor(0x19)), VFDColors.labSwatch(0x19))
         assertEquals(VFDRGB(0xFF, 0x88, 0x00), VFDColors.rgb(0xFF8800))
     }

@@ -37,6 +37,13 @@ enum BandEngine {
         return BandRGB(r: UInt8(r), g: UInt8(g), b: UInt8(b))
     }
 
+    /// The colour palette index `index` MEANS (before the LED green correction) — what to show on a
+    /// screen and in labels. nil for the special indices, as `paletteColour`.
+    static func paletteIntended(_ index: Int) -> BandRGB? {
+        guard index >= 0 && index <= 0x1C, (index + 1) * 3 <= Tables.palette.count else { return nil }
+        return BandRGB(r: Tables.palette[index * 3], g: Tables.palette[index * 3 + 1], b: Tables.palette[index * 3 + 2])
+    }
+
     /// The frames the band plays for an E9 body, or nil when the band ignores it.
     static func render(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame])? {
         guard body.count >= 2 else { return nil }

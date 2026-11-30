@@ -27,7 +27,7 @@ private fun displayChannels(r: Double, g: Double, b: Double): Triple<Float, Floa
     val m: Double = maxOf(r, maxOf(g, b))
     if (m <= 0.0) return Triple(0f, 0f, 0f)
     val level: Double = m.pow(1.0 / 2.2)
-    fun ch(v: Double): Float = ((v / m).pow(1.35) * level).toFloat()
+    fun ch(v: Double): Float = ((v / m).pow(1.15) * level).toFloat()
     return Triple(ch(r), ch(g), ch(b))
 }
 
@@ -183,26 +183,7 @@ internal object BandLedAnimation {
 
 /** The wand glow colour of starlight palette index [index] (its low 5 bits), as StarlightWandView
  *  draws it and the VFD theme lights its cells (VFDColors.starlightGlow). */
-internal fun starlightGlowColor(index: Int): Color {
-    val i = index and 0x1F
-    return when (i) {
-        0x00, 0x16, 0x17, 0x18 -> Color(0xFF00E5FF)
-        0x01, 0x05, 0x07 -> Color(0xFFBB86FC)
-        0x02, 0x03, 0x04 -> Color(0xFF448AFF)
-        0x06 -> Color(0xFFE1BEE7)
-        in 0x08..0x0E -> Color(0xFFFF4081)
-        0x0F, 0x11 -> Color(0xFFFFAB40)
-        0x10 -> Color(0xFFFFF59D)
-        0x12, 0x1A -> Color(0xFFCCFF90)
-        0x13, 0x14 -> Color(0xFFFF9800)
-        0x15 -> Color(0xFFFF5252)
-        0x19 -> Color(0xFF69F0AE)
-        0x1B, 0x1C -> Color(0xFFD1F0FF)
-        0x1D -> Color(0xFF505050)
-        0x1E -> Color(0xFFCE93D8)
-        else -> Color(0xFFB388FF)
-    }
-}
+internal fun starlightGlowColor(index: Int): Color = labSwatchColor(index)
 
 /** The wand's send pulse (StarlightWandView.runTransmitPulse): two aura rings, each animated 0 to
  *  1 over [DURATION_MS] with [easing] (Compose tween's default), the second starting [DELAY_MS]

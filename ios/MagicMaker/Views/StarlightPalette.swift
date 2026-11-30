@@ -7,23 +7,24 @@ import Foundation
 /// The wand glow colour of starlight palette index `index` (its low 5 bits) as sRGB channels 0...1.
 /// `starlightGlowColor` draws it; the VFD theme lights cells in it (`VFDColors.starlightGlow`); the
 /// band preview and the watch's MAGICBAND+ face light their LEDs in it (`BandLedColor.palette`).
+/// The band's own palette, indices 0x00...0x1C, as the colours the effects mean (0xRRGGBB).
+private let starlightPaletteRGB: [UInt32] = [
+    0x64c8ff, 0x4489ff, 0x1050fd, 0x2800ff, 0x0000ff, 0xb74dff,
+    0xd799ff, 0x6009e3, 0xaf00ff, 0xf361f3, 0xc336c3, 0xc10bc1,
+    0xff00e8, 0xff00c8, 0xff000a, 0xff8205, 0xffa020, 0xff8c05,
+    0xffff00, 0xff6400, 0xff3200, 0xff0000, 0x00ffff, 0x32ffc8,
+    0x00c878, 0x00ff00, 0x6eff00, 0xe6e6ff, 0xffffff,
+]
+
 func starlightGlowRGB(_ index: Int) -> (red: Double, green: Double, blue: Double) {
     let i = index & 0x1F
+    if i < starlightPaletteRGB.count {
+        let v = starlightPaletteRGB[i]
+        return (red: Double((v >> 16) & 0xFF) / 255.0, green: Double((v >> 8) & 0xFF) / 255.0, blue: Double(v & 0xFF) / 255.0)
+    }
     switch i {
-    case 0x00, 0x16, 0x17, 0x18: return (red: 0, green: 0.9, blue: 1)
-    case 0x01, 0x05, 0x07: return (red: 0.73, green: 0.53, blue: 0.99)
-    case 0x02, 0x03, 0x04: return (red: 0.27, green: 0.54, blue: 1)
-    case 0x06: return (red: 0.88, green: 0.75, blue: 0.91)
-    case 0x08...0x0E: return (red: 1, green: 0.25, blue: 0.51)
-    case 0x0F, 0x11: return (red: 1, green: 0.67, blue: 0.25)
-    case 0x10: return (red: 1, green: 0.96, blue: 0.62)
-    case 0x12, 0x1A: return (red: 0.8, green: 1, blue: 0.56)
-    case 0x13, 0x14: return (red: 1, green: 0.6, blue: 0)
-    case 0x15: return (red: 1, green: 0.32, blue: 0.32)
-    case 0x19: return (red: 0.41, green: 0.94, blue: 0.68)
-    case 0x1B, 0x1C: return (red: 0.82, green: 0.94, blue: 1)
-    case 0x1D: return (red: 0.31, green: 0.31, blue: 0.31)
-    case 0x1E: return (red: 0.81, green: 0.58, blue: 0.85)
-    default: return (red: 0.7, green: 0.53, blue: 1)
+    case 0x1D: return (red: 0.31, green: 0.31, blue: 0.31)   // off
+    case 0x1E: return (red: 0.81, green: 0.58, blue: 0.85)   // the band's own colour
+    default: return (red: 0.7, green: 0.53, blue: 1)         // random
     }
 }

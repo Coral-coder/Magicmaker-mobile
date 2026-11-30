@@ -43,16 +43,38 @@ struct BandRGB: Equatable {
 
     var hex6: String { String(format: "%02x%02x%02x", r, g, b) }
 
-    /// How this LED value looks on the band, as display RGB 0...1. The band drives its LEDs with
-    /// linear PWM and the eye sees brightness roughly as a 1/2.2 power, so a dim LED value still
-    /// glows (level = (max/255)^(1/2.2)); the hue keeps the LED's channel ratios, deepened a little
-    /// (ratio^1.35) the way the saturated diffuser reads in person instead of a pale screen colour.
+    /// The band's green-channel correction (indexed by intended green >> 3): its green LED is far
+    /// stronger than red and blue, so the firmware drives it lower. A screen has no such imbalance.
+    private static let greenCurve: [Double] = [0, 1, 1, 2, 3, 5, 7, 9, 12, 16, 20, 24, 29, 35, 41, 48, 55, 63, 71, 80,
+                                               90, 100, 111, 122, 134, 147, 160, 174, 189, 204, 220, 237, 255]
+
+    /// The green the effect MEANT, 0...255, from the corrected value the LED is driven with. Without
+    /// this a white LED (driven e6 bd ff) shows pink on screen and orange shows red.
+    private var intendedGreen: Double {
+        if g == 0 { return 0 }
+        // A fade scales all three channels after the correction: measure green against the
+        // brighter of red/blue at full scale so the hue holds while the LED dims.
+        let rb: Double = Double(max(r, b))
+        let scale: Double = rb >= Double(g) ? 255.0 / rb : 1.0
+        let v: Double = min(255.0, Double(g) * scale)
+        let c = BandRGB.greenCurve
+        var i: Int = 0
+        while i < 31 && c[i + 1] <= v { i += 1 }
+        let span: Double = c[i + 1] - c[i]
+        let frac: Double = span > 0 ? min(1.0, (v - c[i]) / span) : 0
+        return min(255.0, (Double(i) + frac) * 8.0) / scale
+    }
+
+    /// How this LED value looks on the band, as display RGB 0...1: the green correction undone
+    /// (see above), brightness as the eye sees linear PWM (level = (max/255)^(1/2.2)) so a dim LED
+    /// still glows, and the hue slightly deepened (ratio^1.15) like the diffuser reads in person.
     var display: (r: Double, g: Double, b: Double) {
-        let m: Double = Double(max(r, max(g, b)))
+        let rr: Double = Double(r), gg: Double = intendedGreen, bb: Double = Double(b)
+        let m: Double = max(rr, max(gg, bb))
         if m == 0 { return (0, 0, 0) }
-        let level: Double = pow(m / 255.0, 1.0 / 2.2)
-        func ch(_ v: UInt8) -> Double { pow(Double(v) / m, 1.35) * level }
-        return (ch(r), ch(g), ch(b))
+        let level: Double = pow(min(1.0, m / 255.0), 1.0 / 2.2)
+        func ch(_ v: Double) -> Double { pow(v / m, 1.15) * level }
+        return (ch(rr), ch(gg), ch(bb))
     }
 }
 

@@ -192,7 +192,7 @@ enum BandProgramDecoder {
         case 0x1E: return "the band's own colour"
         case 0x1F: return "a random colour"
         default:
-            if let rgb = BandEngine.paletteColour(index) { return "#\(rgb.hex6) (palette \(index))" }
+            if let rgb = BandEngine.paletteIntended(index) { return "#\(rgb.hex6) (palette \(index))" }
             return "palette \(index)"
         }
     }

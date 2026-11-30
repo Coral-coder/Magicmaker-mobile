@@ -119,7 +119,6 @@ object BandProgramDecoder {
     private val RAW_PALETTE = hexBytes(
         "64c8ff4489ff1050fd2800ff0000ffb74dffd799ff6009e3af00fff361f3c336c3c10bc1ff00e8ff00c8ff" +
             "000aff8205ffa020ff8c05ffff00ff6400ff3200ff000000ffff32ffc800c87800ff006eff00e6e6ffffffff000000")
-    private val GREEN_CURVE = hexBytes("00010102030507090c1014181d232930373f47505a646f7a8693a0aebdccdced")
 
     private fun colourName(index: Int): String = when (index) {
         0x1D -> "off"
@@ -129,9 +128,8 @@ object BandProgramDecoder {
             if (index in 0..0x1C && (index + 1) * 3 <= RAW_PALETTE.size) {
                 fun clamp(v: Int) = if (v > 0xF9) 0xFF else v
                 val r = clamp(RAW_PALETTE[index * 3].toInt() and 0xFF)
-                var g = clamp(RAW_PALETTE[index * 3 + 1].toInt() and 0xFF)
+                val g = clamp(RAW_PALETTE[index * 3 + 1].toInt() and 0xFF)
                 val bl = clamp(RAW_PALETTE[index * 3 + 2].toInt() and 0xFF)
-                if (g != 0xFF) g = GREEN_CURVE[g shr 3].toInt() and 0xFF
                 "#%02x%02x%02x (palette %d)".format(r, g, bl, index)
             } else "palette $index"
         }
