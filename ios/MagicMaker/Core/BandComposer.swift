@@ -281,10 +281,128 @@ enum BandComposer {
     static func settingColours(_ hex: String, _ layout: Layout, _ colours: [Int]) -> String? {
         let new: [UInt8] = colourStep(layout, colours)
         if let cur = BandComposer.colours(hex) {
-            return replacingStep(hex, cur.step, with: new)
+            // Any-colour overrides of LEDs the new layout no longer has go with them.
+            var base: String = hex
+            for slot in customColours(hex).keys where slot >= max(1, layout.colourCount) || layout == .none {
+                base = settingCustomColour(base, slot, nil) ?? base
+            }
+            guard let again = BandComposer.colours(base) else { return nil }
+            _ = cur
+            return replacingStep(base, again.step, with: new)
         }
         if new.isEmpty { return HexUtils.canonicalHex(hex) }
         return insertingStep(hex, new, at: 2)
+    }
+
+    // MARK: - Any colour (RGB written straight into a colour slot)
+
+    /// A colour slot's value as the engine stores it: red, green, blue, each 0...127.
+    struct SlotRGB: Equatable {
+        var r: Int
+        var g: Int
+        var b: Int
+        var bytes: [UInt8] { return [UInt8(max(0, min(127, r))), UInt8(max(0, min(127, g))), UInt8(max(0, min(127, b)))] }
+    }
+
+    /// The slot value that looks like display colour `rrggbb` on the band (the inverse of
+    /// `BandRGB.display`), or nil when the text is not six hex digits.
+    static func slotRGB(displayHex text: String) -> SlotRGB? {
+        let digits: String = text.uppercased().filter { "0123456789ABCDEF".contains($0) }
+        guard digits.count == 6, let v = Int(digits, radix: 16) else { return nil }
+        let r: Double = Double((v >> 16) & 0xFF) / 255.0, g: Double = Double((v >> 8) & 0xFF) / 255.0, b: Double = Double(v & 0xFF) / 255.0
+        let level: Double = max(r, max(g, b))
+        if level <= 0 { return SlotRGB(r: 0, g: 0, b: 0) }
+        let m: Double = 255.0 * pow(level, 2.2)
+        func ch(_ c: Double) -> Int { return max(0, min(127, Int((m * pow(c / level, 1.0 / 1.15) / 2.0).rounded()))) }
+        var out: SlotRGB = SlotRGB(r: ch(r), g: ch(g), b: ch(b))
+        // Never round a visible colour down to dark.
+        if out.r == 0 && out.g == 0 && out.b == 0 {
+            if r >= g && r >= b { out.r = 1 } else if g >= b { out.g = 1 } else { out.b = 1 }
+        }
+        return out
+    }
+
+    /// What the band's LED shows for a slot value (the engine's own output for it).
+    static func led(_ c: SlotRGB) -> BandRGB {
+        let key: Int = (c.r & 0x7F) << 14 | (c.g & 0x7F) << 7 | (c.b & 0x7F)
+        ledLock.lock()
+        if let hit = ledCache[key] { ledLock.unlock(); return hit }
+        ledLock.unlock()
+        let body: [UInt8] = [0x00, 0x25, 0xD2, 0x55] + c.bytes
+        var out: BandRGB = BandRGB.off
+        if let f = BandEngine.render(body: body)?.main.first, let first = f.leds.first { out = first }
+        ledLock.lock()
+        if ledCache.count > 4096 { ledCache.removeAll() }
+        ledCache[key] = out
+        ledLock.unlock()
+        return out
+    }
+    private static let ledLock: NSLock = NSLock()
+    private static var ledCache: [Int: BandRGB] = [:]
+
+    /// The display colour of a slot value as "RRGGBB".
+    static func displayHex(_ c: SlotRGB) -> String {
+        let d = led(c).display
+        func h(_ v: Double) -> String { return String(format: "%02X", max(0, min(255, Int((v * 255.0).rounded())))) }
+        return h(d.r) + h(d.g) + h(d.b)
+    }
+
+    /// The colour slot that colour `k` of the leading colour step fills.
+    static func slotOfColour(_ hex: String, _ k: Int) -> Int? {
+        guard let cur = colours(hex), let loc = locate(hex), k >= 0, k < cur.colours.count else { return nil }
+        if cur.step.title == "Solid colour" {
+            let f: Int = Int(loc.body[cur.step.start + 1]) >> 5
+            return f == 7 ? 0 : f % 5
+        }
+        return k
+    }
+
+    /// The any-colour block: the direct slot writes that sit right after the colour step.
+    private static func customBlock(_ hex: String) -> (range: Range<Int>, values: [Int: SlotRGB])? {
+        guard let loc = locate(hex) else { return nil }
+        let all: [ProgramStep] = steps(hex)
+        guard all.count > 2, isColourStep(all[2]) else { return nil }
+        let body: [UInt8] = loc.body
+        let from: Int = all[2].start + all[2].length
+        var to: Int = from
+        var values: [Int: SlotRGB] = [:]
+        for s in all.dropFirst(3) {
+            if s.start != to || s.length < 5 { break }
+            let op: Int = Int(body[s.start]), first: Int = Int(body[s.start + 1])
+            let n: Int = s.length - 2
+            if op & 0xF0 != 0xD0 || (op & 0x0F) + 1 != n || n % 3 != 0 { break }
+            if first < 0x55 || first + n > 0x64 || (first - 0x55) % 3 != 0 { break }
+            for t in 0..<(n / 3) {
+                let at: Int = s.start + 2 + 3 * t
+                values[(first - 0x55) / 3 + t] = SlotRGB(r: Int(body[at]), g: Int(body[at + 1]), b: Int(body[at + 2]))
+            }
+            to = s.start + s.length
+        }
+        return (from..<to, values)
+    }
+
+    /// Slots given any-colour values: slot (0...4) to its RGB.
+    static func customColours(_ hex: String) -> [Int: SlotRGB] {
+        return customBlock(hex)?.values ?? [:]
+    }
+
+    /// The packet with colour slot `slot` set to any RGB (nil: back to its palette colour). The
+    /// program must start with a colour step; the RGB is written right after it. nil when it does
+    /// not fit.
+    static func settingCustomColour(_ hex: String, _ slot: Int, _ colour: SlotRGB?) -> String? {
+        guard slot >= 0, slot < 5, let block = customBlock(hex) else { return nil }
+        var values: [Int: SlotRGB] = block.values
+        values[slot] = colour
+        var bytes: [UInt8] = []
+        var k: Int = 0
+        while k < 5 {
+            if values[k] == nil { k += 1; continue }
+            var run: [UInt8] = []
+            let first: Int = k
+            while k < 5, let v = values[k] { run += v.bytes; k += 1 }
+            bytes += [UInt8(0xD0 | (run.count - 1)), UInt8(0x55 + 3 * first)] + run
+        }
+        return replacingBody(hex, block.range, with: bytes)
     }
 
     /// What moves the colours: the steps between the colour step and the trailing buzz.
@@ -310,7 +428,7 @@ enum BandComposer {
         guard let loc = locate(hex), loc.bodyLength >= 2 else { return nil }
         let all: [ProgramStep] = steps(hex)
         var from: Int = 2
-        if all.count > 2, isColourStep(all[2]) { from = all[2].start + all[2].length }
+        if all.count > 2, isColourStep(all[2]) { from = customBlock(hex)?.range.upperBound ?? (all[2].start + all[2].length) }
         var to: Int = loc.bodyLength
         if let last = all.last, last.start >= from, isBuzz(last) { to = last.start }
         return from..<max(from, to)

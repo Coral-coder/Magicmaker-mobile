@@ -37,6 +37,12 @@ Light the centre or the corners from the opcode's own bits — a 1-byte colour w
 - Example bytes: `64`
 - Note: Only the eight 6x colours; for anything else use Solid colour.
 
+### Any colour (RGB)  ·  `D2  <55 + 3 × slot>  rr gg bb`
+
+A colour outside the 32-colour palette: write red, green, blue (each 00–7F) straight into a colour slot. Slot 1 starts at parameter 55, slot 2 at 58, then 5B, 5E, 61; several slots in a row go in one step (D5 55 r g b r g b). Put it after the colour step, which decides which LED shows which slot. Checked on the band's own firmware.
+
+- Example bytes: `D2557F2000`
+
 ### Temporary brightness  ·  `11  <time(4) | level(4)>`
 
 Not a vibration: sets the LED brightness level (0–3) for a while. The high nibble is the time, (n + 1) × 15 s; the low nibble is the level.

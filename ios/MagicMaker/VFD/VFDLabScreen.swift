@@ -2820,12 +2820,16 @@ extension VFDLabScreen {
             })
         })
         guard let now = cur else { return y }
+        let custom: [Int: BandComposer.SlotRGB] = BandComposer.customColours(hex)
         var k: Int = 0
         for field in now.step.fields where field.kind == StepField.Kind.palette {
             if k >= now.colours.count { break }
             let current: Int = now.colours[k]
             let slot: String = now.layout?.slotLabel(k) ?? field.label
-            let value: String = "#" + String(format: "%02X", current)
+            var value: String = "#" + String(format: "%02X", current)
+            if let s = BandComposer.slotOfColour(hex, k), let rgb = custom[s] {
+                value = "RGB #" + BandComposer.displayHex(rgb)
+            }
             let step: ProgramStep = now.step
             let which: StepField = field
             let stepStart: Int = step.start
@@ -3282,7 +3286,17 @@ extension VFDLabScreen {
         guard let step = target, let which = field else {
             return note(fb, c, y, w, "That colour is no longer in the packet.")
         }
-        let current: Int = BandComposer.value(hex, step, which) ?? -1
+        // The colour slot this byte fills, when it is the leading colour step: ANY COLOUR goes there.
+        var slot: Int? = nil
+        if let lead = BandComposer.colours(hex), lead.step.start == step.start {
+            var k: Int = 0
+            for f in step.fields where f.kind == StepField.Kind.palette {
+                if f.offset == which.offset { slot = BandComposer.slotOfColour(hex, k) }
+                k += 1
+            }
+        }
+        let customNow: BandComposer.SlotRGB? = slot.flatMap { (s: Int) -> BandComposer.SlotRGB? in BandComposer.customColours(hex)[s] }
+        let current: Int = customNow == nil ? (BandComposer.value(hex, step, which) ?? -1) : -1
         let cols: Int = 8
         let gap: Int = 3
         let bw: Int = (w - (cols - 1) * gap) / cols
@@ -3307,10 +3321,50 @@ extension VFDLabScreen {
             let picked: Int = i
             VFDW.tap(fb, x, ty, bw, bh, "colour:\(i)", action: {
                 ui.setString(VFDLabKeys.gallery, "")
-                VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, which, to: picked))
+                // A palette colour replaces an any-colour value on the same slot.
+                var base: String = hex
+                if let s = slot, customNow != nil { base = BandComposer.settingCustomColour(hex, s, nil) ?? hex }
+                VFDLabScreen.setPacket(ctx, BandComposer.setting(base, step, which, to: picked))
             })
         }
-        return y + 4 * (bh + gap) + VFDW.gap
+        y += 4 * (bh + gap) + VFDW.gap
+        guard let target = slot else { return y }
+        // ANY COLOUR: an RGB outside the palette, written straight into the colour slot.
+        let nowHex: String = customNow.map { (c: BandComposer.SlotRGB) -> String in BandComposer.displayHex(c) } ?? ""
+        y = pickerRow(fb, c, y, w, "ANY COLOUR", nowHex.isEmpty ? "TYPE RRGGBB" : "#" + nowHex, action: {
+            ctx.prompt(title: "ANY COLOUR", message: "Six hex digits, RRGGBB — like FF8800. The band shows the nearest it can.",
+                       text: nowHex, keyboard: .hex) { (typed: String) -> Void in
+                guard let rgb = BandComposer.slotRGB(displayHex: typed) else {
+                    VFDLabScreen.setPacketMessage(ctx, "A colour is six hex digits, like FF8800")
+                    return
+                }
+                ui.setString(VFDLabKeys.gallery, "")
+                if let next = BandComposer.settingCustomColour(hex, target, rgb) {
+                    VFDLabScreen.setPacket(ctx, next, "Any colour #" + BandComposer.displayHex(rgb))
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for an RGB colour — remove a step first")
+                }
+            }
+        })
+        let quick: [String] = ["FF0000", "FF4000", "FF8800", "FFD000", "80FF00", "00FF60", "00FFD0", "0090FF", "4020FF", "A000FF", "FF00C0", "FF6090", "FFB0A0", "FFFFFF", "606060", "200800"]
+        let qh: Int = bw
+        for (i, q) in quick.enumerated() {
+            let x: Int = c + (i % cols) * (bw + gap)
+            let ty: Int = y + (i / cols) * (qh + gap)
+            guard let rgb = BandComposer.slotRGB(displayHex: q) else { continue }
+            let d = BandComposer.led(rgb).display
+            fb.fill(x, ty, bw, qh, fb.rgb(VFDColors.rgb(d.r, d.g, d.b)))
+            if customNow == rgb { fb.box(x - 1, ty - 1, bw + 2, qh + 2, VFDInk.highlight) }
+            VFDW.tap(fb, x, ty, bw, qh, "anycolour:\(i)", action: {
+                ui.setString(VFDLabKeys.gallery, "")
+                if let next = BandComposer.settingCustomColour(hex, target, rgb) {
+                    VFDLabScreen.setPacket(ctx, next, "Any colour #" + q)
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for an RGB colour — remove a step first")
+                }
+            })
+        }
+        return y + ((quick.count + cols - 1) / cols) * (qh + gap) + VFDW.gap
     }
 
     /// The whole body while a gallery is open: ← BACK, then a grid of tiles, each a small band face

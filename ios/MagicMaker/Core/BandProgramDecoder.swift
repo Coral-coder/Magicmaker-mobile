@@ -235,6 +235,15 @@ enum BandProgramDecoder {
         case 0xD0...0xDF:
             let n = Int(op) & 0x0F
             var parts: [String] = []
+            // Whole RGB triples written into the colour slots: any colour, outside the palette.
+            if b(1) >= 0x55, b(1) + n + 1 <= 0x64, (b(1) - 0x55) % 3 == 0, (n + 1) % 3 == 0, i + 2 + n < p.count {
+                for t in 0..<((n + 1) / 3) {
+                    let slot: Int = (b(1) - 0x55) / 3 + t
+                    let c = BandComposer.SlotRGB(r: b(2 + 3 * t), g: b(3 + 3 * t), b: b(4 + 3 * t))
+                    parts.append("slot \(slot + 1) = #" + BandComposer.displayHex(c))
+                }
+                return (n + 3, "Any colour", "RGB straight into the colour slots: " + parts.joined(separator: "; ") + ".")
+            }
             for k in 0...n where i + 2 + k < p.count {
                 let id: Int = b(1) + k
                 parts.append(BandParams.name(id) + " = " + BandParams.valueText(id, b(2 + k)))

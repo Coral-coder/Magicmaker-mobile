@@ -248,6 +248,7 @@ struct LabComposerPanel: View {
             }
         }
         let have: [Int] = cur?.colours ?? []
+        let custom: [Int: BandComposer.SlotRGB] = BandComposer.customColours(p)
         let fields: [StepField] = (cur?.step.fields ?? []).filter { $0.kind == .palette }
         return VStack(alignment: .leading, spacing: 6) {
             header("2 · COLOURS", "colours", "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these.")
@@ -260,8 +261,22 @@ struct LabComposerPanel: View {
                 ForEach(fields.indices, id: \.self) { k in
                     if k < now.colours.count {
                         let slot: String = now.layout?.slotLabel(k) ?? fields[k].label
-                        LabPaletteStrip(label: slot, selected: now.colours[k]) { picked in
-                            apply(BandComposer.setting(p, now.step, fields[k], to: picked), slot + ": " + BandBlocks.colourLabel(picked))
+                        let target: Int? = BandComposer.slotOfColour(p, k)
+                        let rgb: BandComposer.SlotRGB? = target.flatMap { custom[$0] }
+                        LabPaletteStrip(label: slot, selected: now.colours[k], custom: rgb, onAny: target == nil ? nil : { typed in
+                            guard let t = target, let value = BandComposer.slotRGB(displayHex: typed) else {
+                                message = "A colour is six hex digits, like FF8800"
+                                return
+                            }
+                            if let next = BandComposer.settingCustomColour(p, t, value) {
+                                apply(next, slot + ": any colour #" + BandComposer.displayHex(value))
+                            } else {
+                                message = "No room left in the packet for an RGB colour — remove a step first"
+                            }
+                        }) { picked in
+                            var base: String = p
+                            if let t = target, rgb != nil { base = BandComposer.settingCustomColour(p, t, nil) ?? p }
+                            apply(BandComposer.setting(base, now.step, fields[k], to: picked), slot + ": " + BandBlocks.colourLabel(picked))
                         }
                     }
                 }
@@ -621,15 +636,41 @@ private struct LabGallerySheet: View {
 struct LabPaletteStrip: View {
     let label: String
     let selected: Int
+    /// The slot's any-colour value, when it has one (it then wins over the palette colour).
+    var custom: BandComposer.SlotRGB? = nil
+    /// Set an any-colour value from "RRGGBB"; nil hides the any-colour controls.
+    var onAny: ((String) -> Void)? = nil
     let onPick: (Int) -> Void
 
     @State private var picking: Bool = false
+    @State private var typed: String = ""
+    @State private var wheel: Color = .orange
+
+    private static let quick: [String] = ["FF0000", "FF4000", "FF8800", "FFD000", "80FF00", "00FF60", "00FFD0", "0090FF",
+                                          "4020FF", "A000FF", "FF00C0", "FF6090", "FFB0A0", "FFFFFF", "606060", "200800"]
+
+    private static func colour(_ rgb: BandComposer.SlotRGB) -> Color {
+        let d = BandComposer.led(rgb).display
+        return Color(red: d.r, green: d.g, blue: d.b)
+    }
+
+    private static func hex(_ c: Color) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func h(_ v: CGFloat) -> String { String(format: "%02X", max(0, min(255, Int((v * 255).rounded())))) }
+        return h(r) + h(g) + h(b)
+    }
 
     var body: some View {
         Button { picking = true } label: {
             HStack(spacing: 8) {
-                LabColourBlock(index: selected, size: 30, ringed: false)
-                Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                if let rgb = custom {
+                    RoundedRectangle(cornerRadius: 4).fill(LabPaletteStrip.colour(rgb)).frame(width: 30, height: 30)
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(MMTheme.panelLine, lineWidth: 0.5))
+                } else {
+                    LabColourBlock(index: selected, size: 30, ringed: false)
+                }
+                Text((custom.map { label + " · RGB #" + BandComposer.displayHex($0) } ?? label).uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
                 Spacer(minLength: 0)
                 Image(systemName: "square.grid.3x3").font(.system(size: 11)).foregroundStyle(MMTheme.cyanDim)
             }
@@ -648,16 +689,53 @@ struct LabPaletteStrip: View {
                             picking = false
                             onPick(i)
                         } label: {
-                            LabColourBlock(index: i, size: nil, ringed: i == selected)
+                            LabColourBlock(index: i, size: nil, ringed: custom == nil && i == selected)
                         }
                         .buttonStyle(.plain)
+                    }
+                }
+                if let any = onAny {
+                    Text("ANY COLOUR").font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
+                        ForEach(LabPaletteStrip.quick, id: \.self) { q in
+                            Button {
+                                picking = false
+                                any(q)
+                            } label: {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(BandComposer.slotRGB(displayHex: q).map { LabPaletteStrip.colour($0) } ?? Color.black)
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(MMTheme.panelLine, lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        TextField("RRGGBB", text: $typed)
+                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .padding(8)
+                            .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(MMTheme.textPrimary)
+                        Button("USE") {
+                            picking = false
+                            any(typed)
+                        }
+                        .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
+                        ColorPicker("", selection: $wheel, supportsOpacity: false).labelsHidden()
+                        Button("USE WHEEL") {
+                            picking = false
+                            any(LabPaletteStrip.hex(wheel))
+                        }
+                        .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.cyan)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(14)
             .background(MMTheme.navy)
-            .presentationDetents([.height(300)])
+            .presentationDetents([.height(onAny == nil ? 300 : 500)])
         }
     }
 }

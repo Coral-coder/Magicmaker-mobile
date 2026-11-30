@@ -170,6 +170,19 @@ colour correction to the on-screen RGB. Special indices:
 - `0x1D` = off, `0x1E` = the band's per-device colour (not knowable off-band), `0x1F` = **random**
   (a palette colour chosen when the effect starts). Indices above `0x1D` otherwise do nothing.
 
+**Any colour (RGB).** The palette is not the limit. Each LED shows a *colour slot*, and a slot is
+three engine parameters (red, green, blue, `00`–`7F` each): slot 1 = `55 56 57`, slot 2 = `58 59 5A`,
+then `5B…`, `5E…`, `61…`. A direct write after the colour step sets one to any RGB:
+
+- `0E FB  D2 55 7F 20 00` — all LEDs a custom orange (`0E` puts every LED on slot 1).
+- `0F 5B 55  D5 55 rr gg bb rr gg bb` — centre and corners, two custom colours.
+- `0F` with five colours, then `Dx 55 …` — a custom colour per LED (3 bytes each; five do not fit
+  in one advert next to a wake record, three or four do).
+
+Red and blue are linear (value × 2); green goes through the band's green correction like every
+other colour. `13` is the short form: five LEDs in six bytes, 2 bits per channel (64 colours).
+Confirmed on the band's own firmware: the LED output matches the app's engine byte for byte.
+
 The LED order is **LED0 = centre core, LED1 = top-right, LED2 = bottom-right, LED3 = bottom-left,
 LED4 = top-left** (confirmed on a real band). Opcode `0E`'s single-LED forms and `0F`'s per-LED
 list use this order.

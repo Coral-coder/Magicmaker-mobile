@@ -204,6 +204,53 @@ do {
     expect(BandCall.arguments(0xAD).first?.name == "Every LED shows", "AD sets what every LED shows")
     expect(BandBlocks.motionName(BandComposer.motion("8301E90C00250FB5B2B9B6A458F44882B0")).contains("adjusted"), "adjusted built-in is named")
 }
+// 9. Any colour: an RGB written into a slot shows on that slot's LEDs, survives motion edits,
+//    round-trips, and goes away again.
+do {
+    let five = "8301E90900250FB5B2B9B6A4B0"
+    let all = "8301E90500250EFBB0"
+    let ring = "8301E90600250F5B55B0"
+    for (base, slots) in [(five, 5), (all, 1), (ring, 2)] {
+        var e = base
+        for slot in 0..<slots {
+            let c = BandComposer.SlotRGB(r: 10 + 20 * slot, g: 127 - 25 * slot, b: 5 * slot)
+            guard let next = BandComposer.settingCustomColour(e, slot, c) else { expect(false, "custom nil"); continue }
+            e = next
+            expect(BandComposer.customColours(e)[slot] == c, "custom slot \(slot) reads back in \(e)")
+            let v = BandCheck.check(e)
+            expect((v.plays && v.lit) || v.headline.contains("Too long"), "custom \(e): \(v.headline)")
+        }
+        expect(BandComposer.customColours(e).count == slots, "all \(slots) custom slots kept")
+        expect(BandComposer.motion(e) == BandComposer.motion(base), "custom colours are not motion: \(e)")
+        expect(BandComposer.colours(e)?.layout == BandComposer.colours(base)?.layout, "layout kept")
+        if let m = BandComposer.settingMotion(e, .rotate) {
+            expect(BandComposer.customColours(m).count == slots && BandComposer.motion(m) == .rotate, "motion edit keeps custom colours")
+        }
+        var back = e
+        for slot in 0..<slots { back = BandComposer.settingCustomColour(back, slot, nil) ?? "" }
+        expect(back == base, "removing custom colours restores \(base): \(back)")
+        // The LEDs really show it: slot 0 = centre.
+        let c0 = BandComposer.SlotRGB(r: 127, g: 0, b: 64)
+        if let one = BandComposer.settingCustomColour(base, 0, c0), let loc = BandComposer.locate(one),
+           let f = BandEngine.render(body: loc.body)?.main.first {
+            expect(f.leds[0] == BandComposer.led(c0), "centre LED shows the custom colour in \(one)")
+        } else { expect(false, "custom render") }
+    }
+    // Changing to a smaller layout drops the overrides it no longer has.
+    if let e = BandComposer.settingCustomColour(five, 4, BandComposer.SlotRGB(r: 1, g: 2, b: 3)),
+       let small = BandComposer.settingColours(e, .all, [0x1B]) {
+        expect(BandComposer.customColours(small).isEmpty, "layout change dropped the override: \(small)")
+    } else { expect(false, "layout change nil") }
+    // Display colour -> slot -> display colour comes back close.
+    for want in ["FF0000", "00FF00", "0000FF", "FF8800", "FF69B4", "40E0D0", "800080", "FFFFFF", "202020", "C0FFEE"] {
+        guard let slot = BandComposer.slotRGB(displayHex: want) else { expect(false, "slot nil"); continue }
+        let got = BandComposer.displayHex(slot)
+        let a = Int(want, radix: 16)!, b = Int(got, radix: 16)!
+        let d = max(abs((a >> 16) - (b >> 16)), max(abs(((a >> 8) & 255) - ((b >> 8) & 255)), abs((a & 255) - (b & 255))))
+        expect(d <= 48, "display \(want) -> slot \(slot) -> \(got) (off by \(d))")
+    }
+    expect(BandComposer.slotRGB(displayHex: "12") == nil, "short hex rejected")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 
