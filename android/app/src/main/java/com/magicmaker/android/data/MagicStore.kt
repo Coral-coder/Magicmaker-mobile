@@ -634,6 +634,102 @@ class MagicStore(context: Context) {
         prefs.edit().putString(BandStored.defaultsKey, o.toString()).apply()
     }
 
+    // MARK: Random show + loop pacing (the same keys the iPhone app uses)
+
+    /** Whether the show's effects may buzz. Off: every show step goes out with its buzz removed. */
+    fun getShowBuzzEnabled(): Boolean = prefs.getBoolean("random_show_buzz", true)
+
+    fun saveShowBuzzEnabled(on: Boolean) {
+        prefs.edit().putBoolean("random_show_buzz", on).apply()
+    }
+
+    /** Show pacing: false = a new effect every interval; true = when the current one ends. */
+    fun getShowWhenEffectEnds(): Boolean = prefs.getBoolean("random_show_when_effect_ends", false)
+
+    fun saveShowWhenEffectEnds(on: Boolean) {
+        prefs.edit().putBoolean("random_show_when_effect_ends", on).apply()
+    }
+
+    /** Loop pacing: false = every interval; true = again as soon as the effect has played out. */
+    fun getLoopWhenEffectEnds(): Boolean = prefs.getBoolean("tx_loop_when_effect_ends", false)
+
+    fun saveLoopWhenEffectEnds(on: Boolean) {
+        prefs.edit().putBoolean("tx_loop_when_effect_ends", on).apply()
+    }
+
+    private var showHistoryCache: List<ShowHistoryEntry>? = null
+
+    /** Every effect the show has made, newest first (kept across launches). */
+    @Synchronized
+    fun getShowHistory(): List<ShowHistoryEntry> {
+        showHistoryCache?.let { return it }
+        val out = ArrayList<ShowHistoryEntry>()
+        try {
+            val a = org.json.JSONArray(prefs.getString("show.history.v1", null) ?: "[]")
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val hex = o.optString("hex", "")
+                if (hex.isEmpty()) continue
+                out.add(ShowHistoryEntry(o.optInt("id", i + 1), o.optString("label", ""), hex, o.optDouble("at", 0.0)))
+            }
+        } catch (_: Exception) {
+            out.clear()
+        }
+        showHistoryCache = out
+        return out
+    }
+
+    @Synchronized
+    private fun saveShowHistory(list: List<ShowHistoryEntry>) {
+        val kept = list.take(ShowHistoryLog.limit)
+        showHistoryCache = kept
+        val a = org.json.JSONArray()
+        for (e in kept) {
+            a.put(org.json.JSONObject().put("id", e.id).put("label", e.label).put("hex", e.hex).put("at", e.at))
+        }
+        prefs.edit().putString("show.history.v1", a.toString()).apply()
+        ServiceState.bumpShowHistoryRevision()
+    }
+
+    @Synchronized
+    fun addShowHistory(label: String, hex: String) {
+        saveShowHistory(ShowHistoryLog.adding(getShowHistory(), label, hex, System.currentTimeMillis() / 1000.0))
+    }
+
+    @Synchronized
+    fun clearShowHistory() = saveShowHistory(emptyList())
+
+    @Synchronized
+    fun removeShowHistory(id: Int) = saveShowHistory(getShowHistory().filter { it.id != id })
+
+    // MARK: Band preview style (SETTINGS → BAND PREVIEW)
+
+    private var bandFaceStyleCache: BandFaceStyle? = null
+
+    @Synchronized
+    fun getBandFaceStyle(): BandFaceStyle {
+        bandFaceStyleCache?.let { return it }
+        val d = HashMap<String, Any?>()
+        try {
+            val text = prefs.getString("band.face.style.v1", null)
+            if (text != null) {
+                val o = org.json.JSONObject(text)
+                for (k in o.keys()) d[k] = o.opt(k)
+            }
+        } catch (_: Exception) {
+            d.clear()
+        }
+        return BandFaceStyle.fromMap(d).also { bandFaceStyleCache = it }
+    }
+
+    @Synchronized
+    fun saveBandFaceStyle(style: BandFaceStyle) {
+        bandFaceStyleCache = style
+        val o = org.json.JSONObject()
+        style.toMap().forEach { (k, v) -> o.put(k, v) }
+        prefs.edit().putString("band.face.style.v1", o.toString()).apply()
+    }
+
     fun getWakeupPreambleMs(): Int =
         prefs.getInt("wakeup_preamble_ms", TransmitTiming.DEFAULT_WAKEUP_PRELUDE_MS)
             .coerceIn(TransmitTiming.MIN_WAKEUP_PRELUDE_MS, TransmitTiming.MAX_WAKEUP_PRELUDE_MS)

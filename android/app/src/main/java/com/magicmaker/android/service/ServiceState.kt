@@ -82,6 +82,8 @@ object ServiceState {
         val randomShowEnabled: Boolean = false,
         val randomShowIntervalMs: Long = 3000L,
         val randomShowLabel: String = "",
+        /** Goes up whenever the show history changes (MagicStore.getShowHistory). */
+        val showHistoryRevision: Int = 0,
         val wandDisplayColorIndex: Int = 0x1B,
         val wakeupPreambleMs: Int = 520,
         val commandBurstMs: Int = TransmitTiming.COMMAND_BURST_MS,
@@ -279,6 +281,11 @@ object ServiceState {
                 },
             )
         }
+    }
+
+    /** The show history changed: screens that list it read it again. */
+    fun bumpShowHistoryRevision() {
+        update { it.copy(showHistoryRevision = it.showHistoryRevision + 1) }
     }
 
     /** Bumps storeRevision so Compose tabs re-read MagicStore after local edits (auto rules, etc.). */

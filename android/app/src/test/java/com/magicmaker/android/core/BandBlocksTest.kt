@@ -476,6 +476,137 @@ class BandBlocksTest {
         assertEquals("nothing left stored", emptyList<BandEngine.StoredEffect>(), BandEngine.storedEffects())
     }
 
+    // 12. Reset: a set parameter goes back and the packet is as it was; a knob goes back to idle.
+    @Test
+    fun resetPutsAParameterAndAKnobBack() {
+        val base = "8301E90900250FB5B2B9B6A4B0"
+        val set = BandMotion.setting(base, 0x37, 0x40)
+        assertNotNull("reset set nil", set)
+        assertEquals("reset removes the write", base, BandMotion.resetting(set!!, 0x37, null))
+        val call = "8301E90B00250FB5B2B9B6A44882B0"
+        val k = BandCall.setting(call, 0, 0x55)
+        val back = k?.let { BandMotion.resetting(it, 0x64, 0) }
+        assertNotNull("knob reset nil", back)
+        assertEquals("knob reset to idle", BandCall.idleArgument, BandCall.value(back!!, 0))
+    }
+
+    // 13. Buzz pulses: every pattern has pulses that add up to the firmware's total.
+    @Test
+    fun buzzPulsesAddUpToThePatternTotals() {
+        val totals = mapOf(1 to 85, 2 to 420, 3 to 755, 4 to 785, 5 to 1010, 6 to 1955, 7 to 1680, 8 to 1165,
+            9 to 150, 10 to 350, 11 to 700)
+        for ((id, want) in totals) {
+            assertEquals("buzz $id lasts", want, BandBlocks.buzzPulses(id).sumOf { it.ms })
+        }
+        assertTrue("no pulses for none / ignored", BandBlocks.buzzPulses(0).isEmpty() && BandBlocks.buzzPulses(12).isEmpty())
+    }
+
+    // 14. The show generator: everything it makes plays, lights and fits; it is varied; history keeps order.
+    @Test
+    fun showGeneratorMakesVariedEffectsThatPlayLightAndFit() {
+        val rng = kotlin.random.Random(0x9E3779B9)
+        val seen = HashSet<String>()
+        val names = HashSet<String>()
+        var moving = 0
+        for (i in 0 until 400) {
+            val made = BandShowGenerator.next(rng)
+            val v = BandCheck.check(made.hex)
+            assertTrue("show effect ${made.label} ${made.hex}: ${v.headline}", v.plays && v.lit)
+            assertEquals("show effect fits: ${made.hex}", null, HexUtils.legacyAdvertiseRejectReason(made.hex))
+            if (v.moves) moving += 1
+            seen.add(made.hex)
+            names.add(made.label.split("·").firstOrNull() ?: "")
+        }
+        assertTrue("show effects are varied (${seen.size} of 400 differ)", seen.size > 300)
+        assertTrue("show uses many motions (${names.size})", names.size > 25)
+        assertTrue("most show effects move ($moving)", moving > 250)
+        var h: List<ShowHistoryEntry> = emptyList()
+        h = ShowHistoryLog.adding(h, "a", "8301E90400250EFB", 1.0)
+        h = ShowHistoryLog.adding(h, "b", "8301E90400250EE4", 2.0)
+        h = ShowHistoryLog.adding(h, "a again", "8301e90400250efb", 3.0)
+        assertTrue("history: newest first, no doubles", h.size == 2 && h[0].label == "a again" && h[1].label == "b")
+    }
+
+    // 15. Colour slots as colours: read, set in any program, set twice without growing.
+    @Test
+    fun colourSlotsReadAndSetInAnyProgram() {
+        for (base in listOf("8301E90900250FB5B2B9B6A4B0", "8301E90500250EFBB0", "8301E90500254897B0", "8301E90600250F5B55B0")) {
+            assertEquals("five slots in $base", 5, BandComposer.slots(base).size)
+            for (slot in 0 until 5) {
+                val c = BandComposer.SlotRGB(100, 20 + slot, 3)
+                val e = BandComposer.settingSlot(base, slot, c)
+                assertNotNull("slot nil $base $slot", e)
+                e!!
+                assertEquals("slot $slot set in $e", c, BandComposer.slots(e)[slot])
+                val c2 = BandComposer.SlotRGB(1, 2, 90)
+                val again = BandComposer.settingSlot(e, slot, c2)
+                assertNotNull("slot again nil", again)
+                assertTrue("slot set twice: $again", again!!.length == e.length && BandComposer.slots(again)[slot] == c2)
+            }
+        }
+        assertTrue("palette slot values",
+            BandComposer.paletteSlot(0x1B) != null && BandComposer.paletteSlot(4) != BandComposer.paletteSlot(5))
+    }
+
+    // 16. Band face styles: every style renders, light lands where its LED is, off stays dark.
+    @Test
+    fun bandFaceStylesRenderWithLightWhereItsLedIs() {
+        val n = BandFaceRender.size
+        val red = BandFaceRender.Led(1.0, 0.0, 0.0)
+        val blue = BandFaceRender.Led(0.0, 0.0, 1.0)
+        fun at(img: IntArray, x: Int, y: Int): Triple<Int, Int, Int> {
+            val i = (y * n + x) * 3
+            return Triple(img[i], img[i + 1], img[i + 2])
+        }
+        var style = BandFaceStyle()
+        assertTrue("dots style is drawn as discs", BandFaceRender.render(listOf(red, null, null, null, null), style).isEmpty())
+        for (kind in listOf(BandFaceStyle.Kind.glow, BandFaceStyle.Kind.ring, BandFaceStyle.Kind.frosted)) {
+            style = style.copy(kind = kind)
+            for (sil in BandFaceStyle.Silhouette.values()) {
+                style = style.copy(silhouette = sil)
+                val img = BandFaceRender.render(listOf(red, blue, null, null, null), style)
+                assertEquals("$kind renders", n * n * 3, img.size)
+                val c = at(img, n / 2, n / 2 + 2)
+                assertTrue("$kind/$sil: the centre is red $c", c.first > c.third && c.first > 30)
+                val tr = at(img, n - 9, 8)
+                assertTrue("$kind/$sil: top-right is blue $tr", tr.third > tr.first && tr.third > 30)
+                val bl = at(img, 8, n - 9)
+                assertTrue("$kind: the unlit corner is darker",
+                    bl.first + bl.second + bl.third < tr.first + tr.second + tr.third)
+                assertEquals("$kind: outside the puck is black", Triple(0, 0, 0), at(img, 0, 0))
+            }
+            val dark = BandFaceRender.render(listOf(null, null, null, null, null), style)
+            assertTrue("$kind: all off is dark", (dark.maxOrNull() ?: 0) < 20)
+        }
+        // Small faces: the same style at tile and row size.
+        style = style.copy(kind = BandFaceStyle.Kind.glow, silhouette = BandFaceStyle.Silhouette.classic)
+        for (small in listOf(17, 19, 29)) {
+            val img = BandFaceRender.render(listOf(red, blue, null, null, null), style, small)
+            assertEquals("face at $small", small * small * 3, img.size)
+            val i = ((small / 2) * small + small / 2) * 3
+            assertTrue("small face $small: centre red", img[i] > 30 && img[i] > img[i + 2])
+        }
+        // Stencil: light only through the cut; invert swaps it.
+        style = style.copy(kind = BandFaceStyle.Kind.frosted, stencil = true, silhouetteOpacity = 1.0, hardness = 1.0)
+        val white = BandFaceRender.Led(1.0, 1.0, 1.0)
+        val carved = BandFaceRender.render(listOf(white, white, white, white, white), style)
+        fun lum(img: IntArray, x: Int, y: Int): Int { val i = (y * n + x) * 3; return img[i] + img[i + 1] + img[i + 2] }
+        assertTrue("stencil: lit in the cut, dark beside it", lum(carved, n / 2, n / 2 + 3) > 300 && lum(carved, n / 2, n - 12) < 60)
+        style = style.copy(invert = true)
+        val inverted = BandFaceRender.render(listOf(white, white, white, white, white), style)
+        assertTrue("inverted stencil swaps", lum(inverted, n / 2, n / 2 + 3) < 60 && lum(inverted, n / 2, n - 12) > 300)
+        // The saved form round-trips (Android keeps it in MagicStore).
+        assertEquals("style round-trips", style, BandFaceStyle.fromMap(style.toMap()))
+        assertEquals("nothing saved is the default", BandFaceStyle(), BandFaceStyle.fromMap(emptyMap()))
+        // A picture with a dark shape on a light ground becomes a mask of the shape.
+        val pix = IntArray(100 * 100) { 240 }
+        for (y in 30 until 70) for (x in 30 until 70) pix[y * 100 + x] = 10
+        val mask = BandFaceRender.mask(pix, IntArray(0), 100, 100)
+        assertTrue("mask from a picture", mask.size == n * n && mask[(n / 2) * n + n / 2] > 200 && mask[0] == 0)
+        val own = BandFaceStyle(kind = BandFaceStyle.Kind.glow, silhouette = BandFaceStyle.Silhouette.custom, customMask = mask)
+        assertEquals("a style with a picture round-trips", own, BandFaceStyle.fromMap(own.toMap()))
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

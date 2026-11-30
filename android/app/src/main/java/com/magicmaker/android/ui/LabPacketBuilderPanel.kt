@@ -2,7 +2,9 @@ package com.magicmaker.android.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
@@ -43,6 +45,7 @@ import com.magicmaker.android.ui.vfd.VFDColorPickerDialog
 import com.magicmaker.android.ui.vfd.VFDSettings
 import com.magicmaker.android.ui.vfd.VFDTheme
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTick: Int = 0) {
     var hex by remember(labLoadTick) { mutableStateOf(app.store.getLabHex()) }
@@ -53,8 +56,15 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
     // What the preview animates: the builder's live packet, or the hex field when it is edited
     // directly. Starts from the saved Lab hex so the band lights up the moment the tab opens.
     var previewHex by remember(labLoadTick) { mutableStateOf(app.store.getLabHex()) }
+    // Press and hold the band: start the packet over, after a confirm.
+    var confirmReset by remember { mutableStateOf(false) }
+    var resetRequest by remember { mutableIntStateOf(0) }
     var extended by remember {
         mutableStateOf(runCatching { ctx.getSharedPreferences("magicmaker_ui", Context.MODE_PRIVATE).getBoolean("lab_extended", false) }.getOrDefault(false))
+    }
+
+    if (confirmReset) {
+        ResetPacketDialog(onConfirm = { confirmReset = false; resetRequest++ }, onDismiss = { confirmReset = false })
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -62,11 +72,14 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
         // Tapping the band display sends the Lab's packet.
         BandPreview(
             previewHex,
-            Modifier.fillMaxWidth().fillMaxHeight(1f / 6f).clickable {
-                app.store.saveLabHex(hex)
-                app.store.saveLabLabel(label)
-                MagicMakerForegroundService.transmit(ctx, hex)
-            },
+            Modifier.fillMaxWidth().fillMaxHeight(1f / 6f).combinedClickable(
+                onClick = {
+                    app.store.saveLabHex(hex)
+                    app.store.saveLabLabel(label)
+                    MagicMakerForegroundService.transmit(ctx, hex)
+                },
+                onLongClick = { confirmReset = true },
+            ),
             title = "TAP BAND TO SEND",
         )
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
@@ -92,6 +105,7 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
             // replacing it (the label is for parity with iOS; Android's transmit takes none).
             onSendOther = { other, _ -> MagicMakerForegroundService.transmit(ctx, other) },
             onStoredChange = { app.store.saveStoredEffects(BandStored.snapshot()) },
+            resetRequest = resetRequest,
         )
 
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
@@ -271,7 +285,24 @@ private fun RandomLightShowSection(ctx: Context) {
                 )
             }
         }
+        // Pacing (the interval above, or as soon as the effect has played out) and the buzz.
+        (ctx.applicationContext as? MagicMakerApp)?.let { ShowOptionSwitches(it.store) }
     }
+}
+
+/** RESET THE PACKET? — the confirm behind a press and hold on the Lab's band. */
+@Composable
+private fun ResetPacketDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("RESET", style = techLabel(), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", style = techLabel()) } },
+        title = { Text("RESET THE PACKET?", style = techHeader(), color = AppColors.Cyan) },
+        text = { Text("Back to the first starting look. UNDO brings this one back.", style = techLabel(), color = AppColors.TextPrimary) },
+        containerColor = AppColors.Navy,
+    )
 }
 
 /** Dedicated Settings page — global transmission tuning lives here, not scattered in tabs. */
@@ -292,6 +323,7 @@ fun SettingsTabScreen(app: MagicMakerApp, storeRev: Int = 0) {
             color = AppColors.TextDim,
         )
         SettingsAppearanceSection()
+        BandPreviewSettingsSection()
         TransmissionSettingsSection(app.store, storeRev = storeRev)
         CloudTokenSettingsSection(app)
     }

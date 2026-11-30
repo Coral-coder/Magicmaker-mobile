@@ -33,6 +33,8 @@ import com.magicmaker.android.core.MagicClassifier
 @Composable
 fun BandPreview(hex: String, modifier: Modifier = Modifier, compact: Boolean = false, title: String = "BAND PREVIEW") {
     val model = remember(hex) { runCatching { BandEffectModel.from(hex) }.getOrDefault(BandEffectModel.EMPTY) }
+    // The face follows SETTINGS → BAND PREVIEW: the plain face, or the light spread through the puck.
+    val faceStyle = rememberBandFaceStyle()
     val transition = rememberInfiniteTransition(label = "band")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -57,9 +59,8 @@ fun BandPreview(hex: String, modifier: Modifier = Modifier, compact: Boolean = f
                 val a = c.alpha
                 return Color(red = c.red * a, green = c.green * a, blue = c.blue * a).display()
             }
-            drawBandFace(
-                tr = zone(3), br = zone(4), bl = zone(0), tl = zone(1), core = zone(2),
-            )
+            // LED order for the styled face: centre, top-right, bottom-right, bottom-left, top-left.
+            drawStyledBandFace(listOf(zone(2), zone(3), zone(4), zone(0), zone(1)), faceStyle)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

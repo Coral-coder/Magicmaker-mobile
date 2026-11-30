@@ -373,6 +373,8 @@ private fun TxLoopSettingsSection(
     intervalSec: Float,
     onIntervalCommit: (Float) -> Unit,
     statusLabel: String?,
+    whenEffectEnds: Boolean = false,
+    onWhenEffectEndsChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
@@ -407,20 +409,30 @@ private fun TxLoopSettingsSection(
                     modifier = Modifier.height(32.dp),
                 )
             }
-            SettingSlider(
-                committedValue = intervalSec,
-                label = { displaySec ->
-                    Text(
-                        "${"%.1f".format(displaySec)}S INTERVAL",
-                        style = techLabel(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                onCommit = onIntervalCommit,
-                valueRange = 0.5f..30f,
-                steps = 59,
-            )
+            // Pace: the interval below, or again as soon as the effect has played out.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "REPEAT WHEN EFFECT ENDS", Modifier.weight(1f), style = techLabel(),
+                    color = if (whenEffectEnds) AppColors.Cyan else AppColors.TextDim,
+                )
+                Switch(whenEffectEnds, onWhenEffectEndsChange, modifier = Modifier.height(32.dp))
+            }
+            if (!whenEffectEnds) {
+                SettingSlider(
+                    committedValue = intervalSec,
+                    label = { displaySec ->
+                        Text(
+                            "${"%.1f".format(displaySec)}S INTERVAL",
+                            style = techLabel(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onCommit = onIntervalCommit,
+                    valueRange = 0.5f..30f,
+                    steps = 59,
+                )
+            }
         }
     }
 }
@@ -1831,6 +1843,9 @@ internal fun TransmitTab(app: MagicMakerApp, state: ServiceState.UiState, onLoad
         mutableLongStateOf(state.txLoopPacketId)
     }
     var intervalSec by remember { mutableFloatStateOf(state.txLoopIntervalMs / 1000f) }
+    var loopWhenEffectEnds by remember { mutableStateOf(app.store.getLoopWhenEffectEnds()) }
+    var showHistoryOpen by remember { mutableStateOf(false) }
+    val showHistoryCount = remember(state.showHistoryRevision) { app.store.getShowHistory().size }
     val wide = isWideLayout()
     val allPackets = remember(storeRev) { app.store.allTransmitPackets() }
     val selectedPacket = allPackets.firstOrNull { it.id == selectedTxId }
@@ -1911,9 +1926,31 @@ internal fun TransmitTab(app: MagicMakerApp, state: ServiceState.UiState, onLoad
                     loopOn -> "ON · ${"%.1f".format(intervalSec)}S"
                     else -> null
                 },
+                whenEffectEnds = loopWhenEffectEnds,
+                onWhenEffectEndsChange = { on ->
+                    loopWhenEffectEnds = on
+                    app.store.saveLoopWhenEffectEnds(on)
+                    // A running loop takes the new pace at once.
+                    if (loopOn && selectedTxId >= 0) {
+                        MagicMakerForegroundService.setTxLoop(
+                            ctx, enabled = true, packetId = selectedTxId, intervalMs = (intervalSec * 1000).toLong(),
+                        )
+                    }
+                },
             )
             SectionFilterDropdown(visibleSections) { section ->
                 visibleSections = if (section in visibleSections) visibleSections - section else visibleSections + section
+            }
+            // The show's effects, to send again or save to this library.
+            OutlinedButton(
+                onClick = { showHistoryOpen = true },
+                modifier = Modifier.height(28.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    if (state.randomShowEnabled) "SHOW HISTORY $showHistoryCount · SHOW ON" else "SHOW HISTORY $showHistoryCount",
+                    style = techLabel(),
+                )
             }
             Text("TAP TX · HOLD MENU · SWIPE ← DEL · SWIPE → RECAT", style = techLabel(), color = AppColors.TextDim)
         },
@@ -1969,6 +2006,10 @@ internal fun TransmitTab(app: MagicMakerApp, state: ServiceState.UiState, onLoad
             }
         },
     )
+
+    if (showHistoryOpen) {
+        ShowHistoryDialog(app, state, onDismiss = { showHistoryOpen = false })
+    }
 
     recategorizePacket?.let { packet ->
         CategoryPickerDialog(

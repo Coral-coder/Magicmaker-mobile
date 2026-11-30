@@ -46,6 +46,50 @@ object BandBlocks {
         BuzzPattern(11, "Long buzz", "One 700 ms buzz."),
     )
 
+    /** One pulse of a buzz: how long, and how strong (0...255; 0 is a pause). */
+    data class BuzzPulse(val ms: Int, val strength: Int)
+
+    /**
+     * A buzz pattern as the band's motor plays it: (milliseconds, strength 0...255) in order;
+     * strength 0 is a pause. Empty for "no buzz" and the ids the band ignores.
+     */
+    fun buzzPulses(pattern: Int): List<BuzzPulse> {
+        fun taps(on: List<Int>, gap: Int): List<BuzzPulse> {
+            val out = ArrayList<BuzzPulse>()
+            for ((n, d) in on.withIndex()) {
+                if (n > 0) out.add(BuzzPulse(gap, 0))
+                out.add(BuzzPulse(d, 255))
+            }
+            return out
+        }
+        return when (pattern and 0x0F) {
+            1 -> taps(listOf(85), 0)
+            2 -> taps(listOf(85, 85), 250)
+            3 -> taps(listOf(85, 85, 85), 250)
+            4 -> taps(listOf(85, 200, 300), 100)
+            5 -> taps(listOf(85, 85, 85, 85, 85, 85), 100)
+            6 -> taps(listOf(85, 85, 85), 85) + listOf(BuzzPulse(85, 0)) + taps(listOf(170, 170, 170), 170) +
+                listOf(BuzzPulse(170, 0)) + taps(listOf(85, 85, 85), 85)
+            7 -> {
+                // Strength climbs, falls and climbs again in 20 ms steps.
+                val ramp = (0 until 28).map { k -> minOf(246, 1 + k * 245 / 27) }
+                (ramp + ramp.reversed() + ramp).map { BuzzPulse(20, it) }
+            }
+            8 -> {
+                val out = ArrayList<BuzzPulse>()
+                for ((n, v) in listOf(10, 55, 110, 155, 210, 255, 210, 155, 110, 55).withIndex()) {
+                    if (n > 0) out.add(BuzzPulse(35, 0))
+                    out.add(BuzzPulse(85, v))
+                }
+                out
+            }
+            9 -> listOf(BuzzPulse(150, 255))
+            10 -> listOf(BuzzPulse(350, 255))
+            11 -> listOf(BuzzPulse(700, 255))
+            else -> emptyList()
+        }
+    }
+
     /** (value, label) for a buzz picker. */
     val buzzOptions: List<Pair<Int, String>> =
         buzzPatterns.map { it.id to (if (it.id == 0) it.name else it.name + " · " + it.detail) }

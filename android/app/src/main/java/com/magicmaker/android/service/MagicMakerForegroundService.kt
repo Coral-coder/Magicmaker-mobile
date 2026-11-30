@@ -256,6 +256,7 @@ class MagicMakerForegroundService : Service() {
     private var randomShowEnabled = false
     private var randomShowIntervalMs = 3000L
     private var randomShowLabel = ""
+    private var lastShowHex = ""
     private var randomShowRunnable: Runnable? = null
     private var keepAwakeEnabled = false
     private var keepAwakeHex = PacketBuilder.WAKEUP_PING
@@ -1041,13 +1042,13 @@ class MagicMakerForegroundService : Service() {
                     publishTxLoopState()
                     if (txLoopEnabled) {
                         txLoopRunnable = Runnable { scheduleTxBurst(immediate = true) }
-                        mainHandler.postDelayed(txLoopRunnable!!, txLoopIntervalMs)
+                        mainHandler.postDelayed(txLoopRunnable!!, txLoopGapMs())
                     }
                 },
             )
         }
         txLoopRunnable = task
-        if (immediate) mainHandler.post(task) else mainHandler.postDelayed(task, txLoopIntervalMs)
+        if (immediate) mainHandler.post(task) else mainHandler.postDelayed(task, txLoopGapMs())
     }
 
     private fun publishTxLoopState() {
@@ -1059,6 +1060,31 @@ class MagicMakerForegroundService : Service() {
                 txLoopLabel = txLoopLabel(),
             )
         }
+    }
+
+    /** How long the band plays `hex`, in ms (0 when it would not play it). */
+    private fun effectLengthMs(hex: String?): Long {
+        if (hex.isNullOrEmpty()) return 0L
+        val v = BandCheck.check(hex)
+        return if (v.plays) v.durationMs.toLong() else 0L
+    }
+
+    /** The gap between loop sends: the slider's interval, or the effect's own length. */
+    private fun txLoopGapMs(): Long {
+        if (store.getLoopWhenEffectEnds()) {
+            val length = effectLengthMs(txLoopHex())
+            if (length > 0) return (length + 150L).coerceIn(500L, 60_000L)
+        }
+        return txLoopIntervalMs
+    }
+
+    /** The gap before the show's next effect. */
+    private fun showGapMs(): Long {
+        if (store.getShowWhenEffectEnds()) {
+            val length = effectLengthMs(lastShowHex)
+            if (length > 0) return (length + 150L).coerceIn(500L, 60_000L)
+        }
+        return randomShowIntervalMs
     }
 
     private fun startRandomShow() {
@@ -1082,7 +1108,19 @@ class MagicMakerForegroundService : Service() {
         stopRandomShowSchedule()
         val task = Runnable {
             if (!randomShowEnabled || !booted) return@Runnable
-            val (label, hex) = LabPacketBuilder.buildRandomShow()
+            // Mostly newly generated effects (BandShowGenerator); now and then one of the classic steps.
+            val step: Pair<String, String> = if (kotlin.random.Random.nextInt(5) == 0) {
+                LabPacketBuilder.buildRandomShow()
+            } else {
+                BandShowGenerator.next().let { it.label to it.hex }
+            }
+            val label = step.first
+            var hex = step.second
+            if (!store.getShowBuzzEnabled() && BandComposer.buzz(hex) != 0) {
+                BandComposer.settingBuzz(hex, 0)?.let { hex = it }
+            }
+            lastShowHex = hex
+            store.addShowHistory(label, hex)
             randomShowLabel = label
             runManufacturerTx(
                 status = "$label…",
@@ -1094,13 +1132,13 @@ class MagicMakerForegroundService : Service() {
                     publishRandomShowState()
                     if (randomShowEnabled) {
                         randomShowRunnable = Runnable { scheduleRandomShowBurst(immediate = true) }
-                        mainHandler.postDelayed(randomShowRunnable!!, randomShowIntervalMs)
+                        mainHandler.postDelayed(randomShowRunnable!!, showGapMs())
                     }
                 },
             )
         }
         randomShowRunnable = task
-        if (immediate) mainHandler.post(task) else mainHandler.postDelayed(task, randomShowIntervalMs)
+        if (immediate) mainHandler.post(task) else mainHandler.postDelayed(task, showGapMs())
     }
 
     private fun publishRandomShowState() {

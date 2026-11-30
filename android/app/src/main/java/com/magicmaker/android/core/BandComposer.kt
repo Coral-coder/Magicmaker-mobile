@@ -441,6 +441,55 @@ object BandComposer {
         return replacingBody(hex, block.lo, block.hi, bytes)
     }
 
+    /** The five colour slots as the program leaves them (each one colour: red, green, blue). */
+    fun slots(hex: String): List<SlotRGB> {
+        val loc = locate(hex) ?: return emptyList()
+        val p = BandEngine.parameters(loc.body) ?: return emptyList()
+        if (p.size <= 0x63) return emptyList()
+        return (0 until 5).map { SlotRGB(p[0x55 + 3 * it] and 0x7F, p[0x56 + 3 * it] and 0x7F, p[0x57 + 3 * it] and 0x7F) }
+    }
+
+    /** The slot value palette colour `index` stands for. */
+    fun paletteSlot(index: Int): SlotRGB? {
+        val p = BandEngine.parameters(byteArrayOf(0x00, 0x25, 0x0E, (0xE0 or (index and 0x1F)).toByte())) ?: return null
+        if (p.size <= 0x57) return null
+        return SlotRGB(p[0x55] and 0x7F, p[0x56] and 0x7F, p[0x57] and 0x7F)
+    }
+
+    /**
+     * Give colour slot `slot` this colour, whatever the program looks like: as an any-colour value
+     * behind a leading colour step that fills the slot, otherwise as one write at the end of the
+     * program (an earlier such write of the same slot is replaced). null when it does not fit.
+     */
+    fun settingSlot(hex: String, slot: Int, colour: SlotRGB): String? {
+        if (slot < 0 || slot >= 5) return null
+        fun took(out: String?): Boolean {
+            if (out == null) return false
+            val now = slots(out)
+            return now.size == 5 && now[slot] == colour
+        }
+        val cur = colours(hex)
+        if (cur != null) {
+            for (k in cur.colours.indices) {
+                if (slotOfColour(hex, k) != slot) continue
+                val out = settingCustomColour(hex, slot, colour)
+                if (took(out)) return out
+            }
+        }
+        val step = byteArrayOf(0xD2.toByte(), (0x55 + 3 * slot).toByte()) + colour.bytes
+        val loc = locate(hex)
+        if (loc != null) {
+            for (s in steps(hex).reversed()) {
+                if (s.start < 2 || s.length != 5) continue
+                if (loc.body[s.start] == 0xD2.toByte() && loc.body[s.start + 1] == step[1]) {
+                    val out = replacingStep(hex, s, step)
+                    if (took(out)) return out
+                }
+            }
+        }
+        return appendingStep(hex, step)
+    }
+
     /** What moves the colours: the steps between the colour step and the trailing buzz. */
     sealed class Motion {
         object still : Motion()

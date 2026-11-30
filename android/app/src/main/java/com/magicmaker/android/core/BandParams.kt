@@ -401,6 +401,26 @@ object BandMotion {
         return setting(hex, id, to)
     }
 
+    /**
+     * Put a parameter (or a knob) back to what it is when nothing sets it: a step that only wrote
+     * this parameter is removed, a knob goes back to the idle argument, anything else is written
+     * back to its idle value. null when nothing can be changed.
+     */
+    fun resetting(hex: String, id: Int, arg: Int?): String? {
+        if (arg != null) return BandCall.setting(hex, arg, BandCall.idleArgument)
+        val loc = BandComposer.locate(hex) ?: return null
+        val body = loc.body
+        for (s in BandComposer.steps(hex).reversed()) {
+            if (s.start < 2 || s.length != 3) continue
+            if ((body[s.start].toInt() and 0xFF) == 0xD0 && (body[s.start + 1].toInt() and 0xFF) == id) {
+                BandComposer.removingStep(hex, s)?.let { return it }
+            }
+        }
+        val idle = BandEngine.defaultParameters
+        if (id < 0 || id >= idle.size) return null
+        return setting(hex, id, idle[id])
+    }
+
     /** One line for a motion nobody named: its facts joined, or "" when it sets nothing up. */
     fun summary(hex: String): String {
         val f = facts(hex)
