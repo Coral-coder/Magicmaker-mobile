@@ -159,6 +159,7 @@
 		C2048CF4D569745277266421 /* BandParams.swift in Sources */ = {isa = PBXBuildFile; fileRef = A602E94E2D395CDB99289452 /* BandParams.swift */; };
 		F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714463070976DB19C4C39545 /* BandBuzzPlayer.swift */; };
 		D81BA7E4B02B684AF3BDB463 /* BandShowGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */; };
+		27C1271386DC9124760B8B28 /* BandFaceRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CA25FA6A563B570D568645 /* BandFaceRender.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -324,6 +325,7 @@
 		A602E94E2D395CDB99289452 /* BandParams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandParams.swift; sourceTree = "<group>"; };
 		714463070976DB19C4C39545 /* BandBuzzPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBuzzPlayer.swift; sourceTree = "<group>"; };
 		B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandShowGenerator.swift; sourceTree = "<group>"; };
+		E8CA25FA6A563B570D568645 /* BandFaceRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceRender.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -444,6 +446,7 @@
 				E4758594712B12E7FAC0C1E2 /* BandControls.swift */,
 				A602E94E2D395CDB99289452 /* BandParams.swift */,
 				B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */,
+				E8CA25FA6A563B570D568645 /* BandFaceRender.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -805,6 +808,7 @@
 				C2048CF4D569745277266421 /* BandParams.swift in Sources */,
 				F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */,
 				D81BA7E4B02B684AF3BDB463 /* BandShowGenerator.swift in Sources */,
+				27C1271386DC9124760B8B28 /* BandFaceRender.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

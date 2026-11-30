@@ -674,3 +674,53 @@ enum VFDStub {
         return y
     }
 }
+
+// MARK: - Band face in the chosen style
+
+/// The band preview's style (SETTINGS → BAND PREVIEW), read once and kept in step with changes.
+@MainActor
+enum VFDBandFace {
+    private static var loaded: BandFaceStyle? = nil
+
+    static var style: BandFaceStyle {
+        if let s = loaded { return s }
+        let s: BandFaceStyle = BandFaceStyle.load()
+        loaded = s
+        return s
+    }
+
+    static func set(_ s: BandFaceStyle) {
+        loaded = s
+        s.save()
+    }
+
+    /// Draw the diffused face (BandFaceRender.size cells square) at (x, y) for five LED colours.
+    /// Returns false for the dots style, which the caller draws as discs.
+    static func draw(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], _ style: BandFaceStyle) -> Bool {
+        if style.kind == .dots { return false }
+        var unit: [(r: Double, g: Double, b: Double)?] = []
+        for led in leds.prefix(5) {
+            if let c = led {
+                unit.append((Double(c.r) / 255.0, Double(c.g) / 255.0, Double(c.b) / 255.0))
+            } else {
+                unit.append(nil)
+            }
+        }
+        while unit.count < 5 { unit.append(nil) }
+        let img: [UInt8] = BandFaceRender.render(unit, style)
+        let n: Int = BandFaceRender.size
+        if img.count != n * n * 3 { return false }
+        // Six levels a channel: the frame has a limited table of true colours.
+        func q(_ v: UInt8) -> UInt8 { return UInt8((Int(v) * 5 + 127) / 255 * 51) }
+        var i: Int = 0
+        for row in 0..<n {
+            for col in 0..<n {
+                let r: UInt8 = q(img[i]), g: UInt8 = q(img[i + 1]), b: UInt8 = q(img[i + 2])
+                i += 3
+                if r == 0 && g == 0 && b == 0 { continue }
+                fb.set(x + col, y + row, fb.rgb(VFDRGB(r: r, g: g, b: b)))
+            }
+        }
+        return true
+    }
+}

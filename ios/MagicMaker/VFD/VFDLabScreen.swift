@@ -1640,6 +1640,8 @@ extension VFDLabScreen {
         }
         let size: Int = VFDLabGeo.led
         let leds: [VFDRGB?] = VFDColors.bandLEDs(hex: hex, time: time)
+        // A diffused style (SETTINGS → BAND PREVIEW) paints the whole face; dots are drawn below.
+        if VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style) { return }
         var z: Int = 0
         for spot in VFDLabGeo.zoneSpot {
             let lx: Int = x + VFDLabGeo.ledAt[spot.c]

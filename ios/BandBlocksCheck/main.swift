@@ -380,6 +380,37 @@ do {
     }
     expect(BandComposer.paletteSlot(0x1B) != nil && BandComposer.paletteSlot(4) != BandComposer.paletteSlot(5), "palette slot values")
 }
+// 16. Band face styles: every style renders, light lands where its LED is, off stays dark.
+do {
+    let n = BandFaceRender.size
+    let red: (r: Double, g: Double, b: Double)? = (1, 0, 0)
+    let blue: (r: Double, g: Double, b: Double)? = (0, 0, 1)
+    func at(_ img: [UInt8], _ x: Int, _ y: Int) -> (Int, Int, Int) { let i = (y * n + x) * 3; return (Int(img[i]), Int(img[i + 1]), Int(img[i + 2])) }
+    var style = BandFaceStyle()
+    expect(BandFaceRender.render([red, nil, nil, nil, nil], style).isEmpty, "dots style is drawn as discs")
+    for kind in [BandFaceStyle.Kind.glow, .ring, .frosted] {
+        style.kind = kind
+        for sil in BandFaceStyle.Silhouette.allCases {
+            style.silhouette = sil
+            let img = BandFaceRender.render([red, blue, nil, nil, nil], style)
+            expect(img.count == n * n * 3, "\(kind) renders")
+            let c = at(img, n / 2, n / 2 + 2)
+            expect(c.0 > c.2 && c.0 > 30, "\(kind)/\(sil): the centre is red \(c)")
+            let tr = at(img, n - 9, 8)
+            expect(tr.2 > tr.0 && tr.2 > 30, "\(kind)/\(sil): top-right is blue \(tr)")
+            let bl = at(img, 8, n - 9)
+            expect(bl.0 + bl.1 + bl.2 < tr.0 + tr.1 + tr.2, "\(kind): the unlit corner is darker")
+            expect(at(img, 0, 0) == (0, 0, 0), "\(kind): outside the puck is black")
+        }
+        let dark = BandFaceRender.render([nil, nil, nil, nil, nil], style)
+        expect((dark.max() ?? 0) < 20, "\(kind): all off is dark")
+    }
+    // A picture with a dark shape on a light ground becomes a mask of the shape.
+    var pix = [UInt8](repeating: 240, count: 100 * 100)
+    for y in 30..<70 { for x in 30..<70 { pix[y * 100 + x] = 10 } }
+    let mask = BandFaceRender.mask(gray: pix, alpha: [], width: 100, height: 100)
+    expect(mask.count == n * n && mask[(n / 2) * n + n / 2] > 200 && mask[0] == 0, "mask from a picture")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

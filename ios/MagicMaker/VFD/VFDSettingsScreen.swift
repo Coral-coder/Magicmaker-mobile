@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// SETTINGS tab in the VFD theme, exactly as tools/vfd/screens/settings.py draws it, on the
 /// standard SettingsScreen's real values and actions: the screen note, APPEARANCE (THEME, then
@@ -30,6 +31,7 @@ enum VFDSettingsScreen: VFDScreen {
         var y: Int = L.contentTop
         y = VFDW.textBlock(fb, L, c, y, w, headerNote, color: VFDInk.dim)
         y = appearance(ctx, c, y, w)
+        y = bandPreview(ctx, c, y, w)
         y = transmission(ctx, c, y, w)
         y = scanFilter(ctx, c, y, w)
         y = background(ctx, c, y, w)
@@ -251,6 +253,118 @@ extension VFDSettingsScreen {
                             VFDSettingsScreen.scanFilterChanged(ctx, next)
                         })
         return hint(fb, c, y, w, VFDSettingsCopy.filterHint)
+    }
+
+    /// The rainbow wheel on five LEDs: what the BAND PREVIEW section plays while it is adjusted.
+    private static let previewHex: String = BandComposer.compose(
+        layout: .five, colours: [0x15, 0x12, 0x19, 0x16, 0x04], motion: .builtIn(0xB0), buzz: 0,
+        timing: BandComposer.Timing(startDelay: 0, hold: 0, speed: 1, fade: 0, repeats: 15), reach: .plain, channel: 0)
+
+    /// BAND PREVIEW: how the band's face is drawn everywhere - the style, its amounts, the
+    /// silhouette on the face and how see-through it is - with the rainbow wheel playing on a loop.
+    fileprivate static func bandPreview(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        var y: Int = VFDW.section(fb, L, c, top, w, "BAND PREVIEW")
+        let style: BandFaceStyle = VFDBandFace.style
+        let n: Int = BandFaceRender.size
+        // The live face, centred, on a loop.
+        let fx: Int = c + (w - n) / 2
+        let leds: [VFDRGB?] = VFDColors.bandLEDs(hex: previewHex, time: ctx.time)
+        fb.box(fx - 2, y, n + 4, n + 4, VFDInk.dim)
+        if !VFDBandFace.draw(fb, fx, y + 2, leds, style) {
+            let spots: [(c: Int, r: Int)] = [(1, 1), (2, 0), (2, 2), (0, 2), (0, 0)]
+            let at: [Int] = [8, 22, 36]
+            var z: Int = 0
+            for spot in spots {
+                if z < leds.count, let rgb = leds[z] {
+                    VFDW.led(fb, fx + at[spot.c], y + 2 + at[spot.r], 0, size: 11, fill: rgb)
+                } else {
+                    VFDW.led(fb, fx + at[spot.c], y + 2 + at[spot.r], nil, size: 11)
+                }
+                z += 1
+            }
+        }
+        fb.wantsAnimation = true
+        y += n + 4 + VFDW.gap
+        func change(_ edit: (inout BandFaceStyle) -> Void) {
+            var next: BandFaceStyle = VFDBandFace.style
+            edit(&next)
+            VFDBandFace.set(next)
+        }
+        func step(_ v: Double, _ by: Double) -> Double { return min(1, max(0, v + by)) }
+        func pct(_ v: Double) -> String { return "\(Int((v * 100).rounded())) %" }
+        VFDW.menuButton(fb, L, c, y, "STYLE: " + style.kind.label, name: "menu:FACESTYLE", action: {
+            var items: [VFDMenuItem] = []
+            var current: Int? = nil
+            for k in BandFaceStyle.Kind.allCases {
+                if k == style.kind { current = items.count }
+                items.append(VFDMenuItem(VFDW.upper(k.label) + (k == style.kind ? " ✓" : ""), action: {
+                    change { (s: inout BandFaceStyle) -> Void in s.kind = k }
+                }))
+            }
+            ctx.menu(title: "BAND PREVIEW STYLE", items: items, selected: current)
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        if style.kind == .dots {
+            return hint(fb, c, y, w, "FIVE DOTS: EACH LED AS A DISC. PICK ANOTHER STYLE TO SEE THE LIGHT SPREAD THROUGH THE PUCK.")
+        }
+        y = VFDW.slider(fb, L, c, y, w, "SPREAD", pct(style.spread), style.spread, name: "slider:FACE SPREAD",
+                        onDec: { change { (s: inout BandFaceStyle) -> Void in s.spread = step(s.spread, -0.05) } },
+                        onInc: { change { (s: inout BandFaceStyle) -> Void in s.spread = step(s.spread, 0.05) } },
+                        onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.spread = v } })
+        y = VFDW.slider(fb, L, c, y, w, "BRIGHTNESS", pct(style.gain), style.gain, name: "slider:FACE GAIN",
+                        onDec: { change { (s: inout BandFaceStyle) -> Void in s.gain = step(s.gain, -0.05) } },
+                        onInc: { change { (s: inout BandFaceStyle) -> Void in s.gain = step(s.gain, 0.05) } },
+                        onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.gain = v } })
+        if style.kind == .ring {
+            y = VFDW.slider(fb, L, c, y, w, "RING WIDTH", pct(style.ring), style.ring, name: "slider:FACE RING",
+                            onDec: { change { (s: inout BandFaceStyle) -> Void in s.ring = step(s.ring, -0.05) } },
+                            onInc: { change { (s: inout BandFaceStyle) -> Void in s.ring = step(s.ring, 0.05) } },
+                            onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.ring = v } })
+        }
+        let hasMine: Bool = style.customMask.count == n * n
+        VFDW.menuButton(fb, L, c, y, "SILHOUETTE: " + style.silhouette.label, name: "menu:FACESIL", action: {
+            var items: [VFDMenuItem] = []
+            items.append(VFDMenuItem("NONE", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .none } }))
+            items.append(VFDMenuItem("THREE CIRCLES", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .classic } }))
+            if hasMine {
+                items.append(VFDMenuItem("MY IMAGE", action: { change { (s: inout BandFaceStyle) -> Void in s.silhouette = .custom } }))
+            }
+            items.append(VFDMenuItem(hasMine ? "CHOOSE ANOTHER IMAGE…" : "CHOOSE MY IMAGE…", action: {
+                VFDSettingsScreen.pickSilhouette(ctx)
+            }))
+            ctx.menu(title: "SILHOUETTE", items: items, selected: nil)
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        if style.silhouette != .none {
+            y = VFDW.slider(fb, L, c, y, w, "SILHOUETTE STRENGTH", pct(style.silhouetteOpacity), style.silhouetteOpacity,
+                            name: "slider:FACE SIL OPACITY",
+                            onDec: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteOpacity = step(s.silhouetteOpacity, -0.05) } },
+                            onInc: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteOpacity = step(s.silhouetteOpacity, 0.05) } },
+                            onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.silhouetteOpacity = v } })
+            y = VFDW.slider(fb, L, c, y, w, "SILHOUETTE SIZE", pct(style.silhouetteSize), style.silhouetteSize,
+                            name: "slider:FACE SIL SIZE",
+                            onDec: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = step(s.silhouetteSize, -0.05) } },
+                            onInc: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = step(s.silhouetteSize, 0.05) } },
+                            onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = v } })
+        }
+        return hint(fb, c, y, w, "0 % STRENGTH = SEE-THROUGH, 100 % = SOLID. THE SILHOUETTE IS LIT BY THE CENTRE LED. MY IMAGE: A DARK SHAPE ON A PLAIN LIGHT GROUND, OR A PICTURE WITH A CLEAR BACKGROUND.")
+    }
+
+    /// The photo picker for the user's own silhouette, in a sheet.
+    fileprivate static func pickSilhouette(_ ctx: VFDContext) {
+        ctx.sheet(id: "vfd.silhouette") {
+            VFDSilhouettePicker(onDone: { (mask: [UInt8]?) -> Void in
+                if let m = mask, m.count == BandFaceRender.size * BandFaceRender.size {
+                    var next: BandFaceStyle = VFDBandFace.style
+                    next.customMask = m
+                    next.silhouette = .custom
+                    VFDBandFace.set(next)
+                }
+                ctx.dismissSheet()
+            })
+        }
     }
 
     /// BACKGROUND: the KEEP RUNNING switch, its state line (ALARM while it needs Location) and the
@@ -646,5 +760,73 @@ extension VFDSettingsScreen {
         } else {
             ctx.vm.noteRelaySettingPending("show_control_only")
         }
+    }
+}
+
+
+/// Pick a picture from Photos and turn it into the band preview's silhouette mask.
+private struct VFDSilhouettePicker: View {
+    let onDone: ([UInt8]?) -> Void
+    @State private var item: PhotosPickerItem? = nil
+    @State private var failed: Bool = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("MY SILHOUETTE").font(MMTheme.techHeader()).foregroundStyle(MMTheme.cyan)
+            Text("Pick a picture with a dark shape on a plain light background, or one with a clear background. It becomes the shape on the band preview.")
+                .font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textDim).multilineTextAlignment(.center)
+            PhotosPicker(selection: $item, matching: .images) {
+                Text("CHOOSE A PICTURE").font(MMTheme.techLabel()).foregroundStyle(MMTheme.cyan)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.cyan, lineWidth: 1))
+            }
+            if failed {
+                Text("THAT PICTURE COULD NOT BE READ").font(MMTheme.techLabel(10)).foregroundStyle(.red)
+            }
+            Button("CANCEL") { onDone(nil) }.font(MMTheme.techLabel()).foregroundStyle(MMTheme.textDim)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MMTheme.navy)
+        .onChange(of: item) { _, picked in
+            guard let picked else { return }
+            Task {
+                let data: Data? = try? await picked.loadTransferable(type: Data.self)
+                let mask: [UInt8]? = data.flatMap { VFDSilhouettePicker.mask(from: $0) }
+                await MainActor.run {
+                    if let mask { onDone(mask) } else { failed = true }
+                }
+            }
+        }
+    }
+
+    /// The picture as a silhouette mask: drawn small, then its darkness or opacity read per cell.
+    static func mask(from data: Data) -> [UInt8]? {
+        guard let image = UIImage(data: data), let cg = image.cgImage else { return nil }
+        let side: Int = 110
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let ok: Bool = rgba.withUnsafeMutableBytes { (buf: UnsafeMutableRawBufferPointer) -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            let iw: CGFloat = CGFloat(cg.width), ih: CGFloat = CGFloat(cg.height)
+            let scale: CGFloat = CGFloat(side) / max(iw, ih)
+            let dw: CGFloat = iw * scale, dh: CGFloat = ih * scale
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: (CGFloat(side) - dw) / 2, y: (CGFloat(side) - dh) / 2, width: dw, height: dh))
+            return true
+        }
+        if !ok { return nil }
+        var gray = [UInt8](repeating: 0, count: side * side), alpha = [UInt8](repeating: 0, count: side * side)
+        let hasAlpha: Bool = cg.alphaInfo != .none && cg.alphaInfo != .noneSkipLast && cg.alphaInfo != .noneSkipFirst
+        for i in 0..<(side * side) {
+            let a: Int = Int(rgba[i * 4 + 3])
+            // Un-premultiply over white so a clear area reads as light.
+            let r: Int = Int(rgba[i * 4]) + (255 - a), g: Int = Int(rgba[i * 4 + 1]) + (255 - a), b: Int = Int(rgba[i * 4 + 2]) + (255 - a)
+            gray[i] = UInt8(min(255, (r * 30 + g * 59 + b * 11) / 100))
+            alpha[i] = UInt8(a)
+        }
+        let mask: [UInt8] = BandFaceRender.mask(gray: gray, alpha: hasAlpha ? alpha : [], width: side, height: side)
+        return mask.isEmpty ? nil : mask
     }
 }
