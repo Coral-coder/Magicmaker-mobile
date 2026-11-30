@@ -20,9 +20,10 @@ The facts are read from the repository at build time, so the manual follows the 
     ios/MagicMaker/Core/BandShowOptions.swift   what TUNE THE SHOW offers
     ios/MagicMaker/Core/EffectPlaylist.swift, EffectLink.swift, MapHeat.swift, BandFaceRender.swift
     ios/MagicMaker/VFD/VFDWidgets.swift      the tab bar
+    ios/MagicMaker/Core/LabSummary.swift, TxQuick.swift   the Lab's folded sections and LAST EDITS, the ON AIR bar
 
 The prose follows docs/PACKET_REFERENCE.md, docs/BAND_ENGINE.md, BandComposer.swift and the VFD
-screens (VFDLabScreen, VFDTxScreen, VFDImagineScreen, VFDSettingsScreen, VFDDiagScreen,
+screens (VFDLabScreen, VFDTxScreen, VFDOnAirBar, VFDImagineScreen, VFDSettingsScreen, VFDDiagScreen,
 VFDMapScreen) and MagicMakerWatch/MagicBandPage.swift. Every packet printed is assembled (or
 re-read) by the code below, which checks the record length, the 28-byte program limit, the band's
 21-byte program slot and the 27-byte advert limit.
@@ -301,6 +302,32 @@ MAX_SLOT = int(_hit.group(1))          # the band's program slot
 need("bytes\n    /// past the 21st spill into the engine's clock, so such a program does not play as written."
      in _stored and MAX_SLOT == 21 and STORED_SIZE == 17, "BandStored.slotBytes comment")
 need('static let ids: [Int] = [0x60, 0x61, 0x62, 0x63]' in _stored, "BandStored.ids")
+
+# ---- the Lab's quick controls and the ON AIR bar (LabSummary.swift, TxQuick.swift, the VFD screens) ----
+_SUMMARY = read("ios/MagicMaker/Core/LabSummary.swift")
+LAB_SECTIONS = re.findall(r'case \.(\w+): return "([A-Z ]+)"', _SUMMARY.split("var title: String", 1)[1].split("}", 1)[0])
+need([t for _, t in LAB_SECTIONS] == ["START FROM", "COLOURS", "MOTION", "TIMING", "BUZZ", "WHO GETS IT", "EVERY STEP",
+                                      "EVERY PARAMETER"], "LabSummary.Section titles")
+need("return self == .colours || self == .motion" in _SUMMARY, "LabSummary.openByDefault")
+_hit = re.search(r"static let historyLimit: Int = (\d+)", _SUMMARY)
+need(_hit is not None, "LabSummary.historyLimit")
+LAB_EDITS_LIMIT = int(_hit.group(1))
+NUMBER_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+need(LAB_EDITS_LIMIT in NUMBER_WORDS, "LabSummary.historyLimit in words")
+_QUICK = read("ios/MagicMaker/Core/TxQuick.swift")
+_hit = re.search(r"static let lastSendSeconds: Double = (\d+)", _QUICK)
+need(_hit is not None, "TxQuick.lastSendSeconds")
+LAST_SEND_S = int(_hit.group(1))
+_LABSCREEN = read("ios/MagicMaker/VFD/VFDLabScreen.swift")
+for _w in ('["SEND", "UNDO", "SAVE", "COMPARE"]', '"LAST EDITS"', '"KEEP BEFORE"', '"KEEP NOW"', '"SEND BEFORE"',
+           '"SEND NOW"', '"< PREV"', '"NEXT >"', '(expanded ? "- " : "+ ")'):
+    need(_w in _LABSCREEN, f"VFDLabScreen {_w}")
+_TXSCREEN = read("ios/MagicMaker/VFD/VFDTxScreen.swift")
+for _w in ('"GRID"', '"LIST"', '"SEARCH…"', "let cols: Int = 3", "NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES",
+           "NOTHING FOUND — × CLEARS THE SEARCH"):
+    need(_w in _TXSCREEN, f"VFDTxScreen {_w}")
+_ONAIR = read("ios/MagicMaker/VFD/VFDOnAirBar.swift")
+need('"AGAIN"' in _ONAIR and '"STOP"' in _ONAIR, "VFDOnAirBar buttons")
 
 # ---- the tab bar (VFDW.tabs) ----
 _widgets = read("ios/MagicMaker/VFD/VFDWidgets.swift")
@@ -1002,22 +1029,38 @@ class IdeaDiagram(Flowable):
 
 
 LAB_ROWS = [
-    ("BAND DISPLAY · TAP BAND TO SEND", "top", "Plays your packet. Tap = send. Press and hold = reset the packet."),
+    ("BAND PLAYS THIS · 8.5 S · MOVES|FIVE LEDS · BREATHE · 20 B", "pin",
+     "The pinned bar: a small live face, the verdict, one summary line."),
+    ("SEND|UNDO|SAVE|COMPARE", "btns", "Always in reach, wherever the page is scrolled (section 2.2)."),
+    ("LAST EDITS", "edits", "Your last packets as live faces. Tap one to go back to it."),
+    ("EVERYTHING UNDER THIS LINE SCROLLS", "div", ""),
+    ("BAND DISPLAY · TAP BAND TO SEND", "top", "The big preview. Tap = send. Press and hold = reset the packet."),
     ("WHAT THE BAND WILL DO", "card", "The verdict on the whole packet, its cautions and its size in bytes."),
-    ("1 · START FROM", "sec", "Replaces the whole packet with a ready-made one."),
-    ("2 · COLOURS", "sec", "The colour step at the start of the program (and any-colour writes)."),
-    ("3 · MOTION", "sec", "The steps between the colours and the buzz; scenes; stored effects."),
-    ("4 · TIMING", "sec", "The two timing bytes in front of the program."),
-    ("5 · BUZZ", "sec", "The last byte of the program (B0–BB)."),
-    ("6 · WHO GETS IT", "sec", "The wake record and the repeat guard in front of the effect."),
-    ("7 · EVERY STEP — TAP TO CHANGE", "sec", "The program as the band reads it, one row per step."),
-    ("8 · EVERY PARAMETER", "sec", "Adds or changes parameter writes (D0 …) or a built-in's knobs."),
+    ("1 START FROM|YOUR OWN PACKET", "fold", "Folded: one row with a summary. Replaces the whole packet."),
+    ("2 · COLOURS", "sec", "Open. The colour step at the start of the program (and any-colour writes)."),
+    ("3 · MOTION", "sec", "Open. The steps between the colours and the buzz; scenes; stored effects."),
+    ("4 TIMING|FAST · 5 PLAYS · 1 S FADE", "fold", "The two timing bytes in front of the program."),
+    ("5 BUZZ|NONE", "fold", "The last byte of the program (B0–BB)."),
+    ("6 WHO GETS IT|NO WAKE · GUARD ON", "fold", "The wake record and the repeat guard in front of the effect."),
+    ("7 EVERY STEP|6 STEPS · 14/31 BYTES", "fold", "The program as the band reads it, one row per step."),
+    ("8 EVERY PARAMETER|9 SET", "fold", "Adds or changes parameter writes (D0 …) or a built-in's knobs."),
     ("ADD A STEP      UNDO", "btn", "A ready-made step, placed before the buzz. UNDO: back one change."),
     ("HEX OUTPUT  ·  LABEL", "plain", "The packet as hex (type or paste one) and the name it is saved under."),
     ("PACKET INSPECTOR", "plain", "The raw bytes; tap one to edit it."),
     ("SEND      SAVE      TAG", "btn", "SEND transmits. SAVE keeps the packet under MY PRESETS."),
     ("ALL BAND CONTROLS", "plain", "Every instruction, by family. Read one, then ADD TO PACKET."),
     ("MY PRESETS", "plain", "Your saved packets. Tap one to load it into the Lab."),
+]
+
+# Rows that show the Lab's quick controls (section 2.11).
+QUICK_ROWS = [
+    ("PLAYS: PLAYS 5 TIMES|< PREV  NEXT >", "swipe", "Swipe left: the choice before. Right: the one after."),
+    ("SPEED: FAST · 50 MS A FRAME|NEXT >", "swipe", "At the first choice only NEXT > shows."),
+    ("KNOB · PER-LED OFFSET / CHANCE: 25 % (20)", "rowsld", "A KNOB row and its bar. Drag, lift: applied."),
+    ("OSCILLATOR 1 PERIOD: 20 STEPS (0A)", "rowsld", "A time has a bar too. A tap still opens the picker."),
+    ("BRIGHTNESS: FOLLOWS OSCILLATOR 1", "rowplain", "A value that follows a driver has no bar."),
+    ("+ OSCILLATOR 2: 9", "pick", "8 · EVERY PARAMETER: + marks a folded group …"),
+    ("- OSCILLATOR 1: 2 SET", "pick", "… and - the open one. Tap to fold or open."),
 ]
 
 
@@ -1483,13 +1526,34 @@ VFD_DIM = colors.HexColor("#8A5E00")
 class ScreenSketch(Flowable):
     """A VFD screen top to bottom, with a note beside each row. rows: (text, kind, note); kind:
     top (the band display) · card · btn · sec (title with a ?) · hi (bright text) · plain (dim
-    text) · tog (a switch) · sld (a slider) · face (a list row with a small band face)."""
+    text) · tog (a switch) · sld (a slider) · face (a list row with a small band face) · pin, btns,
+    edits, div (the Lab's pinned bar, its buttons, LAST EDITS, the line the page scrolls under) ·
+    fold (a folded section: title|summary) · swipe, pick (a picker row, a hint at its right) ·
+    rowsld, rowplain (a setting row with / without its bar) · gls (GRID / LIST / SEARCH)."""
+
+    TALL = {"pin": 1.75, "div": 0.8}       # rows that are not one row high
 
     def __init__(self, rows, panel=196, rowh=17.4):
         super().__init__()
         self.rows, self.rowh, self.panel = rows, rowh, panel
         self.width = FW
-        self.height = len(rows) * rowh + 16
+        self.height = sum(self.TALL.get(k, 1.0) for _, k, _ in rows) * rowh + 16
+
+    def _tri(self, x, y, down, colour):
+        """A fold mark: a small triangle pointing down (open) or right (folded)."""
+        c = self.canv
+        c.setFillColor(colour)
+        p = c.beginPath()
+        if down:
+            p.moveTo(x, y + 4.6)
+            p.lineTo(x + 5, y + 4.6)
+            p.lineTo(x + 2.5, y + 0.6)
+        else:
+            p.moveTo(x + 0.6, y + 5.2)
+            p.lineTo(x + 0.6, y)
+            p.lineTo(x + 4.6, y + 2.6)
+        p.close()
+        c.drawPath(p, stroke=0, fill=1)
 
     def wrap(self, aw, ah):
         return self.width, self.height
@@ -1501,10 +1565,121 @@ class ScreenSketch(Flowable):
         c.setFillColor(VFD_BG)
         c.roundRect(0, 0, self.panel, self.height, 7, stroke=0, fill=1)
         y = self.height - 8
+        mid = colors.HexColor("#C98A00")
         for text, kind, note in self.rows:
-            y -= self.rowh
+            rh = self.rowh * self.TALL.get(kind, 1.0)
+            y -= rh
             ty = y + 5
-            if kind == "top":
+            if kind == "pin":
+                # the Lab's pinned bar: a small live face, the verdict, one summary line
+                size = rh - 5
+                draw_face(c, 8, y + 2.5, size, demo)
+                head, _, line = text.partition("|")
+                c.setFillColor(amber)
+                c.setFont("Mono-Bold", 6.6)
+                c.drawString(14 + size, y + rh - 12.5, head)
+                c.setFillColor(dim)
+                c.drawString(14 + size, y + rh - 22, line)
+                ty = y + rh - 12.5
+            elif kind == "btns":
+                x = 8
+                for k, label in enumerate(text.split("|")):
+                    bw = pdfmetrics.stringWidth(label, "Mono-Bold", 6.6) + 11
+                    c.setStrokeColor(amber if k == 0 else dim)
+                    c.setFillColor(amber)
+                    c.setLineWidth(0.6)
+                    c.rect(x, y + 1.8, bw, self.rowh - 4.4, stroke=1, fill=1 if k == 0 else 0)
+                    c.setFillColor(VFD_BG if k == 0 else amber)
+                    c.setFont("Mono-Bold", 6.6)
+                    c.drawCentredString(x + bw / 2, ty, label)
+                    x += bw + 4
+            elif kind == "edits":
+                c.setFillColor(dim)
+                c.setFont("Mono-Bold", 6.6)
+                c.drawString(9, ty, text)
+                x = 15 + pdfmetrics.stringWidth(text, "Mono-Bold", 6.6)
+                size = self.rowh - 5
+                for k, leds in enumerate(EDIT_FACES):
+                    draw_face(c, x, y + 2.5, size, leds)
+                    if k == len(EDIT_FACES) - 1:
+                        c.setStrokeColor(amber)
+                        c.setLineWidth(0.6)
+                        c.rect(x - 1.6, y + 0.9, size + 3.2, size + 3.2, stroke=1, fill=0)
+                    x += size + 6
+            elif kind == "div":
+                c.setStrokeColor(dim)
+                c.setLineWidth(0.6)
+                c.line(7, y + rh - 3, self.panel - 7, y + rh - 3)
+                c.setFillColor(dim)
+                c.setFont("Mono", 5.4)
+                c.drawCentredString(self.panel / 2, y + 2.2, text)
+            elif kind == "fold":
+                left, _, right = text.partition("|")
+                c.setStrokeColor(dim)
+                c.setLineWidth(0.5)
+                c.rect(7, y + 1.4, self.panel - 14, self.rowh - 3.6, stroke=1, fill=0)
+                self._tri(11, ty - 0.2, False, dim)
+                c.setFillColor(amber)
+                c.setFont("Mono-Bold", 6.6)
+                c.drawString(19, ty, left)
+                c.setFillColor(mid)
+                c.setFont("Mono-Bold", 6.2)
+                c.drawRightString(self.panel - 11, ty, right)
+            elif kind in ("swipe", "pick"):
+                left, _, right = text.partition("|")
+                bw = pdfmetrics.stringWidth(left, "Mono-Bold", 6.6) + 20
+                c.setStrokeColor(dim)
+                c.setLineWidth(0.5)
+                c.rect(7, y + 1.4, bw, self.rowh - 3.6, stroke=1, fill=0)
+                c.setFillColor(amber)
+                c.setFont("Mono-Bold", 6.6)
+                c.drawString(12, ty, left)
+                c.setFillColor(dim)
+                for sign in (1, -1):                      # the picker's up / down mark
+                    p = c.beginPath()
+                    p.moveTo(bw - 3, ty + 2.6 + sign * 0.9)
+                    p.lineTo(bw + 2, ty + 2.6 + sign * 0.9)
+                    p.lineTo(bw - 0.5, ty + 2.6 + sign * 3.6)
+                    p.close()
+                    c.drawPath(p, stroke=0, fill=1)
+                if right:
+                    c.setFont("Mono-Bold", 6.2)
+                    c.drawRightString(self.panel - 9, ty, right)
+            elif kind in ("rowsld", "rowplain"):
+                c.setStrokeColor(dim)
+                c.setLineWidth(0.5)
+                c.rect(7, y + 1.4, self.panel - 14, self.rowh - 3.6, stroke=1, fill=0)
+                c.setFillColor(amber if text.startswith("KNOB") or kind == "rowsld" else mid)
+                c.setFont("Mono-Bold", 6.2)
+                c.drawString(12, ty, text)
+                if kind == "rowsld":
+                    bar = 50
+                    x0 = self.panel - 11 - bar
+                    c.setFillColor(dim)
+                    c.rect(x0, y + 5.4, bar, 3.4, stroke=0, fill=1)
+                    c.setFillColor(amber)
+                    c.rect(x0, y + 5.4, bar * 0.26, 3.4, stroke=0, fill=1)
+                    c.rect(x0 + bar * 0.26 - 1, y + 3.4, 2, 7.4, stroke=0, fill=1)
+            elif kind == "gls":
+                # the TX library bar: GRID / LIST (the one showing is solid) and the search box
+                x = 8
+                for k, label in enumerate(("GRID", "LIST")):
+                    bw = pdfmetrics.stringWidth(label, "Mono-Bold", 6.6) + 11
+                    on = label == text
+                    c.setStrokeColor(amber if on else dim)
+                    c.setFillColor(amber)
+                    c.setLineWidth(0.6)
+                    c.rect(x, y + 1.8, bw, self.rowh - 4.4, stroke=1, fill=1 if on else 0)
+                    c.setFillColor(VFD_BG if on else amber)
+                    c.setFont("Mono-Bold", 6.6)
+                    c.drawCentredString(x + bw / 2, ty, label)
+                    x += bw + 4
+                c.setStrokeColor(dim)
+                c.rect(x, y + 1.8, self.panel - 8 - x, self.rowh - 4.4, stroke=1, fill=0)
+                c.setFillColor(dim)
+                c.setFont("Mono-Bold", 6.6)
+                c.drawString(x + 5, ty, "SEARCH…")
+            elif kind == "top":
                 draw_face(c, 7, y + 0.6, self.rowh - 1.4, demo)
                 c.setFillColor(dim)
                 c.setFont("Mono-Bold", 6.6)
@@ -1550,8 +1725,9 @@ class ScreenSketch(Flowable):
             else:
                 c.setFillColor(amber if kind in ("sec", "hi") else dim)
                 c.setFont("Mono-Bold", 6.8)
-                c.drawString(9, ty, text)
+                c.drawString(18 if kind == "sec" else 9, ty, text)
                 if kind == "sec":
+                    self._tri(9, ty, True, dim)
                     c.setStrokeColor(dim)
                     c.setLineWidth(0.5)
                     c.rect(self.panel - 19, y + 2.6, 10, 10, stroke=1, fill=0)
@@ -1693,6 +1869,219 @@ class LabPictures(Flowable):
         c.setStrokeColor(VFD_DIM)
         c.rect(x0 + 9, top - 86, 96, 11, stroke=1, fill=0)
         self._text(x0 + 13, top - 83, "BRIGHTNESS FOLLOWS IT", True, 5.6)
+
+
+EDIT_FACES = [[colour_hex(v) for v in row] for row in (
+    (0x16, 0x16, 0x16, 0x16, 0x16), (0x1B, 0x15, 0x15, 0x15, 0x15), (0x08, 0x16, 0x08, 0x16, 0x08),
+    (0x1B, 0x15, 0x12, 0x19, 0x04))]
+
+
+def _vfd_button(c, x, y, label, solid=False, w=None, size=6.2, h=11.5):
+    """A VFD button with its bottom-left corner at (x, y). Returns its width."""
+    bw = w or pdfmetrics.stringWidth(label, "Mono-Bold", size) + 11
+    c.setStrokeColor(VFD_AMBER if solid else VFD_DIM)
+    c.setFillColor(VFD_AMBER)
+    c.setLineWidth(0.6)
+    c.rect(x, y, bw, h, stroke=1, fill=1 if solid else 0)
+    c.setFillColor(VFD_BG if solid else VFD_AMBER)
+    c.setFont("Mono-Bold", size)
+    c.drawCentredString(x + bw / 2, y + h / 2 - size * 0.36, label)
+    return bw
+
+
+class PinCompareSketch(Flowable):
+    """The Lab's pinned bar with LAST EDITS, and the COMPARE page (sketches)."""
+
+    def __init__(self):
+        super().__init__()
+        self.width, self.height = FW, 154
+        self.spaceBefore, self.spaceAfter = 4, 4
+
+    def wrap(self, aw, ah):
+        return self.width, self.height
+
+    def _text(self, x, y, s, colour, size=6.4, centre=False):
+        c = self.canv
+        c.setFillColor(colour)
+        c.setFont("Mono-Bold", size)
+        (c.drawCentredString if centre else c.drawString)(x, y, s)
+
+    def draw(self):
+        c = self.canv
+        H = self.height
+        gap = 10
+        w = (self.width - gap) / 2
+        mid = colors.HexColor("#C98A00")
+        five = [colour_hex(v) for v in RAINBOW5]
+        # ---- the pinned bar ----
+        c.setFillColor(VFD_BG)
+        c.roundRect(0, 0, w, H, 6, stroke=0, fill=1)
+        size = 38
+        draw_face(c, 9, H - 10 - size, size, five)
+        tx = 9 + size + 8
+        self._text(tx, H - 19, "BAND PLAYS THIS · 8.5 S · MOVES", VFD_AMBER)
+        self._text(tx, H - 29, "FIVE LEDS · BREATHE · 20 B", VFD_DIM)
+        x = tx
+        for k, label in enumerate(("SEND", "UNDO", "SAVE", "COMPARE")):
+            x += _vfd_button(c, x, H - 48, label, solid=k == 0) + 4
+        y = H - 72
+        self._text(9, y + 4, "LAST EDITS", VFD_DIM)
+        x = 9 + pdfmetrics.stringWidth("LAST EDITS", "Mono-Bold", 6.4) + 9
+        faces = EDIT_FACES[:3] + [five[::-1], five]
+        for k, leds in enumerate(faces):
+            draw_face(c, x, y, 15, leds)
+            if k == len(faces) - 1:
+                c.setStrokeColor(VFD_AMBER)
+                c.setLineWidth(0.6)
+                c.rect(x - 2, y - 2, 19, 19, stroke=1, fill=0)
+            x += 22
+        self._text(x + 2, y + 4, "NEWEST", VFD_DIM, 5.2)
+        c.setStrokeColor(VFD_DIM)
+        c.setLineWidth(0.7)
+        c.line(7, y - 7, w - 7, y - 7)
+        self._text(w / 2, y - 15, "THE PAGE SCROLLS UNDER THE BAR", VFD_DIM, 5.2, centre=True)
+        draw_face(c, 9, 9, 40, five)
+        self._text(57, 32, "FIVE LEDS · BREATHE", mid, 6)
+        self._text(57, 22, "TAP BAND TO SEND", VFD_DIM, 6)
+        # ---- COMPARE ----
+        x0 = w + gap
+        c.setFillColor(VFD_BG)
+        c.roundRect(x0, 0, w, H, 6, stroke=0, fill=1)
+        bw = _vfd_button(c, x0 + 9, H - 20, "← BACK")
+        self._text(x0 + 9 + bw + 7, H - 16.4, "COMPARE", VFD_AMBER)
+        cw = (w - 18 - 8) / 2
+        sides = [("BEFORE", five, "8.5 S · STEADY", "FIVE LEDS · STEADY · 15 B", mid),
+                 ("NOW", five, "8.5 S · MOVES", "FIVE LEDS · BREATHE · 20 B", VFD_AMBER)]
+        for k, (title, leds, verdict, line, ink) in enumerate(sides):
+            cx = x0 + 9 + k * (cw + 8)
+            self._text(cx + cw / 2, H - 32, title, ink, 6.4, centre=True)
+            draw_face(c, cx + (cw - 36) / 2, H - 72, 36, leds)
+            if k == 1:                       # NOW moves: a hint of the pulse around the face
+                c.setStrokeColor(VFD_DIM)
+                c.setLineWidth(0.5)
+                c.setDash(1.5, 1.5)
+                c.circle(cx + cw / 2, H - 54, 21, stroke=1, fill=0)
+                c.setDash()
+            self._text(cx, H - 83, "BAND PLAYS THIS ·", VFD_AMBER, 5.8)
+            self._text(cx, H - 91, verdict, VFD_AMBER, 5.8)
+            self._text(cx, H - 100, line, VFD_DIM, 5.4)
+            _vfd_button(c, cx, H - 118, "KEEP " + title, solid=k == 1, w=cw)
+            _vfd_button(c, cx, H - 134, "SEND " + title, w=cw)
+        self._text(x0 + 9, 7, "KEEP BEFORE IS UNDO", VFD_DIM, 5.2)
+
+
+class SideSketch(Flowable):
+    """A VFD panel at the left with plain notes beside it; subclasses draw the panel and return
+    the notes as (y, text)."""
+
+    PANEL, HIGH = 196, 100
+
+    def __init__(self):
+        super().__init__()
+        self.width, self.height, self.panel = FW, self.HIGH, self.PANEL
+        self.spaceBefore, self.spaceAfter = 4, 4
+
+    def wrap(self, aw, ah):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(VFD_BG)
+        c.roundRect(0, 0, self.panel, self.height, 7, stroke=0, fill=1)
+        for y, note in self.panel_notes():
+            c.setStrokeColor(RULE)
+            c.setLineWidth(0.5)
+            c.line(self.panel + 4, y + 2.4, self.panel + 14, y + 2.4)
+            c.setFillColor(INK)
+            c.setFont("Sans", 7.9)
+            c.drawString(self.panel + 18, y, note)
+
+
+class GridSketch(SideSketch):
+    """TX with GRID on: the favourites as tiles three across (a sketch)."""
+
+    PANEL, HIGH = 196, 142
+
+    def __init__(self, tiles):
+        super().__init__()
+        self.tiles = tiles                 # (name, leds), six of them
+
+    def panel_notes(self):
+        c = self.canv
+        H = self.height
+        y = H - 24
+        x = 8
+        x += _vfd_button(c, x, y, "GRID", solid=True, size=6.6, h=13) + 4
+        x += _vfd_button(c, x, y, "LIST", size=6.6, h=13) + 4
+        c.setStrokeColor(VFD_DIM)
+        c.setLineWidth(0.6)
+        c.rect(x, y, self.panel - 8 - x, 13, stroke=1, fill=0)
+        c.setFillColor(VFD_DIM)
+        c.setFont("Mono-Bold", 6.6)
+        c.drawString(x + 5, y + 4, "SEARCH…")
+        notes = [(y + 4, "GRID: your favourites as tiles. LIST: the whole library in rows.")]
+        gap = 4
+        tw = (self.panel - 16 - 2 * gap) / 3
+        th = 50
+        for k, (name, leds) in enumerate(self.tiles):
+            col, line = k % 3, k // 3
+            tx = 8 + col * (tw + gap)
+            ty = y - 6 - (line + 1) * th - line * gap
+            on = k == 1
+            c.setStrokeColor(VFD_AMBER if on else VFD_DIM)
+            c.setLineWidth(0.8 if on else 0.5)
+            c.rect(tx, ty, tw, th, stroke=1, fill=0)
+            draw_face(c, tx + (tw - 30) / 2, ty + 15, 30, leds)
+            c.setFillColor(VFD_AMBER if on else colors.HexColor("#C98A00"))
+            c.setFont("Mono-Bold", 5.4)
+            c.drawCentredString(tx + tw / 2, ty + 5, name)
+        top = y - 6
+        notes += [(top - 16, "A tile: a live band face over the effect's name. Tap it: sent."),
+                  (top - 32, "Press and hold a tile: the same menu as a row in the list."),
+                  (top - th - gap - 16, "The selected effect (the one a loop repeats) is outlined brighter."),
+                  (top - th - gap - 32, "Three across; the grid scrolls when there are more.")]
+        return notes
+
+
+class OnAirSketch(SideSketch):
+    """The bottom of any tab while something is on air: the ON AIR bar above the tab bar."""
+
+    PANEL, HIGH = 250, 104
+
+    def panel_notes(self):
+        c = self.canv
+        H, pw = self.height, self.panel
+        c.setFillColor(VFD_DIM)
+        c.setFont("Mono-Bold", 6.2)
+        c.drawString(9, H - 16, "…  THE TAB'S OWN SCREEN  …")
+        c.setStrokeColor(VFD_DIM)
+        c.setLineWidth(0.6)
+        c.line(7, H - 26, pw - 7, H - 26)
+        y = H - 44
+        c.setFillColor(VFD_AMBER)
+        c.setFont("Mono-Bold", 6.6)
+        c.drawString(9, y + 3.6, "ON AIR: BLUE WAVE · LOOP 3.0 S")
+        sw = pdfmetrics.stringWidth("STOP", "Mono-Bold", 6.2) + 11
+        aw = pdfmetrics.stringWidth("AGAIN", "Mono-Bold", 6.2) + 11
+        _vfd_button(c, pw - 8 - sw, y, "STOP", solid=True)
+        _vfd_button(c, pw - 8 - sw - 4 - aw, y, "AGAIN")
+        c.setStrokeColor(VFD_DIM)
+        c.line(7, y - 7, pw - 7, y - 7)
+        cw, chh = (pw - 16) / 5, 20
+        for k, label in enumerate(TAB_LABELS):
+            x = 8 + (k % 5) * cw
+            ty = y - 9 - (k // 5 + 1) * chh
+            on = label == "IMAGINE"
+            c.setStrokeColor(VFD_AMBER if on else VFD_DIM)
+            c.setLineWidth(0.8 if on else 0.5)
+            c.rect(x + 1.5, ty + 1.5, cw - 3, chh - 3, stroke=1, fill=0)
+            c.setFillColor(VFD_AMBER if on else VFD_DIM)
+            c.setFont("Mono-Bold", 6.6)
+            c.drawCentredString(x + cw / 2, ty + chh / 2 - 2.4, label)
+        return [(H - 18, "The screen gives up a few rows while the bar shows."),
+                (y + 9, "What is on air, in one line."),
+                (y - 2, "AGAIN and STOP, from any tab."),
+                (y - 32, "The tab bar. The ON AIR bar sits just above it.")]
 
 
 class HeatSketch(Flowable):
@@ -2323,6 +2712,7 @@ TX_ROWS = [
     ("CLASS 8/8     IMPORT TEXT", "btn", "Which sections the list shows · an effect from another phone."),
     ("PLAYLIST 3", "btn", "Opens the playlist page (section 11.4)."),
     ("TAP TX · HOLD MENU · SWIPE", "plain", "The hint; after an action it says what happened."),
+    ("LIST", "gls", "Favourites as tiles, or the whole list · find by name or hex (section 11.6)."),
     ("FAVOURITES            003", "hi", "Your favourites, always on top. Tap a header to fold it."),
     ("FIVE-COLOUR CAROUSEL|FAV", "face", "A row: tap sends, hold opens its menu."),
     ("FOLDER · PARTY        002", "hi", "One group per folder you made, by name."),
@@ -2357,10 +2747,11 @@ def story_tx(S):
     S.append(rule())
     S.append(P("SAVE in the Lab puts an effect into the library, and the library lives on the TX tab. TX is "
                "where you send an effect, loop it, group effects, queue them into a playlist and pass them to "
-               "another phone.", "lede"))
+               "another phone. A grid of your favourites, a search box and the ON AIR bar make it quick enough "
+               "to play live.", "lede"))
     S.append(ScreenSketch(TX_ROWS))
     S.append(P("The TX tab from top to bottom (a sketch of the order, not a screenshot). The controls stay "
-               "put; the list under them scrolls.", "caption"))
+               "put; the list, or the grid, under them scrolls.", "caption"))
 
     S.append(H2("11.1", "A row and its menu"))
     S.append(table(["Do this", "What happens"], [
@@ -2387,6 +2778,7 @@ def story_tx(S):
         "instead of in its section. NO FOLDER puts it back. A folder is simply the rows that carry its name: "
         "there is nothing to create or delete separately.",
         "<b>CLASS 8/8</b> chooses which sections are listed. Favourites and folders always show.",
+        "<b>GRID</b> shows the favourites alone, as tiles to tap (section 11.6).",
     ])
 
     S.append(H2("11.3", "TX LOOP SETTINGS: repeat one effect"))
@@ -2465,6 +2857,67 @@ def story_tx(S):
         "after you confirm “Save it anyway?”.",
         "A link without a name is saved as “Imported effect”. Text that holds neither a link nor hex gets NOT "
         "AN EFFECT LINK OR PACKET HEX.",
+    ])
+
+    S.append(H2("11.6", "GRID / LIST and SEARCH"))
+    S.append(P("The row between the controls and the library has two buttons and a search box. The button "
+               "that is solid is the view you are in; the app remembers which one you left on."))
+    S += bullets([
+        "<b>GRID</b> shows your <b>favourites</b> and nothing else, as tiles three across: a live band face "
+        "over the effect's name (a name too long for its tile runs across it as a ticker). <b>Tap</b> a tile "
+        "and the effect is sent, exactly as a tap on its row does; while LOOP is on it becomes the effect the "
+        "loop repeats. <b>Press and hold</b> a tile for the row's menu (section 11.1). Tiles do not take a "
+        "swipe: delete or recategorize from the menu.",
+        "<b>LIST</b> is the whole library in rows, as before.",
+        "With no favourite yet, GRID says NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES.",
+    ])
+    S.append(GridSketch([(COOKBOOK[k]["name"].upper(), face_leds(COOKBOOK[k]["bytes"])) for k in (0, 9, 13, 4, 10, 15)]))
+    S.append(P("TX with GRID on (a sketch).", "caption"))
+    S.append(table(["SEARCH", "How it works"], [
+        ["Start", "Tap <b>SEARCH…</b> and type part of a name, or hex digits."],
+        ["By name", "Every word you type has to be in the name, in any order; capitals do not matter. “wave "
+         "blue” finds Blue Wave, “wave red” does not."],
+        ["By hex", "Two or more hex digits, spaces ignored, found anywhere in the packet's hex: “0F B5”, "
+         "“e905”."],
+        ["While it is on", "The box shows your text, <b>12 FOUND</b> (or NONE FOUND) and a <b>×</b>. Tap the "
+         "text to change it. The count is for the whole library."],
+        ["What it looks through", "Everything: folded groups are opened and the CLASS filter is ignored while "
+         "you search, so no match stays hidden. In GRID it narrows the favourites."],
+        ["Stop", "Tap <b>×</b>. The list is as it was, with its folded groups and its CLASS filter. The search "
+         "text is not kept when the app closes."],
+    ], [0.24, 0.76], first_bold=True, font_style="cells"))
+    S.append(P("When nothing matches, the list says NOTHING FOUND — × CLEARS THE SEARCH and the grid NO "
+               "FAVOURITE FOUND — × CLEARS THE SEARCH.", "small"))
+
+    S.append(KeepTogether([
+        H2("11.7", "The ON AIR bar"),
+        P("Whenever the app is sending something you chose to play — one effect, a loop, the show, a "
+          "playlist — one line appears just above the tab bar, on <b>every</b> tab: what is on air, and "
+          "two buttons. When nothing is on air the bar is gone and the screen has its rows back."),
+        OnAirSketch(),
+        P("The bottom of any tab while a loop runs (a sketch).", "caption")]))
+    S.append(table(["The bar says", "It means"], [
+        ["ON AIR: BLUE WAVE · LOOP 3.0 S", "The TX loop is repeating Blue Wave every 3 seconds. With REPEAT WHEN "
+         "EFFECT ENDS on it reads just … · LOOP."],
+        ["ON AIR: SPARKLE · SHOW", "The IMAGINE show is running; the name is the effect it has on air now."],
+        ["ON AIR: FINALE · PLAYLIST 3/6", "The playlist is playing its third entry of six."],
+        ["ON AIR: RED · WAND LOOP 1.5 S", "The WAND tab's loop is repeating a wand code."],
+        ["ON AIR: REPLAY 4/20", "A recorded session is being replayed: packet 4 of 20."],
+        ["ON AIR: RAINBOW", "A single effect you sent is going out right now."],
+        ["SENT: RAINBOW", f"It has gone out. The line stays for about {LAST_SEND_S} seconds after the send."],
+        ["NOT SENT: RAINBOW", "It did not go out: no relay is linked, or the relay refused it (LINK tab)."],
+    ], [0.36, 0.64], font_style="cells"))
+    S += bullets([
+        "<b>AGAIN</b> sends the last single effect once more, from whichever tab you are on. It is there as "
+        "soon as you have sent one.",
+        "<b>STOP</b> shows only while something keeps sending by itself. It ends the TX loop, the wand loop, "
+        "the show, the playlist and a replay in one tap and drops whatever was waiting to go out. A packet "
+        "already handed to the relay still finishes.",
+        "If more than one thing runs, the bar names one: the playlist first, then the show, the TX loop, the "
+        "wand loop, a replay, and last a single send.",
+        "A long name is shortened with … so the rest of the line stays readable.",
+        "<b>Not shown:</b> the automatic replies of the AUTO tab and the <b>VIBRATE</b> button do not raise the "
+        "bar. They still go out; the bar is about what you chose to play.",
     ])
     S.append(CondPageBreak(FH * 0.42))
     S.append(Spacer(1, 10))
@@ -2832,11 +3285,13 @@ def build_story():
 
     S.append(H2("1.1", "Where everything is: the ten tabs"))
     S.append(P("The VFD theme shows its tabs as two rows of five. There is no MAP tab any more: the map is a "
-               "section of DIAG. The four this manual is about are outlined."))
+               "section of DIAG. The four this manual is about are outlined. While anything is being sent, an "
+               "<b>ON AIR</b> bar appears just above the tabs, on every tab (section 11.7)."))
     S.append(TabBar(marked=("TX", "IMAGINE", "LAB", "SETUP")))
     S.append(table(["Tab", "What it is for", "In this manual"], [
         [ui("LAB"), "Build one effect, see what the band will do with it, send it, save it.", "Sections 2–10"],
-        [ui("TX"), "Your library of saved effects: send, loop, favourites, folders, the playlist, sharing.",
+        [ui("TX"), "Your library of saved effects: send, loop, favourites (as a list or a grid of tiles), folders, "
+         "search, the playlist, sharing.",
          "Section 11"],
         [ui("IMAGINE"), "The random light show: it makes new effects on its own and keeps a history of them.",
          "Section 12"],
@@ -2854,24 +3309,39 @@ def build_story():
     # ---------------- 2 The LAB screen ----------------
     S.append(H1("2", "A tour of the LAB screen"))
     S.append(rule())
-    S.append(P("The Lab is one long page. The band display stays pinned at the top; everything under it "
-               "scrolls. The numbered sections follow the packet: each one edits one part of it.", "lede"))
+    S.append(P("The Lab is one long page under a bar that never moves. The <b>pinned bar</b> shows a small "
+               "live face of your packet, the band's verdict and SEND · UNDO · SAVE · COMPARE. Everything under "
+               "it scrolls, the big band display first. The numbered sections follow the packet: each one edits "
+               "one part of it, and folds to a single row when you are not using it.", "lede"))
     S.append(LabMap())
     S.append(P("The Lab from top to bottom (a sketch of the order, not a screenshot), and the part of the "
-               "packet each row changes. The random light show is no longer here: it has its own tab, IMAGINE "
-               "(section 12).", "caption"))
+               "packet each row changes. Here sections 2 and 3 are open and the other six are folded. The "
+               "random light show is no longer here: it has its own tab, IMAGINE (section 12).", "caption"))
     S.append(H2("2.1", "Gestures"))
+    S.append(P("Everything the Lab answers to. The quick ones (the pinned bar, folding, swiping a row, "
+               "dragging a row's bar) have their own sections: 2.2, 2.4 and 2.11."))
     S.append(table(["Do this", "Where", "What happens"], [
-        ["Tap", "The band display", "Sends the packet. The line beside it reads TAP BAND TO SEND."],
-        ["Press and hold", "The band display",
+        ["Tap", "The big band display", "Sends the packet. The line beside it reads TAP BAND TO SEND. SEND in the "
+         "pinned bar does the same from anywhere on the page."],
+        ["Press and hold", "The big band display",
          "RESET THE PACKET? Back to the first starting look. UNDO brings the old packet back."],
-        ["Tap", "A row with a value", "Opens its choices (section 2.8)."],
+        ["Tap", "SEND · UNDO · SAVE · COMPARE in the pinned bar", "Send the packet · take back the last change · "
+         "keep it as a preset · open the BEFORE / NOW page (section 2.2)."],
+        ["Tap", "A face under LAST EDITS", "The Lab takes that earlier packet again. UNDO returns."],
+        ["Tap", "A section's title, or a folded section's row", "Folds the section to one row with a summary, or "
+         "opens it again. The Lab remembers it (section 2.4)."],
+        ["Tap", "A row with a value", "Opens its choices (section 2.10)."],
+        ["Swipe left / right", "LAYOUT, SPEED, PLAYS, FADE, START, HOLD, BUZZ, a scene's HOLD",
+         "Left: the choice before the current one. Right: the one after. No picker opens (section 2.11)."],
+        ["Drag", "The bar at the right of a KNOB row or a percent / time row",
+         "The value follows your finger and is applied when you lift it (section 2.11)."],
         ["Press and hold", "A KNOB row, a parameter row or a gradient row",
          "RESET …? Puts that one setting back to its idle value (“Back to 25 % (20).”)."],
         ["Drag", "The SLIDE bar on top of a picker", "The value follows your finger and is applied when you "
          "lift it. The picker stays open."],
-        ["Tap", "The ? at the right of a section title", "Folds a short explanation in or out."],
-        ["Tap", "UNDO (appears after a change)", "Takes back the last change to the packet."],
+        ["Tap", "The ? at the right of an open section's title", "Folds a short explanation in or out."],
+        ["Tap", "UNDO", "Takes back the last change to the packet. It is in the pinned bar all the time (dim "
+         "while there is nothing to take back) and beside ADD A STEP after a change."],
         ["Tap / press and hold", "A row under MY PRESETS",
          "Tap loads it into the Lab. Press and hold offers LOAD IN LAB and DELETE."],
     ], [0.19, 0.31, 0.50], first_bold=True))
@@ -2882,9 +3352,52 @@ def build_story():
         "in the packet are left out of the grid. Colours open as a grid of colour blocks. Only the choices "
         "that cannot be shown as light (BUZZ, RANGE, the wake fields, REPEAT GUARD) open as plain lists."]))
 
-    S.append(H2("2.2", "The band display and WHAT THE BAND WILL DO"))
-    S.append(P("The face at the top plays the packet exactly as the app's engine renders it, frame by frame, "
-               "then loops. It is drawn in the style you chose under SETTINGS → BAND PREVIEW (section 13.2); "
+    S.append(KeepTogether([
+        H2("2.2", "The pinned bar, LAST EDITS and COMPARE"),
+        P("The bar under the header stays where it is while the page scrolls, so the face, the verdict "
+          "and four buttons are in reach from every section."),
+        PinCompareSketch(),
+        P("Left: the pinned bar with LAST EDITS, and the top of the page that scrolls under it. Right: the "
+          "COMPARE page. Sketches.", "caption")]))
+    S.append(table(["In the bar", "What it shows or does"], [
+        ["The small face", "Plays the packet, live, in the style chosen under SETTINGS → BAND PREVIEW. It is "
+         "there to watch. Tapping to send and holding to reset stay on the big band display below, unchanged."],
+        ["The headline", "The first line of the verdict, the same words as on the card WHAT THE BAND WILL DO: "
+         "BAND PLAYS THIS · 8.5 S · MOVES, or BAND IGNORES THIS: … as an alarm."],
+        ["The summary line", "The layout, the motion, BUZZ when there is one, and the packet's size: FIVE LEDS · "
+         "BREATHE · 20 B. A built-in with its own colours starts OWN COLOURS. After SAVE the line tells you how "
+         "the save went, until the packet changes."],
+        [ui("SEND"), "Transmits the packet under its LABEL, as a tap on the band display does."],
+        [ui("UNDO"), "Takes back the last change. Dim while there is nothing to take back."],
+        [ui("SAVE"), "Keeps the packet with its LABEL as a preset, exactly as SAVE further down the page does "
+         "(section 2.12). Set the LABEL first."],
+        [ui("COMPARE"), "Opens the COMPARE page in place of the scrolling part. Tap it again, or ← BACK, to "
+         "close. Dim until you have changed something."],
+    ], [0.22, 0.78], font_style="cells"))
+    S.append(P(f"<b>LAST EDITS</b> appears once the Lab has held two packets. It keeps the last "
+               f"{NUMBER_WORDS[LAB_EDITS_LIMIT]} different packets as small live faces, the oldest at the left, the "
+               "newest at the right, the one in the Lab now in a box (a narrow screen shows the newest that "
+               "fit). Tap a face and the Lab takes that packet again; the line under the card says BACK TO AN "
+               "EARLIER PACKET — UNDO RETURNS, and UNDO does bring back the packet you just left. A packet you "
+               "go back to moves to the right end; none is listed twice. The strip is still there after you "
+               "close the app."))
+    S.append(P("<b>COMPARE</b> puts two packets side by side: <b>BEFORE</b>, the packet as it was before your "
+               "last change (the one UNDO would restore), and <b>NOW</b>. Each has a large live face, its "
+               "verdict and its summary line."))
+    S.append(table(["Button", "What it does"], [
+        [ui("KEEP BEFORE"), "Closes the page and takes the last change back. It is UNDO: the packet you leave "
+         "stays one UNDO away."],
+        [ui("KEEP NOW"), "Closes the page. Nothing changes."],
+        [ui("SEND BEFORE") + " · " + ui("SEND NOW"), "Transmits that one and leaves the page open, so you can "
+         "judge the two on the band itself, one after the other. The ON AIR bar (section 11.7) names them LAB · "
+         "BEFORE and LAB · NOW."],
+    ], [0.30, 0.70], font_style="cells"))
+    S.append(P("COMPARE looks one change back. To compare with something older, tap its face under LAST EDITS "
+               "first: that packet becomes NOW and the one you left becomes BEFORE.", "small"))
+
+    S.append(H2("2.3", "The band display and WHAT THE BAND WILL DO"))
+    S.append(P("The big face, the first thing in the part that scrolls, plays the packet exactly as the app's "
+               "engine renders it, frame by frame, then loops. It is drawn in the style you chose under SETTINGS → BAND PREVIEW (section 13.2); "
                "every small face in the app follows the same style. Beside it: the verdict, the layout and motion in words, the buzz name, and the "
                "colours used. Under it the card <b>WHAT THE BAND WILL DO</b> gives the full verdict. It is "
                "worked out again after every change, by the same engine that draws the preview — which the "
@@ -2901,7 +3414,37 @@ def build_story():
         ["22 BYTES", "The size of the whole packet."],
     ], [0.42, 0.58], font_style="cells"))
 
-    S.append(H2("2.3", "1 · START FROM"))
+    S.append(H2("2.4", "Folded sections"))
+    S.append(P("Each of the eight numbered sections folds to one boxed row: its number and name at the left, a "
+               "summary of what it holds at the right. Tap the row to open the section; tap an open section's "
+               "title to fold it again. <b>2 · COLOURS</b> and <b>3 · MOTION</b> start open and the other six "
+               "start folded. From then on the Lab remembers what you opened and what you folded, also after "
+               "you close the app."))
+    S.append(table(["Folded row", "Reads, for example", "The summary tells you"], [
+        ["1 START FROM", ui("FIVE COLOURS"), "The starting look the packet still is. YOUR OWN PACKET once you "
+         "have changed anything."],
+        ["2 COLOURS", ui("5 LEDS · 15 12 19 16 04"), "The layout and the palette codes of its colours. Also ONE "
+         "COLOUR · 16, CENTRE + CORNERS …, CUSTOM · 3 COLOURS …, or EFFECT'S OWN COLOURS."],
+        ["3 MOTION", ui("BREATHE · 2 KNOBS TURNED"), "The motion's name, and how many knobs of the built-in it "
+         "calls have a value of their own."],
+        ["4 TIMING", ui("FAST · 5 PLAYS · 1 S FADE"), "Speed, plays and fade (PLAYS ONCE, NO FADE). A hold and a "
+         "late start are added when the packet has them: · HOLD 0.5 S · AFTER 1 S."],
+        ["5 BUZZ", ui("DOUBLE TAP"), "The pattern's name, or NONE."],
+        ["6 WHO GETS IT", ui("EVERY BAND · GUARD ON"), "The range: NO WAKE (no wake record), EVERY BAND, or a "
+         "strength such as -60 DBM. Then whether the packet has a repeat guard."],
+        ["7 EVERY STEP", ui("6 STEPS · 14/31 BYTES"), "How many steps the program has, and how many of the effect "
+         "record's 31 bytes are used."],
+        ["8 EVERY PARAMETER", ui("9 SET"), "How many engine parameters the program leaves off their idle value, "
+         "or NONE SET."],
+    ], [0.21, 0.29, 0.50], first_bold=True, font_style="cells"))
+    S += bullets([
+        "A folded row is a read-out of the whole packet at a glance: fold everything and the eight rows tell "
+        "you what you have built without scrolling.",
+        "A summary too long for the row is cut short. The ? of a section shows only while the section is open.",
+        "A packet without an effect in it, such as the wake ping, shows only <b>1 START FROM</b>.",
+    ])
+
+    S.append(H2("2.5", "1 · START FROM"))
     S.append(table(["Control", "What it does", "In the packet"], [
         [ui("SEE THEM ALL PLAY"), "Opens every starting look as a live band face. Tap one to take it.",
          "Replaces the whole packet."],
@@ -2912,7 +3455,7 @@ def build_story():
     S.append(P("The twelve simple looks all share one frame: no wake record, repeat guard E1, timing "
                f"{hx('00 25', 8.6)} (fast, plays 5 times, 1 s fade: 7.5 s of light) and no buzz."))
 
-    S.append(H2("2.4", "2 · COLOURS"))
+    S.append(H2("2.6", "2 · COLOURS"))
     S.append(table(["Control", "What it does", "In the packet"], [
         [ui("LAYOUT"), "One colour · Centre + corners · Five LEDs · Effect's own colours. Reads "
          "“Custom · n colours” for a colour step of another shape.",
@@ -2927,7 +3470,7 @@ def build_story():
          "Adds an any-colour write right after the colour step (section 4.3)."],
     ], [0.22, 0.46, 0.32], font_style="cells"))
 
-    S.append(H2("2.5", "3 · MOTION"))
+    S.append(H2("2.7", "3 · MOTION"))
     S.append(table(["Control", "What it does", "In the packet"], [
         [ui("SEE EVERY MOTION PLAY") + " / " + ui("MOTION"),
          "Every motion applied to your packet, as live faces: Steady, Rotate, Shuffle, the sixteen ready-made "
@@ -2943,13 +3486,14 @@ def build_story():
          "that calls it, and sends the two.", "Two packets (section 8.3)."],
         ["KNOB rows and plain rows", "Under those: one row for every setting the motion made, in words — "
          "“KNOB · PER-LED OFFSET / CHANCE: 25 % (20)” or “BRIGHTNESS: FOLLOWS OSCILLATOR 1”. Tap to change, "
-         "press and hold to reset.", "A knob changes the hand-over step; a plain row changes a parameter write."],
+         "press and hold to reset. A percent or a time has a bar at its right to drag (section 2.11).", "A knob changes the hand-over step; a plain row changes a parameter write."],
     ], [0.22, 0.48, 0.30], font_style="cells"))
 
-    S.append(H2("2.6", "4 · TIMING, 5 · BUZZ, 6 · WHO GETS IT"))
+    S.append(H2("2.8", "4 · TIMING, 5 · BUZZ, 6 · WHO GETS IT"))
     S.append(table(["Control", "What it does", "In the packet"], [
         [ui("SPEED") + ", " + ui("PLAYS") + ", " + ui("FADE"), "How long each frame lasts, how many passes, "
-         "the fade-out at the end. A line underneath adds it up: 7.5 S OF LIGHT + 1 S FADE.",
+         "the fade-out at the end. A line underneath adds it up: 7.5 S OF LIGHT + 1 S FADE. Swipe any timing "
+         "row left or right to step through its choices (section 2.11).",
          "The second timing byte."],
         [ui("START") + ", " + ui("HOLD"), "A delay before the effect starts; how long the last picture is held "
          "before the fade.", "The first timing byte."],
@@ -2964,7 +3508,7 @@ def build_story():
         [ui("REPEAT GUARD"), "None, Marker E1, E2, E3 or E0.", "The 2-byte marker in front of the effect."],
     ], [0.27, 0.43, 0.30], font_style="cells"))
 
-    S.append(H2("2.7", "7 · EVERY STEP and 8 · EVERY PARAMETER"))
+    S.append(H2("2.9", "7 · EVERY STEP and 8 · EVERY PARAMETER"))
     S.append(P("<b>7 · EVERY STEP — TAP TO CHANGE</b> is the program exactly as the band reads it: one boxed "
                "row per step, with its bytes, its name and what it does. The first two rows are the timing "
                "bytes. Tap a row for its menu: what it is NOW, each part you can change, "
@@ -2972,10 +3516,12 @@ def build_story():
                "rows cannot be removed)."))
     S.append(P("Every instruction is named and read exactly, the park's recorded packets included: nothing in "
                "a packet the band accepts is left as unexplained bytes."))
-    S.append(P("<b>8 · EVERY PARAMETER</b> is the engine's whole settings sheet in eleven groups. A group shows "
-               "how many parameters it has, or “2 SET” when the program changed some; changed rows are "
-               "highlighted. Tap a parameter for its choices as live faces, a slider where one makes sense, and "
-               "<b>TYPE A BYTE…</b> (section 2.8). Three groups are drawn as pictures instead of rows of "
+    S.append(P("<b>8 · EVERY PARAMETER</b> is the engine's whole settings sheet in eleven groups. A group row "
+               "starts with <b>+</b> while it is folded and <b>-</b> while it is open, and shows how many "
+               "parameters it has, or “2 SET” when the program changed some: + OSCILLATOR 2: 9 · - OSCILLATOR "
+               "1: 2 SET. Tap a group to open it; the one that was open folds. Changed rows are "
+               "highlighted, and a percent or a time has a bar to drag in its row (section 2.11). Tap a parameter for its choices as live faces, a slider where one makes sense, and "
+               "<b>TYPE A BYTE…</b> (section 2.10). Three groups are drawn as pictures instead of rows of "
                "numbers: colour slots, gradients and patterns. What the Lab then writes:"))
     S += bullets([
         "if the program already writes that parameter directly, that byte is changed in place;",
@@ -2988,7 +3534,7 @@ def build_story():
     S.append(P("Under the two sections: <b>ADD A STEP</b> (One colour, all LEDs · Centre + corners · Five LED "
                "colours · Rotate · Shuffle · Built-in effect · Set a parameter · Vibration), placed before the "
                "buzz, and <b>UNDO</b>."))
-    S.append(H2("2.8", "Pickers, sliders and pictures"))
+    S.append(H2("2.10", "Pickers, sliders and pictures"))
     S.append(table(["You tap", "You get"], [
         ["A choice: LAYOUT, MOTION, a timing row, a scene's HOLD, a parameter, a knob",
          "A page titled … — TAP ONE with every choice as a live band face. ← BACK leaves without a change."],
@@ -3020,13 +3566,41 @@ def build_story():
         "NOTHING FOLLOWS IT and offers <b>BRIGHTNESS FOLLOWS IT</b>. The first 48 steps are shown.",
     ])
 
-    S.append(H2("2.9", "Under the builder"))
+    S.append(KeepTogether([
+        H2("2.11", "Quick changes: swipe a row, drag a bar"),
+        P("Two shortcuts change a value without opening its picker, so the pinned face stays in view "
+          "while you try things. Tapping a row still works everywhere, as before."),
+        ScreenSketch(QUICK_ROWS, panel=236),
+        P("Rows with a quick control (a sketch).", "caption")]))
+    S += bullets([
+        "<b>Swipe a row to step.</b> On <b>LAYOUT</b>, <b>SPEED</b>, <b>PLAYS</b>, <b>FADE</b>, <b>START</b>, "
+        "<b>HOLD</b>, <b>BUZZ</b> and a scene's HOLD row (SCENE 1 OF 2), swipe the row to the <b>left</b> for "
+        "the choice <b>before</b> the current one in its list, and to the <b>right</b> for the one "
+        "<b>after</b>. The dim hint at the row's right end, &lt; PREV  NEXT &gt;, shows which ways are open "
+        "(where the row has room for it): at the first choice there is no &lt; PREV, at the last no NEXT &gt;.",
+        "BUZZ plays each pattern on the phone as you step to it. A step that would not fit in the packet is "
+        "refused: … THAT CHOICE DOES NOT FIT IN THE PACKET. A value that is not in the list (typed bytes) steps "
+        "to the nearest listed choice in that direction.",
+        "The other rows do not step: a colour, LOOK, MOTION, RANGE, the wake fields and REPEAT GUARD open "
+        "their choices on a tap only.",
+        "<b>Drag the bar in a row.</b> A KNOB row or a parameter row whose value is a fixed percent or a time "
+        "(an oscillator period, a pattern speed) has a slim bar at its right end. Drag along it: the words in "
+        "the row follow your finger. Lift: the value is applied, as one change that one UNDO takes back. The "
+        "bar runs from 0 to 100 % (00–7F); a time never goes down to 0.",
+        "A <b>tap</b> on the bar, or anywhere on the row, still opens the full picker with its SLIDE bar, TYPE "
+        "A PERCENT… and TYPE A BYTE… (section 2.10). Press and hold still resets the setting.",
+        "<b>No bar</b> on a row whose value <b>FOLLOWS</b> a driver (an oscillator, a pattern, random): there "
+        "is no single amount to put on a bar. Tap the row and pick a fixed amount first if you want one. Rows "
+        "that are a choice and not an amount (a shape, a source, a gradient) have no bar either.",
+    ])
+
+    S.append(H2("2.12", "Under the builder"))
     S.append(table(["Control", "What it is for"], [
         [ui("HEX OUTPUT") + ", " + ui("LABEL"), "The finished packet as hex — type or paste any packet here to "
          "load it — and the name it is sent and saved under."],
         [ui("PACKET INSPECTOR"), "What kind of packet it is, and its raw bytes; tap a byte to edit it."],
         [ui("SEND") + " · " + ui("SAVE") + " · " + ui("TAG"), "SEND transmits (the same as tapping the band). "
-         "SAVE stores the packet with its label as a preset. TAG puts the label on matching raw packets."],
+         "SAVE stores the packet with its label as a preset. The pinned bar's SEND and SAVE do the same. TAG puts the label on matching raw packets."],
         [ui("ALL BAND CONTROLS"), "A fold-out list of every instruction the band understands, in eleven "
          "families. Tap a control to read what it does and its FORMAT, then ADD TO PACKET (section 5.5)."],
         [ui("MY PRESETS (n)"), "Your saved packets with their hex. Tap to load, the star marks an Apple Watch "
@@ -3246,7 +3820,7 @@ def build_story():
         "ANY COLOUR is offered for the leading colour step (the one 2 · COLOURS edits), not for the colours "
         "of later scenes.",
         "<b>The slots as colours:</b> 8 · EVERY PARAMETER → Colour slots (RGB) lists the five slots as five "
-        "colours with the LEDs that show each, and TOGETHER (section 2.8). Tap a slot for quick colours, the "
+        "colours with the LEDs that show each, and TOGETHER (section 2.10). Tap a slot for quick colours, the "
         "palette as live tiles, or TYPE RRGGBB… — the same any-colour write, made from the other end.",
     ])
     S.append(CondPageBreak(FH * 0.42))
@@ -3467,7 +4041,7 @@ def build_story():
                "byte to a built-in that makes Brightness follow Bit pattern 1."))
     S.append(P("You do not have to work the bytes out: 8 · EVERY PARAMETER → Sequences (patterns) draws each "
                "bit pattern as on / off cells and each value list as level bars, and a tap changes a step "
-               "(section 2.8). The rows under the pictures still set the length, the speed and where the data "
+               "(section 2.10). The rows under the pictures still set the length, the speed and where the data "
                "sits."))
 
     S.append(H2("6.6", "Gradients"))
@@ -3486,7 +4060,7 @@ def build_story():
                f"to three palette colours and {hx('28', 8.6)} one from raw RGB, both read with selector 7F. The "
                "starting look “Your gradient, travelling” is the model to copy (cookbook 9). In the Lab the "
                "group Gradients shows all of this as strips and blocks of colour, and COMPARE AS COLOUR STRIPS "
-               "lays the choices out one under the other (section 2.8)."))
+               "lays the choices out one under the other (section 2.10)."))
     half = len(GRADIENTS) // 2
     rows = []
     for i in range(half):
@@ -3980,8 +4554,31 @@ def build_story():
          "LINKED — KEEP-AWAKE RUNS ON THE RELAY, LINK ONE ON THE LINK TAB.",
          "Link the relay on the LINK tab, then switch it on (section 10.5)."],
         ["The show or the TX loop stopped by itself", "Something else started: the show, the TX loop and a "
-         "playlist take turns, and switching KEEP BAND AWAKE on stops the loop and the show.",
+         "playlist take turns, and switching KEEP BAND AWAKE on stops the loop and the show. Or STOP on the ON "
+         "AIR bar was tapped: it stops all of them.",
          "Start the one you want again."],
+        ["<b>The ON AIR bar says NOT SENT: …</b>", "No relay is linked, or the relay refused the packet.",
+         "Link the relay on the LINK tab, then tap AGAIN on the bar (section 11.7)."],
+        ["No ON AIR bar after VIBRATE or an automatic reply", "It is not meant to show for those.",
+         "Nothing to fix: they still go out (section 11.7)."],
+        ["An effect is missing from the TX list", "A search is still on, the list is on GRID (favourites only), "
+         "or its group is folded or switched off under CLASS.",
+         "Tap × in the search box; tap LIST; tap the group header; CLASS (section 11.6)."],
+        ["NOTHING FOUND — × CLEARS THE SEARCH", "No name holds every word you typed, and no packet holds those "
+         "hex digits.", "Type less: one word of the name, or tap ×."],
+        ["GRID is empty: NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES", "The grid shows favourites "
+         "only, and there are none.", "LIST → hold a row → ADD TO FAVOURITES → GRID."],
+        ["<b>A Lab section is only one row</b>", "It is folded. The words at its right are its summary.",
+         "Tap the row to open it (section 2.4)."],
+        ["COMPARE is dim, or says NOTHING TO COMPARE YET", "The packet has not been changed yet, so there is no "
+         "BEFORE.", "Change something, then COMPARE (section 2.2)."],
+        ["There is no LAST EDITS strip", "The Lab has held only one packet so far.",
+         "It appears with your first change."],
+        ["Swiping a Lab row does nothing", "The row is not one that steps, or it is already at the first or "
+         "last choice: the hint then shows only NEXT &gt; or only &lt; PREV.",
+         "Swipe the other way, or tap the row for all its choices (section 2.11)."],
+        ["A KNOB or parameter row has no bar to drag", "Its value FOLLOWS a driver, or it is a choice and not a "
+         "percent or a time.", "Tap the row; pick a fixed amount if you want a bar (section 2.11)."],
         ["The show keeps making things you do not want", "TUNE THE SHOW allows them.",
          "IMAGINE → TUNE THE SHOW: switch kinds off, NO FLASHING, ONLY THESE COLOURS (section 12.3)."],
         ["A scanned QR code does not open the app", "It is not meant to: the Camera only shows the link text.",
@@ -4006,18 +4603,61 @@ def build_story():
         ["Motion looks jumpy", "SPEED is Slow or Very slow, so the band redraws only every 0.25 s or 0.5 s.",
          "Use Fast or Medium and more PLAYS."],
     ], [0.30, 0.36, 0.34], font_style="cells"))
+
+    # ---------------- work faster ----------------
+    S.append(H2("15.2", "Work faster"))
+    S.append(P("Nothing here is new: these are the quick controls of sections 2.2, 2.4, 2.11, 11.6 and 11.7, "
+               "put together the way they save the most time.", "lede"))
+    S.append(H3("In the Lab: tuning one effect"))
+    S.append(numbered([
+        "<b>Fold everything but the section you are tuning.</b> The page gets short enough to need no "
+        "scrolling, and the folded rows still tell you what the rest of the packet holds. The Lab keeps it "
+        "that way for next time.",
+        "<b>Watch the pinned face, not the picker.</b> Open 4 · TIMING and swipe SPEED, PLAYS and FADE left "
+        "and right: the face and the verdict in the bar change with every swipe, and your thumb never leaves "
+        "the row.",
+        "<b>Drag for the feel, type for the number.</b> Drag a KNOB row's bar until the motion looks right. If "
+        "you need an exact value, tap the row and use TYPE A PERCENT….",
+        "<b>COMPARE before SAVE.</b> After a change that matters, tap COMPARE, then SEND BEFORE and SEND NOW "
+        "to see both on the band. KEEP the better one, then SAVE in the pinned bar: its summary line tells you "
+        "how the save went.",
+        "<b>Use LAST EDITS as a scratch pad.</b> Try three variants in a row, then tap between their faces to "
+        f"pick one. The strip holds {NUMBER_WORDS[LAB_EDITS_LIMIT]} packets and UNDO still takes back the last step, "
+        "so nothing you tried a moment ago is lost.",
+        "<b>Fold all eight to check your work.</b> Eight rows read the packet back to you: colours, motion, "
+        "timing, buzz, who gets it, size.",
+    ]))
+    S.append(H3("On TX: playing a live set"))
+    S.append(numbered([
+        "<b>Build a favourites grid.</b> In LIST, hold each effect of the set → ADD TO FAVOURITES. Switch to "
+        "GRID: every effect is one large tile with its face on it, and one tap sends it.",
+        "<b>Loop from the grid.</b> With TX LOOP SETTINGS → LOOP on, a tap on a tile changes what the loop "
+        "repeats. REPEAT WHEN EFFECT ENDS keeps the light on without a gap.",
+        "<b>Search instead of scrolling.</b> Tap SEARCH… and type two words of the name, or a few hex digits. "
+        "Tap × when you have what you came for.",
+        "<b>Let the ON AIR bar be your stage monitor.</b> It follows you to every tab: glance at it to see what "
+        "is on air, AGAIN to fire the last effect once more, STOP to end every loop at once.",
+        "<b>A fixed running order belongs in the PLAYLIST.</b> The bar then counts for you: PLAYLIST 3/6.",
+    ]))
+    S.append(callout("tip", "One round, start to finish", [
+        "Fold all but <b>3 · MOTION</b> → drag a <b>KNOB</b> bar while you watch the pinned face → open "
+        "<b>4 · TIMING</b>, swipe <b>SPEED</b> → <b>COMPARE</b> → <b>SEND BEFORE</b>, <b>SEND NOW</b> → "
+        "<b>KEEP NOW</b> → <b>SAVE</b> → on TX, hold the new row → <b>ADD TO FAVOURITES</b> → <b>GRID</b> → tap "
+        "its tile."]))
     S.append(PageBreak())
 
     # ---------------- cheat sheet ----------------
-    S.append(H2("15.2", "Cheat sheet"))
-    cs = ParagraphStyle("cs", parent=ST["cells"], fontSize=7.5, leading=9.7)
+    S.append(H2("15.3", "Cheat sheet"))
+    cs = ParagraphStyle("cs", parent=ST["cells"], fontSize=7.5, leading=9.5)
     ST["cs"] = cs
     demo = compose([two(0x1B, 0x15)] + split_recipe("Crossfade"), buzz=2, range_dbm=-50)
     S.append(ByteStrip(demo))
 
     def mini(header, rows, widths):
         t = table(header, rows, widths, font_style="cs")
-        t.spaceAfter = 5
+        # a little tighter than the other tables: the sheet has to stay one page
+        t.setStyle(TableStyle([("TOPPADDING", (0, 1), (-1, -1), 2.9), ("BOTTOMPADDING", (0, 1), (-1, -1), 3.5)]))
+        t.spaceAfter = 3.5
         return t
 
     S.append(mini(["The packet, in order", "Bytes", "Lab section"], [
@@ -4060,12 +4700,16 @@ def build_story():
          "0B random walk<br/>+80 once · +40 inverted · +10 duty",
          hx("F1") + "–" + hx("FF") + " hold 0.1–1.5 s<br/>" + hx("44 n") + " hold n × 0.2 s<br/>" + hx("45 n") +
          " hold, then loop<br/>a tick is always 0.1 s",
-         "Tap the band: send<br/>Hold the band: reset the packet<br/>Hold a KNOB / parameter row: reset it<br/>"
-         "Drag SLIDE: set a percent or a timer<br/>UNDO: take back the last change"],
-    ], [0.42, 0.26, 0.32]))
+         "Tap the band: send · hold it: reset the packet<br/>Hold a KNOB / parameter row: reset it<br/>"
+         "Drag SLIDE or a row's bar: a percent, a time<br/>Swipe a timing row, LAYOUT, BUZZ: previous / next"
+         "<br/>Tap a section's title: fold / open"],
+    ], [0.36, 0.22, 0.42]))
     S.append(mini(["Where", "What is there"], [
+        [ui("LAB"), "Pinned bar: SEND · UNDO · SAVE · COMPARE (BEFORE / NOW: KEEP, SEND) · LAST EDITS: tap a "
+         "face to go back · eight sections, each folds to one row with a summary"],
         [ui("TX"), "Tap sends · hold: ADD TO FAVOURITES, MOVE TO FOLDER…, ADD TO PLAYLIST, SHARE AS QR, LOAD IN "
-         "LAB · TX LOOP SETTINGS → REPEAT WHEN EFFECT ENDS · PLAYLIST · IMPORT TEXT"],
+         "LAB · TX LOOP SETTINGS → REPEAT WHEN EFFECT ENDS · PLAYLIST · IMPORT TEXT · GRID / LIST · SEARCH… · "
+         "on every tab, the ON AIR bar: AGAIN · STOP"],
         [ui("IMAGINE"), "START SHOW · SKIP · SAVE THIS · NEXT WHEN EFFECT ENDS · SHOW BUZZES · TUNE THE SHOW · "
          "HISTORY: tap sends, SAVE keeps, MENU: MORE LIKE THIS"],
         [ui("SETUP"), "KEEP BAND AWAKE · WAKE ALL BANDS · STRIP CC03 · RE-FIRE EVERY SEND · BAND PREVIEW: STYLE, "
@@ -4075,8 +4719,8 @@ def build_story():
     S.append(callout("tip", "The order that always works", [
         "<b>START FROM</b> a look close to what you want → <b>COLOURS</b> → <b>MOTION</b> → adjust its "
         "<b>KNOB</b> rows → <b>TIMING</b> → <b>BUZZ</b> → <b>WHO GETS IT</b> → read <b>WHAT THE BAND WILL DO</b> "
-        "→ tap the band → <b>SAVE</b> → play it from <b>TX</b>. One change at a time, and UNDO is always one "
-        "tap away."]))
+        "→ tap the band → <b>SAVE</b> → play it from <b>TX</b>. One change at a time; UNDO and COMPARE are "
+        "always in the pinned bar."]))
     return S
 
 
