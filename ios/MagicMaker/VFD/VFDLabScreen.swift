@@ -2621,7 +2621,7 @@ private enum VFDLabHelp {
     static let colours: String = "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these."
     static let motion: String = "What the colours do over time. Rotate and Shuffle move your colours; the built-ins are effects stored in the band. (Own colours) ignores the colours above."
     static let timing: String = "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end."
-    static let buzz: String = "The vibration pattern at the end of the program."
+    static let buzz: String = "The vibration pattern at the end of the program. The band has eleven; the times are the firmware's own. A band can have vibration switched off from the park app."
     static let reach: String = "RANGE is how strong the signal must be for a band to react: every band, or only ones close to the transmitter. STAYS ENGAGED is how long the band keeps listening afterwards. REPEAT GUARD: bands ignore a packet whose marker they took in the last 5 s, so one broadcast plays once instead of restarting; RE-FIRE EVERY SEND (Settings) changes the marker on each send so sending again always plays."
     static let steps: String = "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes."
 }
@@ -2910,7 +2910,7 @@ extension VFDLabScreen {
         let y: Int = helpLabel(fb, L, m, c, top, w, "5 · BUZZ", "buzz", VFDLabHelp.buzz)
         let current: Int = BandComposer.buzz(hex)
         return pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), action: {
-            let options: [(Int, String)] = (0...15).map { (p: Int) -> (Int, String) in (p, BandBlocks.buzzLabel(p)) }
+            let options: [(Int, String)] = BandBlocks.buzzOptions.map { (o: (value: Int, label: String)) -> (Int, String) in (o.value, o.label) }
             VFDLabScreen.openPicker(ctx, "BUZZ", options, current, { (picked: Int) -> Void in
                 VFDLabScreen.setPacket(ctx, BandComposer.settingBuzz(hex, picked))
             })

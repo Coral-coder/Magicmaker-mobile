@@ -188,7 +188,7 @@ enum BandComposer {
         case .leds:
             return BandBlocks.solidTargets.map { ($0.field, $0.label) }
         case .buzz:
-            return (0...15).map { ($0, BandBlocks.buzzLabel($0)) }
+            return BandBlocks.buzzOptions
         case .arrange:
             return [(0x30, "Rotate · colours circle the band"), (0x31, "Shuffle · colours swap places")]
         case .subEffect:

@@ -37,6 +37,13 @@ Light the centre or the corners from the opcode's own bits — a 1-byte colour w
 - Example bytes: `64`
 - Note: Only the eight 6x colours; for anything else use Solid colour.
 
+### Temporary brightness  ·  `11  <time(4) | level(4)>`
+
+Not a vibration: sets the LED brightness level (0–3) for a while. The high nibble is the time, (n + 1) × 15 s; the low nibble is the level.
+
+- Example bytes: `1103`
+- Note: Applied by the band outside the effect engine, so the preview does not show it.
+
 ## Movement
 
 Move the colours around the five LEDs over time.
@@ -293,17 +300,12 @@ Not a program step but a record placed before the effect: bands that have latche
 
 Buzz the band's motor.
 
-### Vibration pattern  ·  `Bx  (x = pattern 0–15)`
+### Vibration pattern  ·  `Bx  (x = pattern 0–B)`
 
-Buzz the motor. The low nibble (1–15) picks the pattern; B0 is no buzz. Usually the last byte of a program.
+Buzz the motor with one of the band's eleven stored patterns: B1 short tap, B2 double tap, B3 triple tap, B4 rising three, B5 six-tap burst, B6 short-long-short, B7 long swell, B8 pulsing swell, B9 / BA / BB one buzz of 150 / 350 / 700 ms. B0 stops the motor; BC–BF do nothing.
 
 - Example bytes: `B1`
-
-### Vibration (2-byte)  ·  `11  arg`
-
-The older two-byte buzz trigger.
-
-- Example bytes: `1101`
+- Note: Vibration is on by default on a band but can be switched off from the park app; a band with it off plays the lights only.
 
 ## Reset & state
 

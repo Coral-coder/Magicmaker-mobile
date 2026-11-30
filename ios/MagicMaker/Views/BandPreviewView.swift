@@ -79,7 +79,7 @@ struct BandPreviewView: View {
                             .lineLimit(1)
                     }
                     if model.buzz > 0 {
-                        let name = LabPacketBuilder.vibrationPatterns.first { $0.id == model.buzz }?.label ?? "#\(model.buzz)"
+                        let name = BandBlocks.buzzLabel(model.buzz)
                         let on = BandLedAnimation.buzzOn(phase: t)
                         Text("BUZZ · \(name.uppercased())")
                             .font(MMTheme.techLabel(9))

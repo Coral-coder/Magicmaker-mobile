@@ -22,11 +22,30 @@ enum BandBlocks {
         (4, "Top-left only"),
     ]
 
+    /// The band's vibration patterns, exactly as its firmware stores them (pulse lengths and
+    /// strengths). There are eleven; B0 stops the motor and BC–BF do nothing.
+    static let buzzPatterns: [(id: Int, name: String, detail: String)] = [
+        (0, "No buzz", "B0 stops / no vibration."),
+        (1, "Short tap", "One 85 ms tap."),
+        (2, "Double tap", "Two 85 ms taps, 250 ms apart (0.4 s)."),
+        (3, "Triple tap", "Three 85 ms taps, 250 ms apart (0.8 s)."),
+        (4, "Rising three", "85 ms, 200 ms, 300 ms buzzes (0.8 s)."),
+        (5, "Six-tap burst", "Six quick 85 ms taps (1 s)."),
+        (6, "Short-long-short", "Three short, three long, three short (2 s)."),
+        (7, "Long swell", "Strength ramps up and down twice (1.7 s)."),
+        (8, "Pulsing swell", "Ten pulses that grow then fade (1.2 s)."),
+        (9, "Short buzz", "One 150 ms buzz."),
+        (10, "Medium buzz", "One 350 ms buzz."),
+        (11, "Long buzz", "One 700 ms buzz."),
+    ]
+
+    /// (value, label) for a buzz picker.
+    static let buzzOptions: [(value: Int, label: String)] = buzzPatterns.map { (value: $0.id, label: $0.id == 0 ? $0.name : $0.name + " · " + $0.detail) }
+
     static func buzzLabel(_ pattern: Int) -> String {
         let p: Int = pattern & 0x0F
-        if p == 0 { return "No buzz" }
-        for v in LabPacketBuilder.vibrationPatterns where v.id == p { return "Buzz · " + v.label }
-        return "Buzz · pattern \(p)"
+        for b in buzzPatterns where b.id == p { return b.name }
+        return "Nothing (B" + String(format: "%X", p) + " is ignored)"
     }
 
     // MARK: - Built-in effects (program step 48 xx)

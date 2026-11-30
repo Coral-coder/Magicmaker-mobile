@@ -429,9 +429,9 @@ struct LabComposerPanel: View {
 
     private func buzzSection(_ p: String) -> some View {
         let current: Int = BandComposer.buzz(p)
-        let options: [(value: Int, label: String)] = (0...15).map { (value: $0, label: BandBlocks.buzzLabel($0)) }
+        let options: [(value: Int, label: String)] = BandBlocks.buzzOptions
         return VStack(alignment: .leading, spacing: 6) {
-            header("5 · BUZZ", "buzz", "The vibration pattern at the end of the program.")
+            header("5 · BUZZ", "buzz", "The vibration pattern at the end of the program. The band has eleven; the times are the firmware's own. A band can have vibration switched off from the park app.")
             choiceRow("Buzz", BandBlocks.buzzLabel(current), options, current) { picked in
                 apply(BandComposer.settingBuzz(p, picked), BandBlocks.buzzLabel(picked))
             }

@@ -146,11 +146,14 @@ enum BandProgramDecoder {
         case 0x10:
             return (6, "LED order", "Set which colour each LED takes (arrangement table).")
         case 0x11:
-            return (2, "Vibration", "Trigger a buzz.")
+            let level: Int = (b(1) & 0x0F) <= 3 ? b(1) & 0x0F : 1
+            return (2, "Temporary brightness", "LED brightness level \(level) for \(((b(1) >> 4) + 1) * 15) s (not shown in the preview).")
         case 0xB0:
             return (1, "No buzz", "Tail / no vibration.")
         case 0xB1...0xBF:
-            return (1, "Vibration", "Buzz pattern \(Int(op) & 0x0F).")
+            let n: Int = Int(op) & 0x0F
+            if n > 11 { return (1, "No-op", "B\(String(format: "%X", n)) is not a vibration pattern; the band ignores it.") }
+            return (1, "Vibration", BandBlocks.buzzPatterns[n].name + ": " + BandBlocks.buzzPatterns[n].detail)
         case 0x12:
             let n = b(1) & 0x0F
             return (n + 2, "Gradient colours", "Define a \(n)-colour gradient to sweep across the LEDs.")

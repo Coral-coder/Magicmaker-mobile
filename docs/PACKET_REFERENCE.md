@@ -227,11 +227,27 @@ run on the firmware).
 
 ## 7. Vibration
 
-Vibration is **part of the E9 program**, not a separate record. The haptic opcodes (`11`, and the
-`Bx` family — `B0`…`BF`) request a buzz pattern (0–15); `B0` is "no buzz". A packet buzzes only if
-its program contains one of these. None of the plain colour presets vibrate; the "Rainbow FX" /
-vibrate packets do, because their program includes a haptic opcode. The tail byte you often see
-(e.g. `B9`) is such an opcode — `B` + pattern number — not a packet terminator.
+Vibration is **part of the E9 program**, not a separate record, and no other record can buzz the
+band. The opcode is `Bx`: `B0` stops the motor (the usual "no buzz" tail), `B1`–`BB` play one of
+the band's **eleven** stored patterns, `BC`–`BF` do nothing. Exact firmware timings:
+
+| Byte | Pattern | Motor |
+|---|---|---|
+| `B1` | Short tap | 85 ms |
+| `B2` | Double tap | 2 × 85 ms, 250 ms apart (0.4 s) |
+| `B3` | Triple tap | 3 × 85 ms, 250 ms apart (0.8 s) |
+| `B4` | Rising three | 85, 200, 300 ms (0.8 s) |
+| `B5` | Six-tap burst | 6 × 85 ms, 100 ms apart (1 s) |
+| `B6` | Short-long-short | 3 short, 3 long, 3 short (2 s) |
+| `B7` | Long swell | strength ramps up and down twice (1.7 s) |
+| `B8` | Pulsing swell | ten pulses that grow then fade (1.2 s) |
+| `B9` | Short buzz | 150 ms |
+| `BA` | Medium buzz | 350 ms |
+| `BB` | Long buzz | 700 ms |
+
+Vibration is enabled on a band by default but can be switched off from the park app; such a
+band plays the lights only. Opcode `11` is **not** vibration: it sets a temporary LED brightness
+level (low nibble 0–3) for (high nibble + 1) × 15 s.
 
 ---
 

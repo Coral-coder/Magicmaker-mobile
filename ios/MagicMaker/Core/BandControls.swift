@@ -228,11 +228,13 @@ enum BandControls {
 
     private static let haptics: [BandControl] = [
         BandControl(opcode: 0xB1, name: "Vibration pattern", family: .haptics,
-                    doc: "Buzz the motor. The low nibble (1–15) picks the pattern; B0 is no buzz. Usually the last byte of a program.",
-                    format: "Bx  (x = pattern 0–15)", bytes: [0xB1]),
-        BandControl(opcode: 0x11, name: "Vibration (2-byte)", family: .haptics,
-                    doc: "The older two-byte buzz trigger.",
-                    format: "11  arg", bytes: [0x11, 0x01]),
+                    doc: "Buzz the motor with one of the band's eleven stored patterns: B1 short tap, B2 double tap, B3 triple tap, B4 rising three, B5 six-tap burst, B6 short-long-short, B7 long swell, B8 pulsing swell, B9 / BA / BB one buzz of 150 / 350 / 700 ms. B0 stops the motor; BC–BF do nothing.",
+                    format: "Bx  (x = pattern 0–B)", bytes: [0xB1],
+                    caution: "Vibration is on by default on a band but can be switched off from the park app; a band with it off plays the lights only."),
+        BandControl(opcode: 0x11, name: "Temporary brightness", family: .colour,
+                    doc: "Not a vibration: sets the LED brightness level (0–3) for a while. The high nibble is the time, (n + 1) × 15 s; the low nibble is the level.",
+                    format: "11  <time(4) | level(4)>", bytes: [0x11, 0x03],
+                    caution: "Applied by the band outside the effect engine, so the preview does not show it."),
     ]
 
     // MARK: Timing & flow
