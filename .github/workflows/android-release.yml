@@ -6,7 +6,6 @@ name: Android Release & OTA
 # The repo is PUBLIC, so Release assets are public: the APK must hold no secrets.
 # It bakes in no token. The app's updater reads public Releases without one, and
 # the cloud-dictionary token is entered on the phone (Settings -> CLOUD DICTIONARY).
-# See docs/GOING_PUBLIC.md.
 #
 # Zero-setup mode: with no secrets configured, this builds a debug-signed APK —
 # installable manually, but NOT OTA-upgradable (needs the stable keystore).

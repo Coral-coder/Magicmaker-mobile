@@ -42,4 +42,4 @@ new or restored phone needs it entered again). **CLEAR** turns sync off.
 Without a token the feature stays dormant (the CLOUD / SYNC NOW row is hidden).
 A local private build can still bake one in with `-PmmBackupToken=…` (never committed);
 a token entered on the phone wins over it. The old `BACKUP_TOKEN` Actions secret is no
-longer used — see `docs/GOING_PUBLIC.md`.
+longer used.

@@ -3,8 +3,7 @@
 Over-the-air updates straight from this repo's **GitHub Releases**. No Firebase.
 On launch the app checks the latest release, and if it's newer than what's installed
 it prompts to download + install the signed APK. The repo is **public**, so the app
-reads Releases **without any token** and the APK carries no secrets
-(see [`docs/GOING_PUBLIC.md`](../docs/GOING_PUBLIC.md)).
+reads Releases **without any token** and the APK carries no secrets.
 
 ```
 push tag  ──►  CI builds signed APK  ──►  attached to GitHub Release (public)
@@ -31,8 +30,7 @@ base64 -i magicmaker-release.jks | tr -d '\n' > keystore.b64
 ### (No token any more)
 Older builds embedded a read-only PAT (`UPDATE_TOKEN`) to read the private repo's
 Releases. Release APKs are public downloads now, so CI passes no token and the
-`UPDATE_TOKEN` secret is unused — revoke the old token and delete the secret
-(`docs/GOING_PUBLIC.md`).
+`UPDATE_TOKEN` secret is unused — revoke the old token and delete the secret.
 
 ## GitHub repository secrets
 Settings → Secrets and variables → Actions:
