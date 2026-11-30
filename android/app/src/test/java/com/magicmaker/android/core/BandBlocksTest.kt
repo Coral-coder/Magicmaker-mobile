@@ -325,6 +325,61 @@ class BandBlocksTest {
             BandBlocks.motionName(BandComposer.motion("8301E90C00250FB5B2B9B6A458F44882B0")).contains("adjusted"))
     }
 
+    // 9. Any colour: an RGB written into a slot shows on that slot's LEDs, survives motion edits,
+    //    round-trips, and goes away again.
+    @Test
+    fun anyColourShowsSurvivesMotionEditsRoundTripsAndGoesAway() {
+        val five = "8301E90900250FB5B2B9B6A4B0"
+        val all = "8301E90500250EFBB0"
+        val ring = "8301E90600250F5B55B0"
+        for ((base, slots) in listOf(five to 5, all to 1, ring to 2)) {
+            var e = base
+            for (slot in 0 until slots) {
+                val c = BandComposer.SlotRGB(10 + 20 * slot, 127 - 25 * slot, 5 * slot)
+                val next = BandComposer.settingCustomColour(e, slot, c)
+                assertNotNull("custom nil", next)
+                e = next!!
+                assertEquals("custom slot $slot reads back in $e", c, BandComposer.customColours(e)[slot])
+                val v = BandCheck.check(e)
+                assertTrue("custom $e: ${v.headline}", (v.plays && v.lit) || v.headline.contains("Too long"))
+            }
+            assertEquals("all $slots custom slots kept", slots, BandComposer.customColours(e).size)
+            assertEquals("custom colours are not motion: $e", BandComposer.motion(base), BandComposer.motion(e))
+            assertEquals("layout kept", BandComposer.colours(base)?.layout, BandComposer.colours(e)?.layout)
+            val m = BandComposer.settingMotion(e, BandComposer.Motion.rotate)
+            if (m != null) {
+                assertTrue("motion edit keeps custom colours",
+                    BandComposer.customColours(m).size == slots && BandComposer.motion(m) == BandComposer.Motion.rotate)
+            }
+            var back = e
+            for (slot in 0 until slots) back = BandComposer.settingCustomColour(back, slot, null) ?: ""
+            assertEquals("removing custom colours restores $base: $back", base, back)
+            // The LEDs really show it: slot 0 = centre.
+            val c0 = BandComposer.SlotRGB(127, 0, 64)
+            val one = BandComposer.settingCustomColour(base, 0, c0)
+            val f = one?.let { BandComposer.locate(it) }?.let { BandEngine.render(it.body) }?.main?.firstOrNull()
+            assertNotNull("custom render", f)
+            assertEquals("centre LED shows the custom colour in $one", BandComposer.led(c0), f!!.leds[0])
+        }
+        // Changing to a smaller layout drops the overrides it no longer has.
+        val small = BandComposer.settingCustomColour(five, 4, BandComposer.SlotRGB(1, 2, 3))
+            ?.let { BandComposer.settingColours(it, BandComposer.Layout.all, listOf(0x1B)) }
+        assertNotNull("layout change nil", small)
+        assertTrue("layout change dropped the override: $small", BandComposer.customColours(small!!).isEmpty())
+        // Display colour -> slot -> display colour comes back close.
+        for (want in listOf("FF0000", "00FF00", "0000FF", "FF8800", "FF69B4", "40E0D0", "800080", "FFFFFF", "202020", "C0FFEE")) {
+            val slot = BandComposer.slotRGB(want)
+            assertNotNull("slot nil", slot)
+            val got = BandComposer.displayHex(slot!!)
+            val a = want.toInt(16)
+            val b = got.toInt(16)
+            val d = maxOf(Math.abs((a shr 16) - (b shr 16)),
+                maxOf(Math.abs(((a shr 8) and 255) - ((b shr 8) and 255)), Math.abs((a and 255) - (b and 255))))
+            assertTrue("display $want -> slot $slot -> $got (off by $d)", d <= 48)
+        }
+        assertEquals("short hex rejected", null, BandComposer.slotRGB("12"))
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

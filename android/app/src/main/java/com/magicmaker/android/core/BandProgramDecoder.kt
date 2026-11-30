@@ -187,6 +187,15 @@ object BandProgramDecoder {
             in 0xD0..0xDF -> {
                 val n = op and 0x0F
                 val parts = ArrayList<String>()
+                // Whole RGB triples written into the colour slots: any colour, outside the palette.
+                if (b(1) >= 0x55 && b(1) + n + 1 <= 0x64 && (b(1) - 0x55) % 3 == 0 && (n + 1) % 3 == 0 && i + 2 + n < p.size) {
+                    for (t in 0 until (n + 1) / 3) {
+                        val slot = (b(1) - 0x55) / 3 + t
+                        val c = BandComposer.SlotRGB(b(2 + 3 * t), b(3 + 3 * t), b(4 + 3 * t))
+                        parts.add("slot ${slot + 1} = #" + BandComposer.displayHex(c))
+                    }
+                    return Ins(n + 3, "Any colour", "RGB straight into the colour slots: " + parts.joinToString("; ") + ".")
+                }
                 for (k in 0..n) if (i + 2 + k < p.size) {
                     val id = b(1) + k
                     parts.add(BandParams.name(id) + " = " + BandParams.valueText(id, b(2 + k)))

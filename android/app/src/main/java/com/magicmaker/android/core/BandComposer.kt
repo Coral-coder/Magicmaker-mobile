@@ -13,6 +13,8 @@ package com.magicmaker.android.core
 // BandComposer.swift. Kotlin ByteArray bytes are signed, so every byte is masked with `and 0xFF`
 // where Swift reads a UInt8 as an Int.
 
+import kotlin.math.pow
+
 object BandComposer {
     // MARK: - Locating the effect
 
@@ -304,9 +306,139 @@ object BandComposer {
     fun settingColours(hex: String, layout: Layout, colours: List<Int>): String? {
         val new = colourStep(layout, colours)
         val cur = colours(hex)
-        if (cur != null) return replacingStep(hex, cur.step, new)
+        if (cur != null) {
+            // Any-colour overrides of LEDs the new layout no longer has go with them.
+            var base: String = hex
+            for (slot in customColours(hex).keys) {
+                if (slot >= maxOf(1, layout.colourCount) || layout == Layout.none) {
+                    base = settingCustomColour(base, slot, null) ?: base
+                }
+            }
+            val again = colours(base) ?: return null
+            return replacingStep(base, again.step, new)
+        }
         if (new.isEmpty()) return HexUtils.canonicalHex(hex)
         return insertingStep(hex, new, 2)
+    }
+
+    // MARK: - Any colour (RGB written straight into a colour slot)
+
+    /** A colour slot's value as the engine stores it: red, green, blue, each 0...127. */
+    data class SlotRGB(val r: Int, val g: Int, val b: Int) {
+        val bytes: ByteArray
+            get() = byteArrayOf(r.coerceIn(0, 127).toByte(), g.coerceIn(0, 127).toByte(), b.coerceIn(0, 127).toByte())
+    }
+
+    /**
+     * The slot value that looks like display colour `rrggbb` on the band (the inverse of
+     * `BandRGB.display`), or null when the text is not six hex digits.
+     */
+    fun slotRGB(displayHex: String): SlotRGB? {
+        val digits = displayHex.uppercase().filter { it in "0123456789ABCDEF" }
+        if (digits.length != 6) return null
+        val v = digits.toIntOrNull(16) ?: return null
+        val r = ((v shr 16) and 0xFF).toDouble() / 255.0
+        val g = ((v shr 8) and 0xFF).toDouble() / 255.0
+        val b = (v and 0xFF).toDouble() / 255.0
+        val level = maxOf(r, maxOf(g, b))
+        if (level <= 0) return SlotRGB(0, 0, 0)
+        val m = 255.0 * level.pow(2.2)
+        fun ch(c: Double): Int = Math.round(m * (c / level).pow(1.0 / 1.15) / 2.0).toInt().coerceIn(0, 127)
+        var out = SlotRGB(ch(r), ch(g), ch(b))
+        // Never round a visible colour down to dark.
+        if (out.r == 0 && out.g == 0 && out.b == 0) {
+            out = if (r >= g && r >= b) out.copy(r = 1) else if (g >= b) out.copy(g = 1) else out.copy(b = 1)
+        }
+        return out
+    }
+
+    /** What the band's LED shows for a slot value (the engine's own output for it). */
+    fun led(c: SlotRGB): BandRGB {
+        val key = ((c.r and 0x7F) shl 14) or ((c.g and 0x7F) shl 7) or (c.b and 0x7F)
+        synchronized(ledCache) { ledCache[key]?.let { return it } }
+        val body = byteArrayOf(0x00, 0x25, 0xD2.toByte(), 0x55) + c.bytes
+        val out = BandEngine.render(body)?.main?.firstOrNull()?.leds?.firstOrNull() ?: BandRGB.off
+        synchronized(ledCache) {
+            if (ledCache.size > 4096) ledCache.clear()
+            ledCache[key] = out
+        }
+        return out
+    }
+    private val ledCache = HashMap<Int, BandRGB>()
+
+    /** The display colour of a slot value as "RRGGBB". */
+    fun displayHex(c: SlotRGB): String {
+        val d = led(c).display()
+        fun h(v: Double): String = "%02X".format(Math.round(v * 255.0).toInt().coerceIn(0, 255))
+        return h(d.first) + h(d.second) + h(d.third)
+    }
+
+    /** The colour slot that colour `k` of the leading colour step fills. */
+    fun slotOfColour(hex: String, k: Int): Int? {
+        val cur = colours(hex) ?: return null
+        val loc = locate(hex) ?: return null
+        if (k < 0 || k >= cur.colours.size) return null
+        if (cur.step.title == "Solid colour") {
+            val f = (loc.body[cur.step.start + 1].toInt() and 0xFF) shr 5
+            return if (f == 7) 0 else f % 5
+        }
+        return k
+    }
+
+    private class CustomBlock(val lo: Int, val hi: Int, val values: Map<Int, SlotRGB>)
+
+    /** The any-colour block: the direct slot writes that sit right after the colour step. */
+    private fun customBlock(hex: String): CustomBlock? {
+        val loc = locate(hex) ?: return null
+        val all = steps(hex)
+        if (all.size <= 2 || !isColourStep(all[2])) return null
+        val body = loc.body
+        val from = all[2].start + all[2].length
+        var to = from
+        val values = LinkedHashMap<Int, SlotRGB>()
+        for (s in all.drop(3)) {
+            if (s.start != to || s.length < 5) break
+            val op = body[s.start].toInt() and 0xFF
+            val first = body[s.start + 1].toInt() and 0xFF
+            val n = s.length - 2
+            if ((op and 0xF0) != 0xD0 || (op and 0x0F) + 1 != n || n % 3 != 0) break
+            if (first < 0x55 || first + n > 0x64 || (first - 0x55) % 3 != 0) break
+            for (t in 0 until n / 3) {
+                val at = s.start + 2 + 3 * t
+                values[(first - 0x55) / 3 + t] = SlotRGB(body[at].toInt() and 0xFF, body[at + 1].toInt() and 0xFF, body[at + 2].toInt() and 0xFF)
+            }
+            to = s.start + s.length
+        }
+        return CustomBlock(from, to, values)
+    }
+
+    /** Slots given any-colour values: slot (0...4) to its RGB. */
+    fun customColours(hex: String): Map<Int, SlotRGB> = customBlock(hex)?.values ?: emptyMap()
+
+    /**
+     * The packet with colour slot `slot` set to any RGB (null: back to its palette colour). The
+     * program must start with a colour step; the RGB is written right after it. null when it does
+     * not fit.
+     */
+    fun settingCustomColour(hex: String, slot: Int, colour: SlotRGB?): String? {
+        if (slot < 0 || slot >= 5) return null
+        val block = customBlock(hex) ?: return null
+        val values = HashMap(block.values)
+        if (colour == null) values.remove(slot) else values[slot] = colour
+        var bytes = ByteArray(0)
+        var k = 0
+        while (k < 5) {
+            if (values[k] == null) { k += 1; continue }
+            var run = ByteArray(0)
+            val first = k
+            while (k < 5) {
+                val v = values[k] ?: break
+                run += v.bytes
+                k += 1
+            }
+            bytes += byteArrayOf((0xD0 or (run.size - 1)).toByte(), (0x55 + 3 * first).toByte()) + run
+        }
+        return replacingBody(hex, block.lo, block.hi, bytes)
     }
 
     /** What moves the colours: the steps between the colour step and the trailing buzz. */
@@ -335,7 +467,7 @@ object BandComposer {
         if (loc.bodyLength < 2) return null
         val all = steps(hex)
         var from = 2
-        if (all.size > 2 && isColourStep(all[2])) from = all[2].start + all[2].length
+        if (all.size > 2 && isColourStep(all[2])) from = customBlock(hex)?.hi ?: (all[2].start + all[2].length)
         var to = loc.bodyLength
         val last = all.lastOrNull()
         if (last != null && last.start >= from && isBuzz(last)) to = last.start

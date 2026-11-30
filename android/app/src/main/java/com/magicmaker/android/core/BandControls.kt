@@ -318,6 +318,11 @@ object BandControls {
                 caution = "Vibration is on by default on a band but can be switched off from the park app; a band with it off plays the lights only.",
             ),
             BandControl(
+                opcode = 0xD2, name = "Any colour (RGB)", family = BandControl.Family.colour,
+                doc = "A colour outside the 32-colour palette: write red, green, blue (each 00–7F) straight into a colour slot. Slot 1 starts at parameter 55, slot 2 at 58, then 5B, 5E, 61; several slots in a row go in one step (D5 55 r g b r g b). Put it after the colour step, which decides which LED shows which slot. Checked on the band's own firmware.",
+                format = "D2  <55 + 3 × slot>  rr gg bb", bytes = byteArrayOf(0xD2.toByte(), 0x55, 0x7F, 0x20, 0x00),
+            ),
+            BandControl(
                 opcode = 0x11, name = "Temporary brightness", family = BandControl.Family.colour,
                 doc = "Not a vibration: sets the LED brightness level (0–3) for a while. The high nibble is the time, (n + 1) × 15 s; the low nibble is the level.",
                 format = "11  <time(4) | level(4)>", bytes = byteArrayOf(0x11, 0x03),

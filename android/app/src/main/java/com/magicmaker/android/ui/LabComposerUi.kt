@@ -90,7 +90,7 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
 
         StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
         if (hasEffect) {
-            ColoursSection(packet, help, { help = it }, ::apply)
+            ColoursSection(packet, help, { help = it }, { message = it }, ::apply)
             MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) })
             TimingSection(packet, help, { help = it }, ::apply)
             BuzzSection(packet, help, { help = it }, ::apply)
@@ -212,7 +212,7 @@ private fun StartSection(packet: String, extended: Boolean, help: String, setHel
 }
 
 @Composable
-private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
+private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Unit, say: (String) -> Unit, apply: (String?, String) -> Unit) {
     val cur = remember(packet) { BandComposer.colours(packet) }
     val layouts = BandComposer.Layout.values().toList()
     var layoutName = BandComposer.Layout.none.label
@@ -223,6 +223,7 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
         else { layoutName = "Custom · ${cur.colours.size} colour" + (if (cur.colours.size == 1) "" else "s"); selected = -1 }
     }
     val have = cur?.colours ?: emptyList()
+    val custom = remember(packet) { BandComposer.customColours(packet) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionHeader("2 · COLOURS", "colours",
             "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these.", help, setHelp)
@@ -237,8 +238,21 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
             fields.forEachIndexed { k, f ->
                 if (k < cur.colours.size) {
                     val slot = cur.layout?.slotLabel(k) ?: f.label
-                    LabPaletteStrip(slot, cur.colours[k]) { picked ->
-                        apply(BandComposer.setting(packet, cur.step, f, picked), slot + ": " + BandBlocks.colourLabel(picked))
+                    val target = BandComposer.slotOfColour(packet, k)
+                    val rgb = target?.let { custom[it] }
+                    LabPaletteStrip(slot, cur.colours[k], custom = rgb, onAny = if (target == null) null else { typed ->
+                        val value = BandComposer.slotRGB(typed)
+                        if (value == null) {
+                            say("A colour is six hex digits, like FF8800")
+                        } else {
+                            val next = BandComposer.settingCustomColour(packet, target, value)
+                            if (next != null) apply(next, slot + ": any colour #" + BandComposer.displayHex(value))
+                            else say("No room left in the packet for an RGB colour — remove a step first")
+                        }
+                    }) { picked ->
+                        var base = packet
+                        if (target != null && rgb != null) base = BandComposer.settingCustomColour(packet, target, null) ?: packet
+                        apply(BandComposer.setting(base, cur.step, f, picked), slot + ": " + BandBlocks.colourLabel(picked))
                     }
                 }
             }
@@ -559,19 +573,41 @@ private fun LabGalleryDialog(req: GalleryRequest, onPick: (GalleryTile) -> Unit,
 
 // MARK: palette strip
 
+private val quickColours: List<String> = listOf(
+    "FF0000", "FF4000", "FF8800", "FFD000", "80FF00", "00FF60", "00FFD0", "0090FF",
+    "4020FF", "A000FF", "FF00C0", "FF6090", "FFB0A0", "FFFFFF", "606060", "200800",
+)
+
+private fun slotColour(rgb: BandComposer.SlotRGB): Color {
+    val d = BandComposer.led(rgb).display()
+    return Color(d.first.toFloat(), d.second.toFloat(), d.third.toFloat())
+}
+
 /** One colour: a block in its true colour with its hex code; a tap opens the band's 32 palette
- *  entries as a grid of colour blocks, each with its code. */
+ *  entries as a grid of colour blocks, each with its code. `custom` is the slot's any-colour value,
+ *  when it has one (it then wins over the palette colour); `onAny` sets an any-colour value from
+ *  "RRGGBB" (null hides the any-colour controls). */
 @Composable
-fun LabPaletteStrip(label: String, selected: Int, onPick: (Int) -> Unit) {
+fun LabPaletteStrip(
+    label: String, selected: Int, custom: BandComposer.SlotRGB? = null, onAny: ((String) -> Unit)? = null,
+    onPick: (Int) -> Unit,
+) {
     var picking by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel)
             .border(1.dp, AppColors.PanelLine, RoundedCornerShape(5.dp))
             .clickable { picking = true }.padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ColourBlock(selected, ringed = false, modifier = Modifier.size(30.dp))
-        Text(label.uppercase(), style = techLabel(), color = AppColors.TextDim)
+        if (custom != null) {
+            Box(Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).background(slotColour(custom))
+                .border(0.5.dp, AppColors.PanelLine, RoundedCornerShape(4.dp)))
+        } else {
+            ColourBlock(selected, ringed = false, modifier = Modifier.size(30.dp))
+        }
+        val text = if (custom != null) label + " · RGB #" + BandComposer.displayHex(custom) else label
+        Text(text.uppercase(), style = techLabel(), color = AppColors.TextDim)
     }
     if (picking) {
         Dialog(onDismissRequest = { picking = false }) {
@@ -585,11 +621,40 @@ fun LabPaletteStrip(label: String, selected: Int, onPick: (Int) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (col in 0 until 8) {
                             val i = row * 8 + col
-                            ColourBlock(i, ringed = i == selected, modifier = Modifier.weight(1f).aspectRatio(1f).clickable {
+                            ColourBlock(i, ringed = custom == null && i == selected, modifier = Modifier.weight(1f).aspectRatio(1f).clickable {
                                 picking = false
                                 onPick(i)
                             })
                         }
+                    }
+                }
+                if (onAny != null) {
+                    Text("ANY COLOUR", style = techLabel(), color = AppColors.Cyan)
+                    for (row in 0 until 2) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (col in 0 until 8) {
+                                val q = quickColours[row * 8 + col]
+                                val fill = remember(q) { BandComposer.slotRGB(q)?.let { slotColour(it) } ?: Color.Black }
+                                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(fill)
+                                    .border(0.5.dp, AppColors.PanelLine, RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        picking = false
+                                        onAny(q)
+                                    })
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            typed, { t -> typed = t.uppercase().filter { it.isDigit() || it in 'A'..'F' }.take(6) },
+                            label = { Text("RRGGBB", style = techLabel()) }, singleLine = true,
+                            textStyle = techLabel().copy(color = AppColors.TextPrimary),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            picking = false
+                            onAny(typed)
+                        }) { Text("USE", style = techLabel(), color = AppColors.Cyan) }
                     }
                 }
             }
