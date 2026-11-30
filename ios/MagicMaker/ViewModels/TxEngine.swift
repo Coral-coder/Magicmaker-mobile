@@ -121,6 +121,11 @@ final class TxEngine: ObservableObject {
     /// The label given with the last single packet handed to `transmit`.
     @Published private(set) var lastTransmitLabel: String = ""
     @Published private(set) var isTransmitting: Bool = false
+    /// The last single packet handed to `transmit` (canonical hex), its label and when (seconds
+    /// since the reference date; 0 = never). Plain values: `status` announces every send.
+    private(set) var lastSentHex: String = ""
+    private(set) var lastSentLabel: String = ""
+    private(set) var lastSentAt: Double = 0
     @Published private(set) var txLoopEnabled: Bool = false
     @Published private(set) var txLoopPacketId: Int64 = -1
     @Published private(set) var txLoopIntervalMs: Int = 3000
@@ -396,6 +401,11 @@ final class TxEngine: ObservableObject {
             onWandColor?(index)
         }
         if lastTransmitLabel != label { lastTransmitLabel = label }
+        if !txHex.isEmpty {
+            lastSentHex = txHex
+            lastSentLabel = label
+            lastSentAt = Date().timeIntervalSinceReferenceDate
+        }
 
         let doneStatus: String
         if txLoopEnabled {
@@ -439,6 +449,44 @@ final class TxEngine: ObservableObject {
                 }
             }
         )
+    }
+
+    /// Sends the last single packet again (the ON AIR bar's AGAIN). False when there is none yet.
+    @discardableResult
+    func resendLast() -> Bool {
+        let hex: String = lastSentHex
+        if hex.isEmpty { return false }
+        transmit(hex: hex, label: lastSentLabel)
+        return true
+    }
+
+    /// What is on air now, for the ON AIR bar (`TxQuick.onAirText`). `playlistCount` is the
+    /// playlist's length (the store's).
+    func onAirState(now: Double, playlistCount: Int) -> TxQuick.OnAirState {
+        var s: TxQuick.OnAirState = TxQuick.OnAirState()
+        // Only a single send asked for through `transmit` counts here: auto-responses, VIBRATE
+        // and the loops' own bursts do not bring the bar up as a send.
+        s.transmitting = isTransmitting && !lastSentHex.isEmpty && lastTransmitHex == lastSentHex
+        s.sendFailed = status == TxEngine.notLinkedStatus || status == TxEngine.sendFailedStatus
+        s.loopOn = txLoopEnabled
+        s.loopLabel = txLoopLabel
+        s.loopIntervalMs = txLoopIntervalMs
+        s.loopWhenEffectEnds = loopWhenEffectEnds
+        s.wandLoopOn = starlightLoopEnabled
+        s.wandLoopLabel = starlightLoopLabel
+        s.wandLoopIntervalMs = starlightIntervalMs
+        s.showOn = randomShowEnabled
+        s.showLabel = randomShowLabel
+        s.playlistOn = playlistEnabled
+        s.playlistIndex = playlistIndex
+        s.playlistCount = playlistCount
+        s.playlistLabel = playlistLabel
+        s.replayOn = replayActive
+        s.replayProgress = replayProgress
+        s.replayTotal = replayTotal
+        s.lastLabel = lastSentLabel
+        s.lastAge = lastSentAt > 0 ? now - lastSentAt : -1
+        return s
     }
 
     /// Several packets in order, as one job behind whatever is already queued. `label` is the

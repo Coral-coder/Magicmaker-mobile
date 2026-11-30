@@ -4,10 +4,14 @@ import SwiftUI
 /// state (LabScreen, LabModeBar, LabBuilderPanel, LabPacketInspector, LabMbleSection,
 /// LabThemesSection). The random light show is on the IMAGINE tab (VFDImagineScreen).
 ///
-/// The band preview is pinned under the header: the face's five LEDs in their true colours,
-/// animated by BandLedAnimation exactly as BandPreviewView does (30 fps while something moves),
-/// the BUZZ line blinking, and a legend of true-colour swatches with the colour names. Everything
-/// under it scrolls in its own region (the page itself never scrolls): the mode bar, PACKET
+/// A bar is pinned under the header: a small live band face, the band's verdict and one summary
+/// line, SEND / UNDO / SAVE / COMPARE, and under it LAST EDITS (the last packets the Lab held as
+/// small live faces; a tap goes back to one). Everything under it scrolls in its own region (the
+/// page itself never scrolls), starting with the band preview: the face's five LEDs in their true
+/// colours, animated by BandLedAnimation exactly as BandPreviewView does (30 fps while something
+/// moves), the BUZZ line blinking, and a legend of true-colour swatches with the colour names;
+/// then the packet builder in eight numbered sections that fold to one row with a summary
+/// (LabSummary), and the standard Lab's parts: the mode bar, PACKET
 /// BUILDER (type chips, summary card, the type's fields, FRAMING, PACKET ANATOMY, USE IN HEX
 /// FIELD / LOAD HEX), the HEX OUTPUT and LABEL fields, the PACKET INSPECTOR, SEND / SAVE / TAG,
 /// MY PRESETS, MBLE TAP and HAWKEYE THEMES. With SETTINGS → BAND PREVIEW: STANDARD on, the face
@@ -25,8 +29,8 @@ enum VFDLabScreen: VFDScreen {
         return nil
     }
 
-    /// The band preview is pinned and the body scrolls in its own region, so the page never
-    /// scrolls: returns nil.
+    /// The bar is pinned and the body scrolls in its own region, so the page never scrolls:
+    /// returns nil.
     static func draw(_ ctx: VFDContext) -> Int? {
         let fb: VFDFrameBuffer = ctx.fb
         let L: VFDLayout = ctx.L
@@ -36,7 +40,7 @@ enum VFDLabScreen: VFDScreen {
         let pageScroll: Int = -fb.originY
         fb.pushClip(0, L.contentTop + pageScroll, fb.cols, L.contentH, dy: pageScroll)
         let m: VFDLabModel = VFDLabScreen.makeModel(ctx)
-        let div: Int = VFDLabScreen.bandPreview(ctx, fb, c, L.contentTop, w, m.state.preview)
+        let div: Int = VFDLabScreen.pinnedBar(ctx, fb, L, m, c, L.contentTop, w)
         let top: Int = div + 1
         let view: Int = L.contentBottom - top
         if view > 0 {
@@ -88,6 +92,18 @@ private enum VFDLabKeys {
     /// Which gallery covers the body: "" (none), "looks" or "motions".
     static let gallery: String = "gallery"
     static let controlsOpen: String = "controlsOpen"
+    /// The numbered sections the user opened / folded (stored; LabSummary.Section names).
+    static let sectionsOpened: String = "vfd_lab_sections_opened"
+    static let sectionsFolded: String = "vfd_lab_sections_folded"
+    /// The last packets the Lab held, oldest first (stored).
+    static let history: String = "vfd_lab_last_edits"
+    /// What the pinned bar says in place of its summary line (SAVE's answer), and the packet it
+    /// was said about.
+    static let pinNote: String = "pinNote"
+    static let pinNoteHex: String = "pinNoteHex"
+    /// The row whose in-row bar is being dragged ("" = none) and the value under the finger.
+    static let rowSlider: String = "rowSlider"
+    static let rowSliderValue: String = "rowSliderValue"
     static let paramGroup: String = "paramGroup"
     static let controlsFamily: String = "controlsFamily"
     static let token: String = "mbleToken"
@@ -151,6 +167,12 @@ private struct VFDLabModel {
     let inspectorOpen: Bool
     let themesCollapsed: Bool
     let token: String
+    /// The numbered sections that are open (LabSummary.Section names).
+    let openSections: Set<String>
+    /// The last packets the Lab held, oldest first.
+    let history: [String]
+    /// The builder's packet before its last change ("" = none): what UNDO restores.
+    let undoHex: String
 }
 
 /// One legend entry under the preview text: a true-colour swatch (nil = off ring) and the name.
@@ -172,6 +194,11 @@ private struct VFDLabLine {
 private enum VFDLabGeo {
     /// Band face: face x face cells.
     static let face: Int = 55
+    /// The pinned bar's face, and a LAST EDITS face.
+    static let pinFace: Int = 29
+    static let editFace: Int = 19
+    /// An in-row bar's width.
+    static let rowBar: Int = 64
     /// One round LED zone: led x led cells.
     static let led: Int = 11
     /// Zone offsets inside the face (left/top, centre, right/bottom).
@@ -1403,6 +1430,12 @@ extension VFDLabScreen {
         let undoTo: String = ui.string(VFDLabKeys.segmentUndoTo)
         let undoAvailable: Bool = ui.has(VFDLabKeys.segmentUndo) && !undoTo.isEmpty && undoTo == built
         let classified: ClassifiedPacket? = MagicClassifier.classify(HexUtils.canonicalHex(st.hex))
+        let opened: [String] = ui.storedStrings(VFDLabKeys.sectionsOpened)
+        let folded: [String] = ui.storedStrings(VFDLabKeys.sectionsFolded)
+        var openSections = Set<String>()
+        for section in LabSummary.Section.allCases where LabSummary.isOpen(section, opened: opened, folded: folded) {
+            openSections.insert(section.rawValue)
+        }
         return VFDLabModel(
             ui: ui,
             state: st,
@@ -1423,7 +1456,10 @@ extension VFDLabScreen {
             pingHex: ui.string(VFDLabKeys.ping, default: PacketBuilder.wakeupPing),
             inspectorOpen: ui.bool(VFDLabKeys.inspector),
             themesCollapsed: ui.storedBool(VFDLabKeys.themesCollapsed, default: true),
-            token: ui.string(VFDLabKeys.token)
+            token: ui.string(VFDLabKeys.token),
+            openSections: openSections,
+            history: VFDLabHistory.current(ui),
+            undoHex: ui.string(VFDLabKeys.composerUndo)
         )
     }
 
@@ -1465,12 +1501,12 @@ private final class VFDLabPresetOrder {
     init() {}
 }
 
-// MARK: - Pinned band preview
+// MARK: - Band preview (top of the body)
 
 extension VFDLabScreen {
-    /// BandPreviewView: the face on the left with its LEDs in true colour at ctx.time, the text
-    /// column beside it (the shorter of the two centred on the other), then the divider. Returns
-    /// the divider row.
+    /// BandPreviewView, the first thing in the scrolling body: the face on the left with its LEDs
+    /// in true colour at ctx.time, the text column beside it (the shorter of the two centred on
+    /// the other), then the divider. Returns the divider row.
     fileprivate static func bandPreview(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int,
                                         _ hex: String) -> Int {
         let model: BandEffectModel = BandEffectModel.from(hex)
@@ -1488,7 +1524,11 @@ extension VFDLabScreen {
         if MapPrefs.standardBand {
             // SETTINGS → BAND PREVIEW: STANDARD: the smooth SwiftUI face sits over these cells. It
             // takes no touches, so the tap and the hold below stay with the grid under it.
-            ctx.embed(id: VFDEmbedID.bandFace, c, faceTop, face, face, payload: hex)
+            // Only on the frame's own buffer: the body is also drawn on scratch buffers, whose
+            // scroll the embed's rectangle would not follow.
+            if fb === ctx.fb {
+                ctx.embed(id: VFDEmbedID.bandFace, c, faceTop, face, face, payload: hex)
+            }
         } else {
             bandFace(fb, c, faceTop, hex, ctx.time)
         }
@@ -1684,6 +1724,327 @@ extension VFDLabScreen {
     }
 }
 
+// MARK: - Pinned bar, LAST EDITS, COMPARE
+
+/// The swipe actions and the hint of a picker row whose choices are a short ordered list.
+private struct VFDLabStepper {
+    let hint: String
+    let left: (() -> Void)?
+    let right: (() -> Void)?
+}
+
+/// The folded sections' summaries and the pinned bar's line for the Lab's packet, worked out once
+/// per packet (the Lab draws several times a frame).
+@MainActor
+private final class VFDLabSummaryCache {
+    static let shared: VFDLabSummaryCache = VFDLabSummaryCache()
+    var hex: String = "-"
+    var rows: [String: String] = [:]
+    var line: String = ""
+
+    init() {}
+
+    static func of(_ hex: String) -> VFDLabSummaryCache {
+        let c: VFDLabSummaryCache = VFDLabSummaryCache.shared
+        if c.hex != hex {
+            c.hex = hex
+            var rows: [String: String] = [:]
+            for section in LabSummary.Section.allCases {
+                rows[section.rawValue] = LabSummary.text(section, hex)
+            }
+            c.rows = rows
+            c.line = LabSummary.oneLine(hex)
+        }
+        return c
+    }
+
+    func text(_ section: LabSummary.Section) -> String {
+        return rows[section.rawValue] ?? ""
+    }
+}
+
+/// The last packets the Lab held (oldest first): in memory, and stored so they are there again
+/// after a restart.
+@MainActor
+private final class VFDLabHistory {
+    static var loaded: Bool = false
+    static var list: [String] = []
+
+    static func current(_ ui: VFDUIState) -> [String] {
+        if !loaded {
+            var kept: [String] = []
+            for item in ui.storedStrings(VFDLabKeys.history) {
+                kept = LabSummary.pushHistory(kept, item)
+            }
+            list = kept
+            loaded = true
+        }
+        return list
+    }
+
+    /// The Lab's packet changed from `before` to `next` (from an action, never from draw).
+    static func record(_ ui: VFDUIState, _ before: String, _ next: String) {
+        var now: [String] = current(ui)
+        now = LabSummary.pushHistory(now, before)
+        now = LabSummary.pushHistory(now, next)
+        if now == list { return }
+        list = now
+        ui.setStoredStrings(VFDLabKeys.history, now)
+    }
+}
+
+/// The band's verdict on the packet COMPARE shows as BEFORE and its summary line, worked out once
+/// per packet.
+@MainActor
+private final class VFDLabCompareCache {
+    static let shared: VFDLabCompareCache = VFDLabCompareCache()
+    var hex: String = "-"
+    var wakeAll: Bool = true
+    var check: BandCheck = BandCheck.check("")
+    var line: String = ""
+
+    init() {}
+
+    static func of(_ hex: String) -> VFDLabCompareCache {
+        let c: VFDLabCompareCache = VFDLabCompareCache.shared
+        let wake: Bool = PacketFilters.wakeAllEnabled
+        if c.hex != hex || c.wakeAll != wake {
+            c.hex = hex
+            c.wakeAll = wake
+            c.check = BandCheck.check(hex, wakeAll: wake)
+            c.line = LabSummary.oneLine(hex)
+        }
+        return c
+    }
+}
+
+extension VFDLabScreen {
+    /// The page COMPARE opens over the body (VFDLabKeys.gallery).
+    fileprivate static let compareKind: String = "compare"
+
+    /// A band face `size` cells square at (x, y) playing `leds`: the diffused face of the chosen
+    /// style, or five LED discs for the dots style.
+    fileprivate static func smallFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], size: Int) {
+        if VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style, size: size) { return }
+        let disc: Int = size >= 27 ? 7 : 5
+        let step: Int = max(1, (size - disc - 4) / 2)
+        var z: Int = 0
+        for spot in VFDLabGeo.zoneSpot {
+            let lx: Int = x + 2 + spot.c * step
+            let ly: Int = y + 2 + spot.r * step
+            if z < leds.count, let rgb = leds[z] {
+                VFDW.led(fb, lx, ly, 0, size: disc, fill: rgb)
+            } else {
+                VFDW.led(fb, lx, ly, nil, size: disc)
+            }
+            z += 1
+        }
+    }
+
+    /// The bar pinned over the body: a small live face of the builder's packet, the band's
+    /// verdict and one summary line (or what SAVE answered), SEND / UNDO / SAVE / COMPARE (beside
+    /// the face when they fit there, else in a row under it), then LAST EDITS and the divider.
+    /// Taps "pin:SEND", "pin:UNDO", "pin:SAVE", "pin:COMPARE", "last:<n>". Returns the divider row.
+    fileprivate static func pinnedBar(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                      _ c: Int, _ y: Int, _ w: Int) -> Int {
+        let ui: VFDUIState = m.ui
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let facts: VFDLabFacts = VFDLabFacts.of(hex)
+        let cache: VFDLabGalleryCache = VFDLabGalleryCache.shared
+        let face: Int = VFDLabGeo.pinFace
+        let labels: [String] = ["SEND", "UNDO", "SAVE", "COMPARE"]
+        var widths: [Int] = []
+        var need: Int = 3 * (labels.count - 1)
+        for label in labels {
+            let bw: Int = VFDText.width(label) + 10
+            widths.append(bw)
+            need += bw
+        }
+        let tx: Int = c + face + 5
+        let tw: Int = c + w - tx
+        let beside: Bool = tw >= need
+        let top: Int = y + 1
+        let faceTop: Int = beside ? top + 3 : top
+        let line1: Int = beside ? top + 1 : top + 4
+        let line2: Int = line1 + VFDW.line
+        let buttonsTop: Int = beside ? top + 22 : top + face + 2
+
+        smallFace(fb, c, faceTop, cache.leds(hex, ctx.time), size: face)
+        if !hex.isEmpty && !cache.dark.contains(hex) {
+            // The face plays.
+            fb.wantsAnimation = true
+        }
+
+        let bad: Bool = facts.check.level == BandCheck.Level.bad
+        let headline: String = VFDText.fit(hex.isEmpty ? "NO PACKET" : VFDW.upper(facts.check.headline), tw)
+        if bad {
+            VFDW.alarmText(fb, tx, line1, headline)
+        } else {
+            fb.text(tx, line1, headline, .small, VFDInk.highlight)
+        }
+        let said: String = ui.string(VFDLabKeys.pinNoteHex) == hex ? ui.string(VFDLabKeys.pinNote) : ""
+        if said.isEmpty {
+            fb.textFit(tx, line2, VFDLabSummaryCache.of(hex).line, tw, .small, VFDInk.dim)
+        } else {
+            fb.textFit(tx, line2, VFDW.upper(said), tw, .small, VFDInk.text)
+        }
+
+        let undo: String = m.undoHex
+        let canUndo: Bool = !undo.isEmpty && undo != hex
+        let comparing: Bool = ui.string(VFDLabKeys.gallery) == VFDLabScreen.compareKind
+        var spots: [(c: Int, w: Int)] = []
+        if beside {
+            var x: Int = tx
+            for bw in widths {
+                spots.append((c: x, w: bw))
+                x += bw + 3
+            }
+        } else if need <= w {
+            // Under the face, across the whole width: each button its label's width plus an equal
+            // share of what is left.
+            let extra: Int = (w - need) / labels.count
+            var x: Int = c
+            for bw in widths {
+                spots.append((c: x, w: bw + extra))
+                x += bw + extra + 3
+            }
+        } else {
+            spots = L.split(labels.count, gap: 3, c: c, w: w)
+        }
+        VFDW.button(fb, L, spots[0].c, buttonsTop, spots[0].w, labels[0], primary: true, name: "pin:SEND", action: {
+            VFDLabScreen.sendPacket(ctx)
+        })
+        VFDW.button(fb, L, spots[1].c, buttonsTop, spots[1].w, labels[1], enabled: canUndo, name: "pin:UNDO", action: {
+            VFDLabScreen.undoPacket(ctx)
+        })
+        VFDW.button(fb, L, spots[2].c, buttonsTop, spots[2].w, labels[2], enabled: !hex.isEmpty, name: "pin:SAVE", action: {
+            VFDLabScreen.pinnedSave(ctx)
+        })
+        VFDW.button(fb, L, spots[3].c, buttonsTop, spots[3].w, labels[3], primary: comparing, enabled: canUndo || comparing,
+                    name: "pin:COMPARE", action: {
+            if comparing {
+                VFDLabScreen.closeSubPage(ctx)
+            } else {
+                VFDLabScreen.openSubPage(ctx, VFDLabScreen.compareKind)
+            }
+        })
+        var bottom: Int = buttonsTop + VFDW.ctrlH + 1
+
+        // LAST EDITS: the newest at the right, the one the builder holds now boxed.
+        let edits: [String] = m.history
+        if edits.count >= 2 {
+            let size: Int = VFDLabGeo.editFace
+            let title: String = "LAST EDITS"
+            let sy: Int = bottom + 3
+            fb.text(c, sy + (size - 7) / 2, title, .small, VFDInk.dim)
+            var x: Int = c + VFDText.width(title) + 8
+            let pitch: Int = size + 6
+            let room: Int = max(1, (c + w - x) / pitch)
+            var index: Int = 0
+            for item in edits.suffix(room) {
+                smallFace(fb, x, sy, cache.leds(item, ctx.time), size: size)
+                if !cache.dark.contains(item) {
+                    // The faces play.
+                    fb.wantsAnimation = true
+                }
+                if item == hex {
+                    fb.box(x - 2, sy - 2, size + 4, size + 4, VFDInk.highlight)
+                }
+                let picked: String = item
+                VFDW.tap(fb, x - 2, sy - 2, size + 4, size + 4, "last:\(index)", action: {
+                    VFDLabScreen.setPacket(ctx, picked, "Back to an earlier packet — UNDO returns")
+                })
+                x += pitch
+                index += 1
+            }
+            bottom = sy + size + 2
+        }
+        let div: Int = bottom + 2
+        fb.hline(c, div, w, VFDInk.dim)
+        return div
+    }
+
+    /// The pinned bar's SAVE: the Lab's packet as a preset of the library (as SAVE further down);
+    /// the bar says how it went until the packet changes.
+    fileprivate static func pinnedSave(_ ctx: VFDContext) {
+        savePreset(ctx)
+        let st: VFDLabState = resolve(ctx)
+        let ui: VFDUIState = labUI(ctx)
+        ui.setString(VFDLabKeys.pinNoteHex, HexUtils.canonicalHex(st.built).uppercased())
+        ui.setString(VFDLabKeys.pinNote, st.presetMsg ?? "")
+    }
+
+    /// COMPARE: BEFORE (the packet before the last change, what UNDO restores) and NOW side by
+    /// side, each a large live face over the band's verdict, with KEEP and SEND under each.
+    /// Taps "button:KEEP BEFORE", "button:KEEP NOW", "button:SEND BEFORE", "button:SEND NOW".
+    fileprivate static func comparePage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                        _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let now: String = HexUtils.canonicalHex(m.built).uppercased()
+        let before: String = m.undoHex
+        var y: Int = subPageHeader(ctx, fb, c, top, w, "COMPARE")
+        if before.isEmpty || before == now {
+            return note(fb, c, y, w, "Nothing to compare yet. Change something in the packet, then COMPARE shows the packet before the change beside the new one.")
+        }
+        let cols: [(c: Int, w: Int)] = L.split(2, gap: 6, c: c, w: w)
+        let was: VFDLabCompareCache = VFDLabCompareCache.of(before)
+        let sides: [(title: String, hex: String, check: BandCheck, line: String)] = [
+            (title: "BEFORE", hex: before, check: was.check, line: was.line),
+            (title: "NOW", hex: now, check: VFDLabFacts.of(now).check, line: VFDLabSummaryCache.of(now).line),
+        ]
+        let face: Int = min(VFDLabGeo.face, cols[0].w - 4)
+        let cache: VFDLabGalleryCache = VFDLabGalleryCache.shared
+        var textBottom: Int = y
+        var k: Int = 0
+        for side in sides {
+            let col: (c: Int, w: Int) = cols[k]
+            var r: Int = y
+            fb.text(VFDW.cx(col.c, col.w, side.title), r, side.title, .small, k == 1 ? VFDInk.highlight : VFDInk.text)
+            r += VFDW.line
+            let fx: Int = col.c + (col.w - face) / 2
+            if face == VFDLabGeo.face {
+                bandFace(fb, fx, r, side.hex, ctx.time)
+            } else {
+                smallFace(fb, fx, r, cache.leds(side.hex, ctx.time), size: face)
+            }
+            r += face + 3
+            let bad: Bool = side.check.level == BandCheck.Level.bad
+            for ln in VFDLabText.wrapLines(VFDW.upper(side.check.headline), col.w, maxLines: 4) {
+                if bad {
+                    VFDW.alarmText(fb, col.c, r, ln)
+                } else {
+                    fb.text(col.c, r, ln, .small, VFDInk.highlight)
+                }
+                r += VFDW.line
+            }
+            for ln in VFDLabText.wrapLines(side.line, col.w, maxLines: 3) {
+                fb.text(col.c, r, ln, .small, VFDInk.dim)
+                r += VFDW.line
+            }
+            textBottom = max(textBottom, r)
+            k += 1
+        }
+        y = textBottom + VFDW.gap
+        VFDW.button(fb, L, cols[0].c, y, cols[0].w, "KEEP BEFORE", action: {
+            VFDLabScreen.closeSubPage(ctx)
+            VFDLabScreen.undoPacket(ctx)
+        })
+        VFDW.button(fb, L, cols[1].c, y, cols[1].w, "KEEP NOW", primary: true, action: {
+            VFDLabScreen.closeSubPage(ctx)
+        })
+        y += VFDW.ctrlH + VFDW.gap + 2
+        VFDW.button(fb, L, cols[0].c, y, cols[0].w, "SEND BEFORE", action: {
+            ctx.tx.transmit(hex: before, label: "Lab · before")
+        })
+        VFDW.button(fb, L, cols[1].c, y, cols[1].w, "SEND NOW", action: {
+            ctx.tx.transmit(hex: now, label: "Lab · now")
+        })
+        y += VFDW.ctrlH + VFDW.gap + 2
+        y = note(fb, c, y, w, "SEND each one to the band to judge it for real. KEEP BEFORE is UNDO: the packet you leave stays one UNDO away.")
+        fb.wantsAnimation = true
+        return y + VFDW.gap
+    }
+}
+
 // MARK: - Scrolling body
 
 extension VFDLabScreen {
@@ -1795,7 +2156,8 @@ extension VFDLabScreen {
         if !gallery.isEmpty {
             return galleryPage(ctx, fb, L, m, gallery, c, y, w)
         }
-        var r: Int = composerGroup(ctx, fb, L, m, c, y, w)
+        let div: Int = bandPreview(ctx, fb, c, y - 1, w, m.state.preview)
+        var r: Int = composerGroup(ctx, fb, L, m, c, div + 4, w)
         r = editGroup(ctx, fb, L, m, c, r, w)
         return extrasGroup(ctx, fb, L, m, c, r, w)
     }
@@ -1854,7 +2216,8 @@ extension VFDLabScreen {
     /// opens the options. Returns the end column.
     @discardableResult
     fileprivate static func pickerAt(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ maxW: Int, _ label: String,
-                                     _ value: String, enabled: Bool = true, action: @escaping () -> Void) -> Int {
+                                     _ value: String, enabled: Bool = true, swipeLeft: (() -> Void)? = nil,
+                                     swipeRight: (() -> Void)? = nil, action: @escaping () -> Void) -> Int {
         let swatch: VFDRGB? = VFDLabOptions.swatch(value)
         let sw: Int = swatch != nil ? 9 : 0
         var s: String = VFDW.upper(label) + ": " + VFDW.upper(value)
@@ -1868,16 +2231,58 @@ extension VFDLabScreen {
         let end: Int = fb.text(x + 6 + sw, y + VFDW.ctrlText, s, .small, ink)
         updown(fb, end + 3, y + VFDW.ctrlText, VFDInk.dim)
         if enabled {
-            VFDW.tap(fb, x, y, bw, VFDW.ctrlH, "picker:" + VFDW.upper(label), action: action)
+            VFDW.tap(fb, x, y, bw, VFDW.ctrlH, "picker:" + VFDW.upper(label), action: action, swipeLeft: swipeLeft,
+                     swipeRight: swipeRight)
         }
         return x + bw
     }
 
-    /// A picker on its own row. Returns the next free row.
+    /// A picker on its own row. With swipe actions the whole row takes the swipe (the button also
+    /// opens the picker) and `hint` is drawn dim at the row's right end when there is room.
+    /// Returns the next free row.
     fileprivate static func pickerRow(_ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int, _ label: String,
-                                      _ value: String, action: @escaping () -> Void) -> Int {
-        pickerAt(fb, c, y, w, label, value, action: action)
+                                      _ value: String, hint: String = "", swipeLeft: (() -> Void)? = nil,
+                                      swipeRight: (() -> Void)? = nil, action: @escaping () -> Void) -> Int {
+        if swipeLeft != nil || swipeRight != nil {
+            VFDW.tap(fb, c, y, w, VFDW.ctrlH, "swipe:" + VFDW.upper(label), swipeLeft: swipeLeft, swipeRight: swipeRight)
+        }
+        let end: Int = pickerAt(fb, c, y, w, label, value, swipeLeft: swipeLeft, swipeRight: swipeRight, action: action)
+        if !hint.isEmpty {
+            let hw: Int = VFDText.width(hint)
+            if end + 6 + hw <= c + w {
+                fb.text(c + w - hw, y + VFDW.ctrlText, hint, .small, VFDInk.dim)
+            }
+        }
         return y + VFDW.ctrlH + VFDW.gap
+    }
+
+    /// The swipe actions and the hint of a picker row whose choices are the short ordered list
+    /// `options`: a swipe left takes the choice before `current`, a swipe right the one after it,
+    /// through `apply` (the packet with that choice, nil when it does not fit).
+    fileprivate static func stepper(_ ctx: VFDContext, _ label: String, _ options: [(Int, String)], _ current: Int,
+                                    _ apply: @escaping (Int) -> String?) -> VFDLabStepper {
+        let values: [Int] = options.map { (o: (Int, String)) -> Int in o.0 }
+        let prev: Int? = LabSummary.neighbour(values, current, -1)
+        let next: Int? = LabSummary.neighbour(values, current, 1)
+        let go: (Int) -> Void = { (target: Int) -> Void in
+            guard let made = apply(target) else {
+                VFDLabScreen.setPacketMessage(ctx, label + ": that choice does not fit in the packet")
+                return
+            }
+            VFDLabScreen.setPacket(ctx, made, label + ": " + VFDLabOptions.name(options, target))
+        }
+        var hint: String = ""
+        var left: (() -> Void)? = nil
+        var right: (() -> Void)? = nil
+        if let p = prev {
+            hint = "< PREV"
+            left = { go(p) }
+        }
+        if let n = next {
+            hint += hint.isEmpty ? "NEXT >" : "  NEXT >"
+            right = { go(n) }
+        }
+        return VFDLabStepper(hint: hint, left: left, right: right)
     }
 
     /// A Lab switch row: the title with the ON/OFF switch on the right, the description wrapped
@@ -2598,6 +3003,7 @@ private enum VFDLabHelp {
     static let timing: String = "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end."
     static let buzz: String = "The vibration pattern at the end of the program. The band has eleven; the times are the firmware's own. A band can have vibration switched off from the park app."
     static let reach: String = "RANGE is how strong the signal must be for a band to react: every band, or only ones close to the transmitter. STAYS ENGAGED is how long the band keeps listening afterwards. REPEAT GUARD: bands ignore a packet whose marker they took in the last 5 s, so one broadcast plays once instead of restarting; RE-FIRE EVERY SEND (Settings) changes the marker on each send so sending again always plays."
+    static let params: String = "The engine's own settings. Every effect works by setting these: what each LED shows, brightness, three oscillators, gradients, patterns. Set any of them here; a value can be fixed or FOLLOW an oscillator, a pattern or random."
     static let steps: String = "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes."
 }
 
@@ -2628,6 +3034,7 @@ extension VFDLabScreen {
         let before: String = HexUtils.canonicalHex(st.built).uppercased()
         if before == hex { return }
         labUI(ctx).setString(VFDLabKeys.composerUndo, before)
+        VFDLabHistory.record(labUI(ctx), before, hex)
         st.type = LabPacketBuilder.LabPacketType.raw
         st.rawHex = hex
         st.ledMask = 7
@@ -2682,30 +3089,63 @@ extension VFDLabScreen {
         return composerActions(ctx, fb, L, m, hex, c, y + 2, w)
     }
 
-    /// A small section label with a "?" at the right; tapping it folds the explanation in or out.
-    fileprivate static func helpLabel(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel, _ c: Int, _ top: Int,
-                                      _ w: Int, _ title: String, _ id: String, _ text: String) -> Int {
+    /// The head of a numbered section. Folded: one boxed row, a chevron, "3 MOTION" and the
+    /// section's summary (LabSummary) at the right; a tap opens it. Open: the chevron and the title
+    /// (a tap folds it) with a "?" at the right that folds the explanation in or out. Which
+    /// sections are open is stored. Returns the next free row and whether the section is open.
+    fileprivate static func sectionHead(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel, _ hex: String,
+                                        _ section: LabSummary.Section, _ c: Int, _ top: Int, _ w: Int,
+                                        _ text: String) -> (y: Int, open: Bool) {
+        let ui: VFDUIState = m.ui
+        let id: String = section.rawValue
+        let title: String = "\(section.number) · " + section.title
+        let toggle: () -> Void = {
+            VFDLabScreen.toggleSection(ui, section)
+        }
+        if !m.openSections.contains(id) {
+            let r: Int = top + VFDW.ctrlText
+            fb.box(c, top, w, VFDW.ctrlH, VFDInk.dim)
+            VFDW.chevron(fb, c + 4, r, true, VFDInk.dim)
+            let end: Int = fb.text(c + 12, r, "\(section.number) " + section.title, .small, VFDInk.highlight)
+            let room: Int = c + w - 4 - (end + 6)
+            if room >= VFDText.width(count: 4) {
+                let summary: String = VFDText.fit(VFDLabSummaryCache.of(hex).text(section), room)
+                fb.textRight(c + w - 5, r, summary, .small, VFDInk.text)
+            }
+            VFDW.tap(fb, c, top, w, VFDW.ctrlH, "fold:" + id, action: toggle)
+            return (y: top + VFDW.ctrlH + VFDW.gap, open: false)
+        }
         let mark: String = "?"
         let bw: Int = VFDText.width(mark) + 8
-        var y: Int = VFDW.label(fb, L, c, top, w - bw - 6, title, color: VFDInk.highlight)
+        let shown: String = section == LabSummary.Section.steps ? title + " — TAP TO CHANGE" : title
+        var y: Int = VFDW.label(fb, L, c + 11, top, w - 11 - bw - 6, shown, color: VFDInk.highlight)
         let row: Int = y - VFDW.labelH
-        let open: Bool = m.ui.string(VFDLabKeys.help) == id
+        VFDW.chevron(fb, c, row, false, VFDInk.dim)
+        VFDW.tap(fb, c, row - 3, w - bw - 8, 13, "fold:" + id, action: toggle)
+        let helpOpen: Bool = ui.string(VFDLabKeys.help) == id
         let x: Int = c + w - bw
-        if open {
+        if helpOpen {
             fb.fill(x, row - 2, bw, 11, VFDInk.highlight)
             fb.text(x + 4, row, mark, .small, VFDInk.unlit)
         } else {
             fb.box(x, row - 2, bw, 11, VFDInk.dim)
             fb.text(x + 4, row, mark, .small, VFDInk.text)
         }
-        let ui: VFDUIState = m.ui
         VFDW.tap(fb, x - 6, row - 3, bw + 6, 13, "help:" + id, action: {
-            ui.setString(VFDLabKeys.help, open ? "" : id)
+            ui.setString(VFDLabKeys.help, helpOpen ? "" : id)
         })
-        if open {
+        if helpOpen {
             y = note(fb, c, y, w, text, VFDInk.text)
         }
-        return y
+        return (y: y, open: true)
+    }
+
+    /// A tap on a section's head: open or fold it, and remember that.
+    fileprivate static func toggleSection(_ ui: VFDUIState, _ section: LabSummary.Section) {
+        let lists: (opened: [String], folded: [String]) = LabSummary.toggled(
+            section, opened: ui.storedStrings(VFDLabKeys.sectionsOpened), folded: ui.storedStrings(VFDLabKeys.sectionsFolded))
+        ui.setStoredStrings(VFDLabKeys.sectionsOpened, lists.opened)
+        ui.setStoredStrings(VFDLabKeys.sectionsFolded, lists.folded)
     }
 
     /// WHAT THE BAND WILL DO: the verdict from the band's own engine, its cautions, the size.
@@ -2754,7 +3194,9 @@ extension VFDLabScreen {
             index += 1
         }
         let value: String = selected >= 0 ? list[selected].name : "Your own packet"
-        var y: Int = helpLabel(fb, L, m, c, top, w, "1 · START FROM", "start", VFDLabHelp.start)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.start, c, top, w, VFDLabHelp.start)
+        if !head.open { return head.y }
+        var y: Int = head.y
         ghostButton(fb, c, y, "SEE THEM ALL PLAY", action: {
             VFDLabScreen.openGallery(ctx, "looks")
         })
@@ -2770,7 +3212,9 @@ extension VFDLabScreen {
 
     fileprivate static func coloursSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                            _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "2 · COLOURS", "colours", VFDLabHelp.colours)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.colours, c, top, w, VFDLabHelp.colours)
+        if !head.open { return head.y }
+        var y: Int = head.y
         let layouts: [BandComposer.Layout] = BandComposer.Layout.allCases
         let cur = BandComposer.colours(hex)
         var layoutName: String = BandComposer.Layout.none.label
@@ -2786,9 +3230,16 @@ extension VFDLabScreen {
                 selected = -1
             }
         }
-        y = pickerRow(fb, c, y, w, "LAYOUT", layoutName, action: {
-            let options: [(Int, String)] = VFDLabOptions.indexed(layouts.map { (l: BandComposer.Layout) -> String in l.label })
-            let seed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
+        let layoutOptions: [(Int, String)] = VFDLabOptions.indexed(layouts.map { (l: BandComposer.Layout) -> String in l.label })
+        let layoutSeed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
+        let layoutStep: VFDLabStepper = stepper(ctx, "Layout", layoutOptions, selected, { (picked: Int) -> String? in
+            if picked < 0 || picked >= layouts.count { return nil }
+            return BandComposer.settingColours(hex, layouts[picked], layoutSeed)
+        })
+        y = pickerRow(fb, c, y, w, "LAYOUT", layoutName, hint: layoutStep.hint, swipeLeft: layoutStep.left,
+                      swipeRight: layoutStep.right, action: {
+            let options: [(Int, String)] = layoutOptions
+            let seed: [Int] = layoutSeed
             VFDLabScreen.openOptionGallery(ctx, "Layout", hex, options, { (picked: Int) -> String? in
                 if picked < 0 || picked >= layouts.count { return nil }
                 return BandComposer.settingColours(hex, layouts[picked], seed)
@@ -2819,7 +3270,9 @@ extension VFDLabScreen {
 
     fileprivate static func motionSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                           _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "3 · MOTION", "motion", VFDLabHelp.motion)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.motion, c, top, w, VFDLabHelp.motion)
+        if !head.open { return head.y }
+        var y: Int = head.y
         ghostButton(fb, c, y, "SEE EVERY MOTION PLAY", action: {
             VFDLabScreen.openGallery(ctx, "motions")
         })
@@ -2895,14 +3348,23 @@ extension VFDLabScreen {
         for (n, scene) in scenes.enumerated() {
             let index: Int = n
             let last: Bool = n == scenes.count - 1
-            y = pickerRow(fb, c, y, w, "SCENE \(n + 1) OF \(scenes.count)", "HOLD " + BandScenes.holdText(scene.hold), action: {
-                var options: [(Int, String)] = []
-                for h in BandScenes.holdOptions {
-                    let real: Int = BandScenes.roundedHold(h, last: last)
-                    if !options.contains(where: { (o: (Int, String)) -> Bool in o.0 == real }) {
-                        options.append((real, "Hold " + BandScenes.holdText(real)))
-                    }
+            var holds: [(Int, String)] = []
+            for h in BandScenes.holdOptions {
+                let real: Int = BandScenes.roundedHold(h, last: last)
+                if !holds.contains(where: { (o: (Int, String)) -> Bool in o.0 == real }) {
+                    holds.append((real, "Hold " + BandScenes.holdText(real)))
                 }
+            }
+            let holdChoices: [(Int, String)] = holds
+            let holdStep: VFDLabStepper = stepper(ctx, "Scene \(n + 1)", holdChoices, scene.hold, { (picked: Int) -> String? in
+                var edit: [BandScenes.Scene] = scenes
+                if index < 0 || index >= edit.count { return nil }
+                edit[index].hold = picked
+                return BandScenes.setting(hex, edit)
+            })
+            y = pickerRow(fb, c, y, w, "SCENE \(n + 1) OF \(scenes.count)", "HOLD " + BandScenes.holdText(scene.hold),
+                          hint: holdStep.hint, swipeLeft: holdStep.left, swipeRight: holdStep.right, action: {
+                var options: [(Int, String)] = holdChoices
                 if scenes.count > 1 { options.append((-1, "Remove this scene")) }
                 VFDLabScreen.openOptionGallery(ctx, "Scene \(index + 1)", hex, options, { (picked: Int) -> String? in
                     var edit: [BandScenes.Scene] = scenes
@@ -2951,8 +3413,14 @@ extension VFDLabScreen {
         if value.isEmpty {
             value = kind == StepField.Kind.startDelay ? "After " + BandComposer.seconds(current * 20) : "\(current)"
         }
-        return pickerRow(fb, c, y, w, label, value, action: {
-            VFDLabScreen.openOptionGallery(ctx, label, hex, options, { (picked: Int) -> String? in
+        let choices: [(Int, String)] = options
+        let step: VFDLabStepper = stepper(ctx, label, choices, current, { (picked: Int) -> String? in
+            var t: BandComposer.Timing = timing
+            change(&t, picked)
+            return BandComposer.settingTiming(hex, t)
+        })
+        return pickerRow(fb, c, y, w, label, value, hint: step.hint, swipeLeft: step.left, swipeRight: step.right, action: {
+            VFDLabScreen.openOptionGallery(ctx, label, hex, choices, { (picked: Int) -> String? in
                 var t: BandComposer.Timing = timing
                 change(&t, picked)
                 return BandComposer.settingTiming(hex, t)
@@ -2962,7 +3430,9 @@ extension VFDLabScreen {
 
     fileprivate static func timingSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                           _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "4 · TIMING", "timing", VFDLabHelp.timing)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.timing, c, top, w, VFDLabHelp.timing)
+        if !head.open { return head.y }
+        var y: Int = head.y
         guard let t = BandComposer.timing(hex) else { return y }
         y = timingPicker(ctx, fb, c, y, w, "SPEED", StepField.Kind.speed, t.speed, hex, t,
                          { (x: inout BandComposer.Timing, v: Int) -> Void in x.speed = v })
@@ -2979,10 +3449,19 @@ extension VFDLabScreen {
 
     fileprivate static func buzzSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                         _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "5 · BUZZ", "buzz", VFDLabHelp.buzz)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.buzz, c, top, w, VFDLabHelp.buzz)
+        if !head.open { return head.y }
+        var y: Int = head.y
         let current: Int = BandComposer.buzz(hex)
-        y = pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), action: {
-            let options: [(Int, String)] = BandBlocks.buzzOptions.map { (o: (value: Int, label: String)) -> (Int, String) in (o.value, o.label) }
+        let buzzChoices: [(Int, String)] = BandBlocks.buzzOptions.map { (o: (value: Int, label: String)) -> (Int, String) in (o.value, o.label) }
+        let buzzStep: VFDLabStepper = stepper(ctx, "Buzz", buzzChoices, current, { (picked: Int) -> String? in
+            // The phone plays the pattern as it is stepped to, pulse for pulse.
+            BandBuzzPlayer.play(picked)
+            return BandComposer.settingBuzz(hex, picked)
+        })
+        y = pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), hint: buzzStep.hint, swipeLeft: buzzStep.left,
+                      swipeRight: buzzStep.right, action: {
+            let options: [(Int, String)] = buzzChoices
             VFDLabScreen.openPicker(ctx, "BUZZ", options, current, { (picked: Int) -> Void in
                 // The phone plays the pattern as it is picked, pulse for pulse.
                 BandBuzzPlayer.play(picked)
@@ -3000,7 +3479,9 @@ extension VFDLabScreen {
 
     fileprivate static func reachSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                          _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "6 · WHO GETS IT", "reach", VFDLabHelp.reach)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.reach, c, top, w, VFDLabHelp.reach)
+        if !head.open { return head.y }
+        var y: Int = head.y
         // RANGE: how strong the signal must be (the wake record's strength byte).
         let dbm: Int? = BandComposer.rangeDbm(hex)
         var ranges: [(Int, String)] = [(0, "No wake record")]
@@ -3042,7 +3523,9 @@ extension VFDLabScreen {
     /// does). A tap opens the step's menu.
     fileprivate static func stepsSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                          _ facts: VFDLabFacts, _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        var y: Int = helpLabel(fb, L, m, c, top, w, "7 · EVERY STEP — TAP TO CHANGE", "steps", VFDLabHelp.steps)
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.steps, c, top, w, VFDLabHelp.steps)
+        if !head.open { return head.y }
+        var y: Int = head.y
         let hexW: Int = VFDText.width("00000000") + 2
         let tx: Int = c + 4 + hexW + 6
         let tw: Int = c + w - tx - 4
@@ -3505,6 +3988,9 @@ extension VFDLabScreen {
         if kind == "longeffect" {
             return longEffectPage(ctx, fb, L, m, c, top, w)
         }
+        if kind == VFDLabScreen.compareKind {
+            return comparePage(ctx, fb, L, m, c, top, w)
+        }
         if kind.hasPrefix("gradcolour:") {
             return gradientColourPage(ctx, fb, L, m, kind, c, top, w)
         }
@@ -3797,7 +4283,7 @@ extension VFDLabScreen {
             let expanded: Bool = openFamily == family.rawValue
             let controls: [BandControl] = BandControls.inFamily(family)
             let famName: String = family.rawValue
-            y = pickerRow(fb, c, y, w, (expanded ? "▾ " : "▸ ") + famName, "\(controls.count)", action: {
+            y = pickerRow(fb, c, y, w, (expanded ? "- " : "+ ") + famName, "\(controls.count)", action: {
                 ui.setString(VFDLabKeys.controlsFamily, expanded ? "" : famName)
             })
             if expanded {
@@ -3854,11 +4340,18 @@ extension VFDLabScreen {
         let facts: [BandMotionFact] = VFDLabParamCache.facts(hex)
         if facts.isEmpty { return top }
         var y: Int = top
+        let ui: VFDUIState = labUI(ctx)
         for fact in facts {
             let id: Int = fact.param
             let slot: Int? = fact.arg
-            let lines: [String] = VFDLabText.wrapLines(VFDW.upper((slot == nil ? "" : "KNOB · ") + fact.name + ": " + fact.text), w - 8, maxLines: 2)
-            let h: Int = 2 + lines.count * VFDW.line + 1
+            // A percent or a time gets a bar to drag in the row; a tap still opens its choices.
+            let slider: Bool = w >= 150 && LabSummary.hasSlider(id, fact.value)
+            let key: String = "f:\(id):\(slot ?? -1)"
+            let shown: Int = slider ? rowSliderShown(ui, key, fact.value) : fact.value
+            let words: String = shown == fact.value ? fact.text : BandParams.valueText(id, shown)
+            let textW: Int = w - 8 - (slider ? VFDLabGeo.rowBar + 6 : 0)
+            let lines: [String] = VFDLabText.wrapLines(VFDW.upper((slot == nil ? "" : "KNOB · ") + fact.name + ": " + words), textW, maxLines: 2)
+            let h: Int = max(2 + lines.count * VFDW.line + 1, slider ? VFDW.ctrlH + 1 : 0)
             var r: Int = y + 2
             for ln in lines {
                 fb.text(c + 4, r, ln, .small, slot == nil ? VFDInk.text : VFDInk.highlight)
@@ -3870,6 +4363,13 @@ extension VFDLabScreen {
             }, long: {
                 VFDLabScreen.confirmReset(ctx, hex, id, slot, fact.name)
             })
+            if slider {
+                let knob: String = fact.name
+                rowSlider(ctx, fb, ui, c + w - VFDLabGeo.rowBar - 2, y + (h - VFDW.ctrlH) / 2, VFDLabGeo.rowBar, key, hex, id,
+                          slot, fact.value, knob, open: {
+                    VFDLabScreen.paramMenu(ctx, hex, id, slot, knob)
+                })
+            }
             y += h
         }
         return y + VFDW.gap
@@ -3880,8 +4380,9 @@ extension VFDLabScreen {
     fileprivate static func parametersSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                               _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
         let ui: VFDUIState = m.ui
-        var y: Int = helpLabel(fb, L, m, c, top, w, "8 · EVERY PARAMETER", "params",
-                               "The engine's own settings. Every effect works by setting these: what each LED shows, brightness, three oscillators, gradients, patterns. Set any of them here; a value can be fixed or FOLLOW an oscillator, a pattern or random.")
+        let head: (y: Int, open: Bool) = sectionHead(fb, L, m, hex, LabSummary.Section.params, c, top, w, VFDLabHelp.params)
+        if !head.open { return head.y }
+        var y: Int = head.y
         guard let now = VFDLabParamCache.values(hex) else { return y }
         let idle: [Int] = BandEngine.defaultParameters
         let openGroup: String = ui.string(VFDLabKeys.paramGroup)
@@ -3892,7 +4393,7 @@ extension VFDLabScreen {
             let expanded: Bool = openGroup == group.rawValue
             let name: String = group.rawValue
             let tail: String = changed > 0 ? "\(changed) SET" : "\(params.count)"
-            y = pickerRow(fb, c, y, w, (expanded ? "▾ " : "▸ ") + name, tail, action: {
+            y = pickerRow(fb, c, y, w, (expanded ? "- " : "+ ") + name, tail, action: {
                 ui.setString(VFDLabKeys.paramGroup, expanded ? "" : name)
             })
             if !expanded { continue }
@@ -3951,7 +4452,12 @@ extension VFDLabScreen {
                 // Drawn as pictures above: the two selectors and your gradients' ten colours.
                 if group == BandParam.Group.gradients && (id == 0x0E || id == 0x0F || (id >= 0x1A && id <= 0x23)) { continue }
                 let set: Bool = now[id] != idle[id]
-                let label: String = VFDText.fit(VFDW.upper(p.name + ": " + BandParams.valueText(id, now[id])), w - 18)
+                // A percent or a time gets a bar to drag in the row; a tap still opens its choices.
+                let slider: Bool = w >= 150 && LabSummary.hasSlider(id, now[id])
+                let key: String = "p:\(id)"
+                let shown: Int = slider ? rowSliderShown(ui, key, now[id]) : now[id]
+                let labelW: Int = w - 18 - (slider ? VFDLabGeo.rowBar + 6 : 0)
+                let label: String = VFDText.fit(VFDW.upper(p.name + ": " + BandParams.valueText(id, shown)), labelW)
                 fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
                 fb.text(c + 12, y + VFDW.ctrlText, label, .small, set ? VFDInk.highlight : VFDInk.text)
                 let paramName: String = p.name
@@ -3960,6 +4466,12 @@ extension VFDLabScreen {
                 }, long: {
                     VFDLabScreen.confirmReset(ctx, hex, id, nil, paramName)
                 })
+                if slider {
+                    rowSlider(ctx, fb, ui, c + w - VFDLabGeo.rowBar - 4, y, VFDLabGeo.rowBar, key, hex, id, nil, now[id],
+                              paramName, open: {
+                        VFDLabScreen.paramMenu(ctx, hex, id)
+                    })
+                }
                 y += VFDW.ctrlH + VFDW.gap
             }
         }
@@ -4070,6 +4582,41 @@ extension VFDLabScreen {
                           extras: [(label: "TYPE RRGGBB…", action: typeIt)], { (k: Int) -> String? in
             if k < 0 || k >= choices.count { return nil }
             return BandComposer.settingSlot(hex, slot, choices[k])
+        })
+    }
+
+    /// The value an in-row bar shows: the one under the finger while its row is being dragged.
+    fileprivate static func rowSliderShown(_ ui: VFDUIState, _ key: String, _ value: Int) -> Int {
+        if ui.string(VFDLabKeys.rowSlider) == key {
+            return max(0, min(0x7F, ui.int(VFDLabKeys.rowSliderValue, default: value)))
+        }
+        return value
+    }
+
+    /// A slim bar in a row for a percent or a time (00...7F): it follows the finger and the value
+    /// is applied when the finger lifts (BandMotion.setting); a tap on it runs `open`, as a tap on
+    /// the rest of the row does. Tap "rowslider:<key>".
+    fileprivate static func rowSlider(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ ui: VFDUIState, _ x: Int, _ y: Int,
+                                      _ bw: Int, _ key: String, _ hex: String, _ id: Int, _ slot: Int?, _ value: Int,
+                                      _ name: String, open: @escaping () -> Void) {
+        let shown: Int = rowSliderShown(ui, key, value)
+        let frac: Double = LabSummary.sliderFraction(shown)
+        let barY: Int = y + VFDMath.floorDiv(VFDW.ctrlH - VFDFrameBuffer.ledBarH, 2) + 1
+        _ = fb.ledBar(x, barY, bw, frac, marker: true, zone: (0.0, frac))
+        VFDW.tap(fb, x, y, bw, VFDW.ctrlH, "rowslider:" + key, action: open, drag: { (fraction: Double, ended: Bool) in
+            let v: Int = LabSummary.sliderValue(id, fraction)
+            if !ended {
+                ui.setInt(VFDLabKeys.rowSliderValue, v)
+                ui.setString(VFDLabKeys.rowSlider, key)
+                return
+            }
+            ui.setString(VFDLabKeys.rowSlider, "")
+            if v == value { return }
+            if let next = BandMotion.setting(hex, id, arg: slot, to: v) {
+                VFDLabScreen.setPacket(ctx, next, name + " = " + BandParams.valueText(id, v))
+            } else {
+                VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+            }
         })
     }
 

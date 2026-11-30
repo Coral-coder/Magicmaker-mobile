@@ -997,6 +997,9 @@ final class VFDRenderer: ObservableObject {
     private var safeTop: Int = -1
     private var safeBottom: Int = -1
     private var layout: VFDLayout?
+    /// The layout the screens get while the ON AIR bar shows: `layout` with the content region
+    /// ending `VFDOnAirBar.rows` rows higher (nil when the content would get too short for it).
+    private var barLayout: VFDLayout?
     private var fb: VFDFrameBuffer?
     private var probe: VFDFrameBuffer?
     private var tabList: [(key: String, label: String)] = []
@@ -1454,6 +1457,9 @@ final class VFDRenderer: ObservableObject {
         self.safeTop = top
         self.safeBottom = bottom
         self.layout = L
+        let shorter: VFDLayout = VFDLayout(cols: cols, rows: rows, safeTop: top,
+                                           safeBottom: bottom + VFDOnAirBar.rows)
+        self.barLayout = shorter.contentH >= 80 ? shorter : nil
         self.fb = VFDFrameBuffer(cols: cols, rows: rows)
         self.probe = VFDFrameBuffer(cols: cols, rows: rows)
         self.tabList = VFDW.defaultTabs(L)
@@ -1485,7 +1491,17 @@ final class VFDRenderer: ObservableObject {
         // Red-ish base: alarms are inverted blocks during the first half of every second.
         let blinkOn: Bool = now - now.rounded(.down) < 0.5
         let alarmInverted: Bool = blinkOn && VFDPalette.alarmInverted(base)
-        ctx.beginFrame(fb: fb, L: L, time: now, tab: key)
+        // The ON AIR bar takes its rows from the content region, only while it shows: the screen
+        // is laid out on the shorter layout; the chrome (header, tab bar) stays on the full one.
+        let onAir: TxQuick.OnAirState = inputs.tx.onAirState(now: now, playlistCount: inputs.store.playlist().count)
+        var onAirLine: TxQuick.OnAirLine? = TxQuick.onAirLine(onAir)
+        var content: VFDLayout = L
+        if onAirLine != nil, let shorter = barLayout {
+            content = shorter
+        } else {
+            onAirLine = nil
+        }
+        ctx.beginFrame(fb: fb, L: content, time: now, tab: key)
         advanceFling(now)
 
         let screen: any VFDScreen.Type = VFDRenderer.screen(for: inputs.tab)
@@ -1494,35 +1510,41 @@ final class VFDRenderer: ObservableObject {
                                right: screen.headerRight(ctx), rightColor: screen.headerRightColor(ctx),
                                back: screen.back(ctx))
         var scroll: Int = session.pageScroll(key)
-        var end: Int? = drawPasses(screen, ctx, chrome: chrome, fb: fb, probe: probe, L: L, scroll: scroll,
-                                   base: base, alarmInverted: alarmInverted)
-        let limit: Int = VFDRenderer.pageLimit(end, L)
+        var end: Int? = drawPasses(screen, ctx, chrome: chrome, fb: fb, probe: probe, L: L, content: content,
+                                   scroll: scroll, base: base, alarmInverted: alarmInverted)
+        let limit: Int = VFDRenderer.pageLimit(end, content)
         if scroll > limit {
             // The content got shorter: clamp and draw again at the new offset.
             scroll = limit
             session.setPageScroll(key, limit)
-            end = drawPasses(screen, ctx, chrome: chrome, fb: fb, probe: probe, L: L, scroll: scroll,
-                             base: base, alarmInverted: alarmInverted)
+            end = drawPasses(screen, ctx, chrome: chrome, fb: fb, probe: probe, L: L, content: content,
+                             scroll: scroll, base: base, alarmInverted: alarmInverted)
         }
-        pageMax = VFDRenderer.pageLimit(end, L)
+        pageMax = VFDRenderer.pageLimit(end, content)
         if let m = menu {
-            drawMenu(m, fb: fb, L: L)
+            drawMenu(m, fb: fb, L: content)
+        }
+        if let line = onAirLine {
+            // After the menu, so AGAIN and STOP stay on top of the menu's close-anywhere hit.
+            VFDOnAirBar.draw(fb, L, line: line, running: TxQuick.running(onAir),
+                             canAgain: !inputs.tx.lastSentHex.isEmpty, tx: inputs.tx)
         }
     }
 
     /// render_previews.draw_screen: the content once on the scratch buffer to snap the window,
     /// then the chrome, the content clipped to that window, hidden partial taps dropped, the
     /// scrollbar. Returns the screen's end row.
+    /// `L` lays the chrome out, `content` the screen (shorter than `L` while the ON AIR bar shows).
     private func drawPasses(_ screen: any VFDScreen.Type, _ ctx: VFDContext, chrome: VFDChrome,
-                            fb: VFDFrameBuffer, probe: VFDFrameBuffer, L: VFDLayout, scroll: Int,
-                            base: VFDBase, alarmInverted: Bool) -> Int? {
+                            fb: VFDFrameBuffer, probe: VFDFrameBuffer, L: VFDLayout, content: VFDLayout,
+                            scroll: Int, base: VFDBase, alarmInverted: Bool) -> Int? {
         VFDRenderer.reset(probe, base: base, alarmInverted: alarmInverted)
         probe.pushClip(0, 0, probe.cols, probe.rows, dy: -scroll)
         let probeDepth: Int = probe.clipDepth
         ctx.use(probe)
         _ = screen.draw(ctx)
         VFDRenderer.popClips(probe, to: probeDepth)
-        let win = VFDW.snappedWindow(lit: probe, top: L.contentTop, bottom: L.contentBottom)
+        let win = VFDW.snappedWindow(lit: probe, top: content.contentTop, bottom: content.contentBottom)
 
         VFDRenderer.reset(fb, base: base, alarmInverted: alarmInverted)
         let back: (() -> Void)? = chrome.back
@@ -1560,9 +1582,9 @@ final class VFDRenderer: ObservableObject {
         let end: Int? = screen.draw(ctx)
         collectingEmbeds = false
         VFDRenderer.popClips(fb, to: depth)
-        VFDW.dropHiddenTaps(fb, from: firstTap, window: win, L)
+        VFDW.dropHiddenTaps(fb, from: firstTap, window: win, content)
         if let e = end {
-            VFDW.scrollbar(fb, L, e, scroll: scroll)
+            VFDW.scrollbar(fb, content, e, scroll: scroll)
         }
         return end
     }

@@ -10,6 +10,9 @@ import UIKit
 /// own scroll region with the header of the section at the top pinned under the divider.
 /// Rows: tap sends, hold opens the packet menu, swipe left deletes, swipe right recategorizes,
 /// exactly as TxScreen's PacketRow / packetSwipeActions / packetActionSheet do.
+/// Between the controls and the library: GRID / LIST and the SEARCH row. GRID shows the
+/// favourites as tiles three across (a live band face and the name; tap sends, hold opens the
+/// row's menu); SEARCH filters the whole library by label or hex.
 /// PLAYLIST opens the show playlist as a page over the controls (also reached from the IMAGINE
 /// tab, which has the show itself, its history and MORE LIKE THIS: VFDImagineScreen).
 @MainActor
@@ -28,6 +31,15 @@ enum VFDTxScreen: VFDScreen {
     static let collapsedGroupsKey: String = "tx_collapsed_groups"
     /// The line in place of the hint after a library action (added, saved, refused); "" = the hint.
     static let libraryNoteKey: String = "libraryNote"
+    /// The library shows the favourites as a grid of tiles (stored; this theme's own key).
+    static let libraryGridKey: String = "tx_library_grid"
+    /// The search text (in memory; "" = the whole library).
+    static let searchKey: String = "search"
+    /// Scroll region id of the favourites grid.
+    static let gridRegion: String = "grid"
+    /// A grid tile's band face, and the gap between tiles.
+    static let tileFace: Int = 29
+    static let tileGap: Int = 4
     /// A section header block in the list: sectionGap - gap rows of air, then the header line and
     /// its rule (tx.py HEAD_H).
     static let headH: Int = VFDW.sectionGap - VFDW.gap + VFDW.sectionH
@@ -51,7 +63,12 @@ enum VFDTxScreen: VFDScreen {
         }
         let div: Int = VFDTxScreen.drawControls(ctx, ui, st)
         fb.hline(L.left, div, L.width, VFDInk.dim)
-        VFDTxScreen.drawList(ctx, ui, st, listTop: div + 1)
+        let listTop: Int = VFDTxScreen.drawLibraryBar(ctx, ui, st, top: div + 1)
+        if st.grid {
+            VFDTxScreen.drawGrid(ctx, ui, st, listTop: listTop)
+        } else {
+            VFDTxScreen.drawList(ctx, ui, st, listTop: listTop)
+        }
         fb.popClip()
         return nil
     }
@@ -126,14 +143,22 @@ enum VFDTxScreen: VFDScreen {
         let selected: Int64 = VFDTxScreen.selection(ctx, ui, library)
         let sec: Float = VFDTxScreen.interval(ctx, ui)
         let settingsCollapsed: Bool = ui.storedBool(VFDTxScreen.loopSettingsCollapsedKey, default: true)
+        let query: String = TxQuick.normalized(ui.string(VFDTxScreen.searchKey))
+        let shown: (library: VFDTxLibrary, found: Int) = VFDTxLibraryCache.shown(ctx.store, query)
+        // A search looks through everything: no folded group and no CLASS filter hides a match.
+        let searching: Bool = !query.isEmpty
         return VFDTxState(
             library: library,
+            shown: shown.library,
+            query: query,
+            found: shown.found,
+            grid: ui.storedBool(VFDTxScreen.libraryGridKey, default: false),
             selectedId: selected,
             intervalSec: sec,
             dragging: ui.bool("dragging"),
             dragStop: ui.int("dragStop"),
-            collapsed: VFDTxScreen.collapsedGroups(ui),
-            visible: VFDTxScreen.visibleSections(ui),
+            collapsed: searching ? Set<String>() : VFDTxScreen.collapsedGroups(ui),
+            visible: searching ? VFDTxScreen.allTitles() : VFDTxScreen.visibleSections(ui),
             loopSettingsCollapsed: settingsCollapsed
         )
     }
@@ -300,8 +325,9 @@ enum VFDTxScreen: VFDScreen {
         let bottom: Int = L.contentBottom
         let viewH: Int = bottom - listTop
         if viewH <= 0 { return }
-        if st.library.groups.isEmpty {
-            VFDTxScreen.drawEmpty(fb, L, listTop: listTop, viewH: viewH)
+        if st.shown.groups.isEmpty {
+            VFDTxScreen.drawEmpty(fb, L, listTop: listTop, viewH: viewH,
+                                  text: st.query.isEmpty ? VFDTxScreen.emptyText : "NOTHING FOUND — × CLEARS THE SEARCH")
             return
         }
         let layout: VFDTxLayout = VFDTxLayoutCache.current(st)
@@ -389,11 +415,11 @@ enum VFDTxScreen: VFDScreen {
             if screenTop > to + 2 { break }
             let y: Int = listTop + line.y
             // The layout is a memo of this library; never index past it all the same.
-            if line.group < 0 || line.group >= st.library.groups.count { continue }
+            if line.group < 0 || line.group >= st.shown.groups.count { continue }
             if line.row < 0 {
                 VFDTxScreen.drawHeader(target, ctx.L, ui, st, line.group, y: y)
             } else {
-                let rows: [VFDTxRow] = st.library.groups[line.group].rows
+                let rows: [VFDTxRow] = st.shown.groups[line.group].rows
                 if line.row >= rows.count { continue }
                 VFDTxScreen.drawRow(ctx, ui, st, target, rows[line.row], y: y)
             }
@@ -403,8 +429,8 @@ enum VFDTxScreen: VFDScreen {
     /// MMListSectionHeader: chevron, title, 3-digit count; a tap folds or opens the section.
     fileprivate static func drawHeader(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ ui: VFDUIState, _ st: VFDTxState,
                            _ groupIndex: Int, y: Int) {
-        if groupIndex < 0 || groupIndex >= st.library.groups.count { return }
-        let group: VFDTxGroup = st.library.groups[groupIndex]
+        if groupIndex < 0 || groupIndex >= st.shown.groups.count { return }
+        let group: VFDTxGroup = st.shown.groups[groupIndex]
         let groupKey: String = group.key
         let folded: Bool = st.collapsed.contains(groupKey)
         VFDW.section(fb, L, L.left, y, L.width, group.title, count: group.rows.count, collapsed: folded,
@@ -460,8 +486,8 @@ enum VFDTxScreen: VFDScreen {
     }
 
     /// "NO TX LIBRARY — RUN RX SESSION", centred in the list area.
-    fileprivate static func drawEmpty(_ fb: VFDFrameBuffer, _ L: VFDLayout, listTop: Int, viewH: Int) {
-        let lines: [String] = VFDText.wrap(VFDTxScreen.emptyText, L.width)
+    fileprivate static func drawEmpty(_ fb: VFDFrameBuffer, _ L: VFDLayout, listTop: Int, viewH: Int, text: String) {
+        let lines: [String] = VFDText.wrap(text, L.width)
         var y: Int = listTop + VFDMath.floorDiv(viewH - lines.count * VFDW.line, 2)
         for line in lines {
             fb.text(VFDW.cx(L.left, L.width, line), y, line, .small, VFDInk.dim)
@@ -469,7 +495,171 @@ enum VFDTxScreen: VFDScreen {
         }
     }
 
+    // MARK: - GRID / LIST, search
+
+    /// The row between the controls and the library: [GRID] [LIST] (the one showing is solid),
+    /// then the search box: SEARCH, or the search text with "N FOUND" and a × that clears it.
+    /// Taps "library:GRID", "library:LIST", "search", "search:clear". Returns the library's top row.
+    fileprivate static func drawLibraryBar(_ ctx: VFDContext, _ ui: VFDUIState, _ st: VFDTxState, top: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let y: Int = top + 2
+        var x: Int = L.left
+        let gridW: Int = VFDText.width("GRID") + 10
+        VFDW.button(fb, L, x, y, gridW, "GRID", primary: st.grid, name: "library:GRID", action: {
+            ui.setStoredBool(VFDTxScreen.libraryGridKey, true)
+        })
+        x += gridW + 3
+        let listW: Int = VFDText.width("LIST") + 10
+        VFDW.button(fb, L, x, y, listW, "LIST", primary: !st.grid, name: "library:LIST", action: {
+            ui.setStoredBool(VFDTxScreen.libraryGridKey, false)
+        })
+        x += listW + 4
+        let boxW: Int = L.left + L.width - x
+        let searching: Bool = !st.query.isEmpty
+        if boxW >= VFDText.width(count: 8) {
+            fb.box(x, y, boxW, VFDW.ctrlH, searching ? VFDInk.highlight : VFDInk.dim)
+            let typed: String = ui.string(VFDTxScreen.searchKey)
+            let ask: () -> Void = {
+                ctx.prompt(title: "Search the library", message: "Part of a name, or hex digits", text: typed,
+                           keyboard: .text, onDone: { (entered: String) in
+                    VFDTxScreen.setSearch(ctx, ui, entered)
+                })
+            }
+            let ty: Int = y + VFDW.ctrlText
+            if searching {
+                let clearW: Int = 13
+                let found: String = TxQuick.foundText(st.found)
+                let foundW: Int = VFDText.width(found)
+                let inner: Int = boxW - 8 - clearW
+                var room: Int = inner
+                if inner >= foundW + 6 + VFDText.width(count: 4) {
+                    fb.text(x + boxW - clearW - 2 - foundW, ty, found, .small, VFDInk.dim)
+                    room = inner - foundW - 6
+                }
+                fb.textFit(x + 4, ty, VFDW.upper(st.query), room, .small, VFDInk.highlight)
+                VFDW.tap(fb, x, y, boxW - clearW, VFDW.ctrlH, "search", action: ask)
+                fb.vline(x + boxW - clearW, y + 2, VFDW.ctrlH - 4, VFDInk.dim)
+                fb.text(x + boxW - clearW + 4, ty, "×", .small, VFDInk.text)
+                VFDW.tap(fb, x + boxW - clearW, y, clearW, VFDW.ctrlH, "search:clear", action: {
+                    VFDTxScreen.setSearch(ctx, ui, "")
+                })
+            } else {
+                fb.textFit(x + 4, ty, "SEARCH…", boxW - 8, .small, VFDInk.dim)
+                VFDW.tap(fb, x, y, boxW, VFDW.ctrlH, "search", action: ask)
+            }
+        }
+        return y + VFDW.ctrlH + 2
+    }
+
+    /// The favourites of the shown library (the FAVOURITES group), in the library's order.
+    fileprivate static func favouriteRows(_ st: VFDTxState) -> [VFDTxRow] {
+        for group in st.shown.groups where group.key == VFDTxGroupKeys.favourites {
+            return group.rows
+        }
+        return []
+    }
+
+    /// GRID: the favourites as tiles three across in their own scroll region, each a live band
+    /// face over its name (a name wider than the tile runs past as a ticker). A tap sends, a hold
+    /// opens the row's menu. Only whole rows of tiles are drawn. Taps "fav:<index>".
+    fileprivate static func drawGrid(_ ctx: VFDContext, _ ui: VFDUIState, _ st: VFDTxState, listTop: Int) {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let bottom: Int = L.contentBottom
+        let viewH: Int = bottom - listTop
+        if viewH <= 0 { return }
+        let rows: [VFDTxRow] = VFDTxScreen.favouriteRows(st)
+        if rows.isEmpty {
+            let text: String = st.query.isEmpty
+                ? "NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES"
+                : "NO FAVOURITE FOUND — × CLEARS THE SEARCH"
+            VFDTxScreen.drawEmpty(fb, L, listTop: listTop, viewH: viewH, text: text)
+            return
+        }
+        let cols: Int = 3
+        let gap: Int = VFDTxScreen.tileGap
+        let face: Int = VFDTxScreen.tileFace
+        let tileW: Int = (L.width - (cols - 1) * gap) / cols
+        let tileH: Int = 3 + face + 3 + 9 + 2
+        let pitch: Int = tileH + gap
+        let lineCount: Int = (rows.count + cols - 1) / cols
+        let top: Int = listTop + 2
+        let total: Int = 2 + lineCount * pitch
+        let s: Int = ctx.scroll(VFDTxScreen.gridRegion, limit: total - viewH)
+        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
+        fb.scrollRegion(id: VFDTxScreen.gridRegion, 0, listTop, fb.cols, viewH,
+                        contentRows: total - viewH + shownRows)
+        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
+        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
+        var index: Int = 0
+        for row in rows {
+            let col: Int = index % cols
+            let line: Int = index / cols
+            let x: Int = L.left + col * (tileW + gap)
+            let ty: Int = top + line * pitch
+            let screenTop: Int = ty - s
+            // Whole tiles only (a view shorter than one tile shows what fits).
+            let whole: Bool = screenTop >= listTop && screenTop + tileH <= bottom
+            let cut: Bool = viewH < tileH + 2 && screenTop < bottom && screenTop + tileH > listTop
+            if whole || cut {
+                let packet: MagicPacket = row.packet
+                let selected: Bool = packet.id == st.selectedId
+                fb.box(x, ty, tileW, tileH, selected ? VFDInk.highlight : VFDInk.dim)
+                let fx: Int = x + (tileW - face) / 2
+                let fy: Int = ty + 3
+                let leds: [VFDRGB?] = faces.leds(packet.hex, ctx.time)
+                VFDTxScreen.drawTileFace(fb, fx, fy, leds, size: face)
+                let label: String = VFDW.upper(packet.label)
+                let room: Int = tileW - 6
+                let lw: Int = VFDText.width(label)
+                let ink: UInt8 = selected ? VFDInk.highlight : VFDInk.text
+                let ly: Int = fy + face + 3
+                if lw <= room {
+                    fb.text(x + 3 + (room - lw) / 2, ly, label, .small, ink)
+                } else {
+                    VFDTxScreen.drawRunningLabel(ctx, x + 3, ly, label, room: room, ink)
+                }
+                VFDW.tap(fb, x, ty, tileW, tileH, "fav:\(index)", action: {
+                    VFDTxScreen.selectPacket(ctx, ui, packet)
+                }, long: {
+                    VFDTxScreen.showActions(ctx, ui, packet)
+                })
+            }
+            index += 1
+        }
+        fb.popClip()
+        VFDW.listScrollbar(fb, listTop, viewH, total, s)
+        // The faces play.
+        fb.wantsAnimation = true
+    }
+
+    /// A tile's band face: the diffused face at `size`, or five LED discs for the dots style.
+    fileprivate static func drawTileFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], size: Int) {
+        if VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style, size: size) { return }
+        let step: Int = max(1, (size - 7 - 4) / 2)
+        var z: Int = 0
+        for spot in BandLayout.spot {
+            let lx: Int = x + 2 + spot.col * step
+            let ly: Int = y + 2 + spot.row * step
+            if z < leds.count, let rgb = leds[z] {
+                VFDW.led(fb, lx, ly, 0, size: 7, fill: rgb)
+            } else {
+                VFDW.led(fb, lx, ly, nil, size: 7)
+            }
+            z += 1
+        }
+    }
+
     // MARK: - Actions (run from taps, never from draw)
+
+    /// The search text typed (or "" from the ×): both the list and the grid start from the top.
+    fileprivate static func setSearch(_ ctx: VFDContext, _ ui: VFDUIState, _ typed: String) {
+        let text: String = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        ui.setString(VFDTxScreen.searchKey, text)
+        ctx.setScroll(VFDTxScreen.listRegion, 0)
+        ctx.setScroll(VFDTxScreen.gridRegion, 0)
+    }
 
     fileprivate static func toggleCollapsed(_ ui: VFDUIState, _ sectionTitle: String) {
         if sectionTitle.hasPrefix("*") {
@@ -936,7 +1126,43 @@ private enum VFDTxLibraryCache {
         revision = store.revision
         count = all.count
         generation &+= 1
+        baseGeneration &+= 1
         return built
+    }
+
+    /// Goes up every time the whole library (`cached`) is rebuilt.
+    static var baseGeneration: Int = 0
+    /// The last search result: its query, the whole library it was taken from, how many packets
+    /// matched.
+    static var shownQuery: String = ""
+    static var shownBase: Int = -1
+    static var shownLibrary: VFDTxLibrary? = nil
+    static var shownFound: Int = 0
+
+    /// What the list shows for `query` (TxQuick.normalized): the whole library without one, else
+    /// the packets whose label or hex matches, grouped the same way. Rebuilt only when the query
+    /// or the library changes.
+    static func shown(_ store: MagicStore, _ query: String) -> (library: VFDTxLibrary, found: Int) {
+        let whole: VFDTxLibrary = current(store)
+        let all: [MagicPacket] = store.allTransmitPackets()
+        if query.isEmpty {
+            return (library: whole, found: all.count)
+        }
+        if let hit = shownLibrary, shownQuery == query, shownBase == baseGeneration {
+            return (library: hit, found: shownFound)
+        }
+        var matching: [MagicPacket] = []
+        for packet in all where TxQuick.matches(label: packet.label, hex: packet.hex, query: query) {
+            matching.append(packet)
+        }
+        let built: VFDTxLibrary = VFDTxLibrary.make(matching, favourites: store.favouriteHexes(),
+                                                    folders: store.packetFolders())
+        shownLibrary = built
+        shownQuery = query
+        shownBase = baseGeneration
+        shownFound = matching.count
+        generation &+= 1
+        return (library: built, found: matching.count)
     }
 }
 
@@ -947,19 +1173,21 @@ private enum VFDTxLibraryCache {
 @MainActor
 private enum VFDTxLayoutCache {
     static var generation: Int = -1
+    static var query: String = ""
     static var visible: Set<String> = []
     static var collapsed: Set<String> = []
     static var cached: VFDTxLayout? = nil
 
-    /// The layout of st (whose library is VFDTxLibraryCache's current one).
+    /// The layout of st (whose shown library is VFDTxLibraryCache's for st.query).
     static func current(_ st: VFDTxState) -> VFDTxLayout {
         let gen: Int = VFDTxLibraryCache.generation
-        if let hit = cached, generation == gen, visible == st.visible, collapsed == st.collapsed {
+        if let hit = cached, generation == gen, query == st.query, visible == st.visible, collapsed == st.collapsed {
             return hit
         }
         let built: VFDTxLayout = VFDTxLayout.build(st)
         cached = built
         generation = gen
+        query = st.query
         visible = st.visible
         collapsed = st.collapsed
         return built
@@ -968,7 +1196,16 @@ private enum VFDTxLayoutCache {
 
 /// What one draw of the TX tab reads.
 private struct VFDTxState {
+    /// The whole library (the selection and the loop's packet go by it).
     let library: VFDTxLibrary
+    /// What the list and the grid show: the whole library, or the rows the search found.
+    let shown: VFDTxLibrary
+    /// The search text as matched (TxQuick.normalized); "" = no search.
+    let query: String
+    /// Packets the search found (the library's size without a search).
+    let found: Int
+    /// The favourites grid instead of the list.
+    let grid: Bool
     let selectedId: Int64
     let intervalSec: Float
     let dragging: Bool
@@ -1017,7 +1254,7 @@ private struct VFDTxLayout {
         let headerBlock: Int = VFDW.sectionGap - VFDW.gap + VFDW.sectionH + VFDW.gap
         var y: Int = 0
         var g: Int = 0
-        for group in st.library.groups {
+        for group in st.shown.groups {
             defer { g += 1 }
             let sectionTitle: String = group.key
             if group.builtIn && !st.visible.contains(sectionTitle) { continue }

@@ -826,6 +826,10 @@ do {
     }
     expect(BandStored.known(0x60) == nil && BandEngine.storedEffects().isEmpty, "nothing left stored")
 }
+// The self-checks of the app-side helpers (map heat, Lab summaries, TX quick bar).
+for (name, problems) in [("MapHeat", MapHeat.selfCheck()), ("LabSummary", LabSummary.selfCheck()), ("TxQuick", TxQuick.selfCheck())] {
+    expect(problems.isEmpty, "\(name): " + problems.joined(separator: "; "))
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

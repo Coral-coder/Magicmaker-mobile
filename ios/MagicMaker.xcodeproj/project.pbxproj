@@ -168,6 +168,9 @@
 		0ACF1E398D3244765D1B7FE7 /* MapHeat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254133C1DC755A02C927D0A4 /* MapHeat.swift */; };
 		1FC5485E57E3738D59055010 /* VFDImagineScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */; };
 		DA06B7454247F82CFE8EB052 /* ImagineScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */; };
+		CD7A3451CEF6958BD62A4078 /* LabSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */; };
+		3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1631A738D07A0FD46646A8DE /* TxQuick.swift */; };
+		A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -341,6 +344,9 @@
 		254133C1DC755A02C927D0A4 /* MapHeat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapHeat.swift; sourceTree = "<group>"; };
 		B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDImagineScreen.swift; sourceTree = "<group>"; };
 		AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagineScreen.swift; sourceTree = "<group>"; };
+		29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabSummary.swift; sourceTree = "<group>"; };
+		1631A738D07A0FD46646A8DE /* TxQuick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TxQuick.swift; sourceTree = "<group>"; };
+		A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDOnAirBar.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -402,6 +408,7 @@
 				5C1D9ECD19FD3AF4B05ECE57 /* VFDContext.swift */,
 				E05852F20FFF48F6E50703BE /* VFDAutoScreen.swift */,
 				B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */,
+				A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */,
 			);
 			path = VFD;
 			sourceTree = "<group>";
@@ -468,6 +475,8 @@
 				AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */,
 				7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */,
 				254133C1DC755A02C927D0A4 /* MapHeat.swift */,
+				29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */,
+				1631A738D07A0FD46646A8DE /* TxQuick.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -838,6 +847,9 @@
 				0ACF1E398D3244765D1B7FE7 /* MapHeat.swift in Sources */,
 				1FC5485E57E3738D59055010 /* VFDImagineScreen.swift in Sources */,
 				DA06B7454247F82CFE8EB052 /* ImagineScreen.swift in Sources */,
+				CD7A3451CEF6958BD62A4078 /* LabSummary.swift in Sources */,
+				3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */,
+				A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
