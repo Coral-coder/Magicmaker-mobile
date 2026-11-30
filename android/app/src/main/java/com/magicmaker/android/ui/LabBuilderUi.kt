@@ -6,6 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.magicmaker.android.core.BandProgramDecoder
 import com.magicmaker.android.core.DisneyTlv
 import com.magicmaker.android.core.HexUtils
 import com.magicmaker.android.core.LabPacketBuilder
@@ -156,6 +161,58 @@ fun PacketAnatomy(hex: String, modifier: Modifier = Modifier) {
                         .background(AppColors.Panel, RoundedCornerShape(4.dp))
                         .padding(8.dp),
                 )
+            }
+        }
+        ProgramInspector(hex)
+    }
+}
+
+/** "WHAT IT DOES": the E9 program decoded byte by byte (BandProgramDecoder), so the long "data"
+ *  run reads as the real instructions — set a colour, rotate, write a motion parameter, buzz. */
+@Composable
+fun ProgramInspector(hex: String, modifier: Modifier = Modifier) {
+    val steps = remember(hex) {
+        runCatching {
+            DisneyTlv.parse(HexUtils.canonicalHex(hex))?.effect?.value?.let { BandProgramDecoder.explain(it) }
+        }.getOrNull().orEmpty()
+    }
+    if (steps.isEmpty()) return
+    var open by remember { mutableStateOf(true) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                if (open) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = AppColors.CyanDim,
+                modifier = Modifier.size(14.dp),
+            )
+            Text("WHAT IT DOES — EVERY BYTE EXPLAINED", style = techLabel(), color = AppColors.CyanDim)
+        }
+        if (open) {
+            steps.forEach { s ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(AppColors.Panel, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        s.hex.ifEmpty { "—" },
+                        style = techLabel(),
+                        color = AppColors.Cyan,
+                        maxLines = 1,
+                        modifier = Modifier.width(74.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title.uppercase(), style = techLabel(), color = AppColors.TextPrimary)
+                        Text(s.detail, style = techLabel(), color = AppColors.TextDim)
+                    }
+                }
             }
         }
     }
