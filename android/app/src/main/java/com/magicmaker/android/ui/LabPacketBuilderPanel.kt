@@ -80,20 +80,16 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
             color = AppColors.TextDim,
         )
 
-        LabPacketBuilderPanel(
+        // The rebuilt packet builder: one packet, read the way the band reads it, with a live
+        // "what the band will do" verdict, animated look/motion galleries and every program step
+        // editable. (BandComposer / BandCheck / BandBlocks.)
+        LabComposerUi(
+            hex = hex,
             extended = extended,
-            loadedHex = hex,
-            loadTick = labLoadTick,
-            onHexChanged = { previewHex = it },
-            onHexBuilt = { built ->
+            onChange = { built ->
                 hex = built
                 previewHex = built
                 app.store.saveLabHex(built)
-            },
-            onTransmit = { built ->
-                hex = built
-                app.store.saveLabHex(built)
-                MagicMakerForegroundService.transmit(ctx, built)
             },
         )
 
@@ -158,6 +154,13 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
 
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         RandomLightShowSection(ctx)
+
+        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+        LabControlsSection(hex = hex, onAdd = { built ->
+            hex = built
+            previewHex = built
+            app.store.saveLabHex(built)
+        })
 
         if (myPresets.isNotEmpty()) {
             HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)

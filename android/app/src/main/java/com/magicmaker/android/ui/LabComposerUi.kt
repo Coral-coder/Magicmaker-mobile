@@ -1,0 +1,554 @@
+package com.magicmaker.android.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.magicmaker.android.core.BandBlocks
+import com.magicmaker.android.core.BandCheck
+import com.magicmaker.android.core.BandComposer
+import com.magicmaker.android.core.BandFrameGenerator
+import com.magicmaker.android.core.BandLayout
+import com.magicmaker.android.core.HexUtils
+import com.magicmaker.android.core.PacketBuilder
+import com.magicmaker.android.core.ProgramStep
+import com.magicmaker.android.core.StarlightColors
+import com.magicmaker.android.core.StepField
+
+/**
+ * The Lab's packet builder, rebuilt on the band's own reading of a packet (BandComposer / BandCheck
+ * / BandBlocks): one packet, a live "what the band will do" verdict, the plain controls (start,
+ * colours, motion, timing, buzz, who gets it) and under them every program step, each editable.
+ * Mirror of iOS LabComposerPanel. Nothing here transmits; every change hands the whole new packet
+ * to [onChange].
+ */
+@Composable
+fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
+    val packet = remember(hex) { HexUtils.canonicalHex(hex).uppercase() }
+    val check = remember(packet) { BandCheck.check(packet, true) }
+    val hasEffect = remember(packet) { BandComposer.locate(packet) != null }
+    var undo by remember { mutableStateOf("") }
+    var help by remember { mutableStateOf("") }
+    var message by remember(packet) { mutableStateOf<String?>(null) }
+    var gallery by remember { mutableStateOf<GalleryRequest?>(null) }
+    var editStep by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf(false) }
+
+    fun apply(edited: String?, what: String) {
+        if (edited == null) { message = "That change does not fit in the packet"; return }
+        val clean = HexUtils.canonicalHex(edited).uppercase()
+        if (clean.isEmpty() || clean == packet) return
+        undo = packet
+        message = what
+        onChange(clean)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CheckCard(check, packet)
+        message?.let { Text(it.uppercase(), style = techLabel(), color = AppColors.Cyan) }
+
+        StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
+        if (hasEffect) {
+            ColoursSection(packet, help, { help = it }, ::apply)
+            MotionSection(packet, help, { help = it }, openGallery = { gallery = it })
+            TimingSection(packet, help, { help = it }, ::apply)
+            BuzzSection(packet, help, { help = it }, ::apply)
+            ReachSection(packet, help, { help = it }, ::apply)
+            StepsSection(packet, help, { help = it }, onTap = { editStep = it })
+        } else if (packet.isNotBlank()) {
+            PacketAnatomy(packet, onEdit = { edited -> apply(edited, "Edited a block") })
+        }
+        ActionRow(packet, hasEffect, undo, onAdd = { adding = true }, onUndo = { apply(undo, "Undid the last change") })
+    }
+
+    gallery?.let { req ->
+        LabGalleryDialog(req, onPick = { tile -> gallery = null; apply(tile.hex, tile.change) }, onDismiss = { gallery = null })
+    }
+    editStep?.let { i ->
+        LabStepEditorDialog(packet, i, onApply = { edited, what -> editStep = null; apply(edited, what) }, onDismiss = { editStep = null })
+    }
+    if (adding) {
+        AddStepDialog(onPick = { choice ->
+            adding = false
+            val next = BandComposer.appendingStep(packet, choice.bytes)
+            if (next != null) apply(next, "Added " + choice.name) else message = "No room for another step (31 bytes at most)"
+        }, onDismiss = { adding = false })
+    }
+}
+
+// MARK: verdict
+
+@Composable
+private fun CheckCard(check: BandCheck, packet: String) {
+    val tone = when (check.level) {
+        BandCheck.Level.bad -> Color(0xFFFF5252)
+        BandCheck.Level.ok -> AppColors.Cyan
+        else -> AppColors.Amber
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(AppColors.Panel)
+            .border(1.dp, tone.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text("WHAT THE BAND WILL DO", style = techLabel(), color = AppColors.TextDim)
+        Text(check.headline.uppercase(), style = techHeader(), color = tone)
+        check.notes.forEach { Text(it, style = techLabel(), color = AppColors.TextPrimary) }
+        Text("${packet.length / 2} BYTES", style = techLabel(), color = AppColors.TextDim)
+    }
+}
+
+// MARK: section header with "?"
+
+@Composable
+private fun SectionHeader(title: String, id: String, text: String, help: String, setHelp: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = techLabel(), color = AppColors.Cyan)
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(22.dp).clip(CircleShape)
+                    .background(if (help == id) AppColors.Cyan else AppColors.Panel)
+                    .border(1.dp, AppColors.CyanDim, CircleShape)
+                    .clickable { setHelp(if (help == id) "" else id) },
+                contentAlignment = Alignment.Center,
+            ) { Text("?", style = techLabel(), color = if (help == id) AppColors.Navy else AppColors.TextPrimary) }
+        }
+        if (help == id) Text(text, style = techLabel(), color = AppColors.TextPrimary)
+    }
+}
+
+/** A row that opens a dropdown of choices. */
+@Composable
+private fun ChoiceRow(label: String, value: String, options: List<Pair<Int, String>>, current: Int, pick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel)
+                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(5.dp))
+                .clickable { open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label.uppercase(), style = techLabel(), color = AppColors.TextDim)
+            Spacer(Modifier.width(8.dp))
+            Text(value.uppercase(), style = techLabel(), color = AppColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Icon(Icons.Default.UnfoldMore, null, tint = AppColors.CyanDim, modifier = Modifier.size(14.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(AppColors.Panel)) {
+            options.forEach { (v, l) ->
+                DropdownMenuItem(
+                    text = { Text(l, style = techLabel(), color = if (v == current) AppColors.Cyan else AppColors.TextPrimary) },
+                    onClick = { open = false; pick(v) },
+                )
+            }
+        }
+    }
+}
+
+// MARK: sections
+
+@Composable
+private fun StartSection(packet: String, extended: Boolean, help: String, setHelp: (String) -> Unit,
+                         openGallery: (GalleryRequest) -> Unit, apply: (String?, String) -> Unit) {
+    val tiles = remember(extended) { startTiles(extended) }
+    val current = tiles.firstOrNull { it.hex == packet }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("1 · START FROM", "start",
+            "Pick a whole effect to begin with. Every tile is playing exactly what the band would show. Then change anything below.", help, setHelp)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(AppColors.Panel)
+                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(6.dp))
+                .clickable { openGallery(GalleryRequest("START FROM", tiles, packet)) }.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LabBandTile(packet, Modifier.size(44.dp))
+            Column(Modifier.weight(1f)) {
+                Text((current?.name ?: "Your own packet").uppercase(), style = techLabel(), color = AppColors.TextPrimary)
+                Text("TAP TO BROWSE ${tiles.size} LOOKS", style = techLabel(), color = AppColors.CyanDim)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
+    val cur = remember(packet) { BandComposer.colours(packet) }
+    val layouts = BandComposer.Layout.values().toList()
+    var layoutName = BandComposer.Layout.none.label
+    var selected = layouts.indexOf(BandComposer.Layout.none)
+    if (cur != null) {
+        val layout = cur.layout
+        if (layout != null) { layoutName = layout.label; selected = layouts.indexOf(layout) }
+        else { layoutName = "Custom · ${cur.colours.size} colour" + (if (cur.colours.size == 1) "" else "s"); selected = -1 }
+    }
+    val have = cur?.colours ?: emptyList()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("2 · COLOURS", "colours",
+            "Which LEDs light and in what colour. The centre is LED 0; the corners go clockwise from top-right. Some effects bring their own colours and ignore these.", help, setHelp)
+        ChoiceRow("Layout", layoutName, layouts.mapIndexed { i, l -> i to l.label }, selected) { picked ->
+            if (picked in layouts.indices) {
+                val seed = if (have.isEmpty()) listOf(0x1B, 0x15, 0x19, 0x16, 0x04) else have
+                apply(BandComposer.settingColours(packet, layouts[picked], seed), "Layout: " + layouts[picked].label)
+            }
+        }
+        if (cur != null) {
+            val fields = cur.step.fields.filter { it.kind == StepField.Kind.palette }
+            fields.forEachIndexed { k, f ->
+                if (k < cur.colours.size) {
+                    val slot = cur.layout?.slotLabel(k) ?: f.label
+                    LabPaletteStrip(slot, cur.colours[k]) { picked ->
+                        apply(BandComposer.setting(packet, cur.step, f, picked), slot + ": " + BandBlocks.colourLabel(picked))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit) {
+    val motion = remember(packet) { BandComposer.motion(packet) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("3 · MOTION", "motion",
+            "What the colours do over time. Each tile plays this packet with that motion. Rotate and Shuffle move your colours; the built-ins are effects stored in the band, and the ones marked OWN COLOURS ignore yours.", help, setHelp)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(AppColors.Panel)
+                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(6.dp))
+                .clickable {
+                    val tiles = BandBlocks.motions.mapNotNull { ch ->
+                        val h = BandComposer.settingMotion(packet, ch.motion) ?: return@mapNotNull null
+                        val own = (ch.motion as? BandComposer.Motion.builtIn)?.let { BandBlocks.builtIn(it.id)?.usesColours == false } ?: false
+                        GalleryTile(if (own) ch.name + " · own colours" else ch.name, h, "Motion: " + ch.name)
+                    }
+                    openGallery(GalleryRequest("MOTION", tiles, packet))
+                }.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LabBandTile(packet, Modifier.size(44.dp))
+            Column(Modifier.weight(1f)) {
+                Text(BandBlocks.motionName(motion).uppercase(), style = techLabel(), color = AppColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("TAP TO SEE EVERY MOTION PLAY", style = techLabel(), color = AppColors.CyanDim)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimingSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
+    val t = remember(packet) { BandComposer.timing(packet) } ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("4 · TIMING", "timing",
+            "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end, Start delays the beginning, Hold keeps the last image into the fade.", help, setHelp)
+        TimingRow(packet, t, "Speed", StepField.Kind.speed, t.speed, apply) { x, v -> x.copy(speed = v) }
+        TimingRow(packet, t, "Plays", StepField.Kind.repeats, t.repeats, apply) { x, v -> x.copy(repeats = v) }
+        TimingRow(packet, t, "Fade", StepField.Kind.fade, t.fade, apply) { x, v -> x.copy(fade = v) }
+        TimingRow(packet, t, "Start", StepField.Kind.startDelay, t.startDelay, apply) { x, v -> x.copy(startDelay = v) }
+        TimingRow(packet, t, "Hold", StepField.Kind.hold, t.hold, apply) { x, v -> x.copy(hold = v) }
+        Text(t.summary.uppercase(), style = techLabel(), color = AppColors.TextDim)
+    }
+}
+
+@Composable
+private fun TimingRow(packet: String, t: BandComposer.Timing, label: String, kind: StepField.Kind, current: Int,
+                      apply: (String?, String) -> Unit, change: (BandComposer.Timing, Int) -> BandComposer.Timing) {
+    val options = BandComposer.options(StepField(0, kind, label)).map { it.value to it.label }
+    val value = options.firstOrNull { it.first == current }?.second
+        ?: if (kind == StepField.Kind.startDelay) "After " + BandComposer.seconds(current * 20) else "$current"
+    ChoiceRow(label, value, options, current) { picked -> apply(BandComposer.settingTiming(packet, change(t, picked)), "$label changed") }
+}
+
+@Composable
+private fun BuzzSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
+    val current = remember(packet) { BandComposer.buzz(packet) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("5 · BUZZ", "buzz", "The vibration pattern at the end of the program.", help, setHelp)
+        ChoiceRow("Buzz", BandBlocks.buzzLabel(current), (0..15).map { it to BandBlocks.buzzLabel(it) }, current) { picked ->
+            apply(BandComposer.settingBuzz(packet, picked), BandBlocks.buzzLabel(picked))
+        }
+    }
+}
+
+@Composable
+private fun ReachSection(packet: String, help: String, setHelp: (String) -> Unit, apply: (String?, String) -> Unit) {
+    val reaches = BandComposer.Reach.values().toList()
+    val reach = remember(packet) { BandComposer.reach(packet) }
+    val channel = remember(packet) { BandComposer.channel(packet) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionHeader("6 · WHO GETS IT", "reach",
+            "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. A channel marker makes bands on that channel take it once every 5 s.", help, setHelp)
+        ChoiceRow("Range", reach.label, reaches.mapIndexed { i, r -> i to r.label }, reaches.indexOf(reach)) { picked ->
+            if (picked in reaches.indices) apply(BandComposer.settingReach(packet, reaches[picked]), "Range: " + reaches[picked].label)
+        }
+        val chOptions = listOf(0 to "No channel", 1 to "Channel 1", 2 to "Channel 2", 3 to "Channel 3")
+        ChoiceRow("Channel", chOptions.first { it.first == channel }.second, chOptions, channel) { picked ->
+            apply(BandComposer.settingChannel(packet, picked), if (picked == 0) "No channel" else "Channel $picked")
+        }
+    }
+}
+
+@Composable
+private fun StepsSection(packet: String, help: String, setHelp: (String) -> Unit, onTap: (Int) -> Unit) {
+    val steps = remember(packet) { BandComposer.steps(packet) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionHeader("7 · EVERY STEP — TAP TO CHANGE", "steps",
+            "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes.", help, setHelp)
+        steps.forEachIndexed { i, s ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(AppColors.Panel)
+                    .clickable { onTap(i) }.padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(s.hex.ifEmpty { "—" }, style = techLabel(), color = AppColors.Cyan, maxLines = 1, modifier = Modifier.width(72.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(s.title.uppercase(), style = techLabel(), color = AppColors.TextPrimary)
+                    Text(s.detail, style = techLabel(), color = AppColors.TextDim)
+                }
+                Icon(Icons.Default.Edit, "Edit", tint = AppColors.CyanDim, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(packet: String, hasEffect: Boolean, undo: String, onAdd: () -> Unit, onUndo: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hasEffect) {
+            OutlinedButton(onClick = onAdd, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                Icon(Icons.Default.Add, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("ADD A STEP", style = techLabel())
+            }
+        }
+        if (undo.isNotEmpty() && undo != packet) {
+            OutlinedButton(onClick = onUndo, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                Text("UNDO", style = techLabel())
+            }
+        }
+    }
+}
+
+// MARK: a band face playing a packet
+
+/** A band face that plays [hex] exactly as the band would (its frames, repeats, fade), looping. */
+@Composable
+fun LabBandTile(hex: String, modifier: Modifier = Modifier) {
+    val timeline = remember(hex) { runCatching { BandFrameGenerator.timeline(HexUtils.canonicalHex(hex)) }.getOrNull() }
+    val loopMs = ((timeline?.totalMs ?: 0) + 600).coerceAtLeast(1)
+    val transition = rememberInfiniteTransition(label = "tile")
+    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(loopMs, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    Canvas(modifier.aspectRatio(1f)) {
+        val ms = (t * loopMs).toInt().coerceIn(0, loopMs)
+        val leds = timeline?.leds(ms) ?: List(5) { com.magicmaker.android.core.BandRGB.off }
+        fun zone(ledIndex: Int): Color? {
+            val c = leds.getOrNull(ledIndex) ?: return null
+            if (c.isOff) return null
+            val d = c.display()
+            return Color(d.first.toFloat(), d.second.toFloat(), d.third.toFloat())
+        }
+        // BandLayout.spot: LED index -> (col,row). Map to drawBandFace zones.
+        fun at(col: Int, row: Int): Color? {
+            val i = BandLayout.spot.indexOfFirst { it.col == col && it.row == row }
+            return if (i >= 0) zone(i) else null
+        }
+        drawBandFace(tr = at(2, 0), br = at(2, 2), bl = at(0, 2), tl = at(0, 0), core = at(1, 1))
+    }
+}
+
+// MARK: gallery
+
+data class GalleryTile(val name: String, val hex: String, val change: String)
+data class GalleryRequest(val title: String, val tiles: List<GalleryTile>, val selectedHex: String)
+
+fun startTiles(extended: Boolean): List<GalleryTile> {
+    val out = ArrayList<GalleryTile>()
+    BandBlocks.looks.forEach { out.add(GalleryTile(it.name, HexUtils.canonicalHex(it.hex).uppercase(), "Started from " + it.name)) }
+    out.add(GalleryTile("Wake ping only", HexUtils.canonicalHex(PacketBuilder.WAKEUP_PING).uppercase(), "Started from the wake ping"))
+    if (extended) {
+        LabPacketBuilderExperiments().forEach { out.add(it) }
+    }
+    return out
+}
+
+/** Experiments are optional (Extended) looks; kept separate so the list builds even if absent. */
+private fun LabPacketBuilderExperiments(): List<GalleryTile> =
+    runCatching {
+        com.magicmaker.android.core.LabPacketBuilder.experiments.map {
+            GalleryTile("Experiment: " + it.name, HexUtils.canonicalHex(it.hex).uppercase(), "Started from an experiment")
+        }
+    }.getOrDefault(emptyList())
+
+@Composable
+private fun LabGalleryDialog(req: GalleryRequest, onPick: (GalleryTile) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.86f).clip(RoundedCornerShape(10.dp)).background(AppColors.Navy)
+                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(10.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(req.title, style = techHeader(), color = AppColors.Cyan, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("CLOSE", style = techLabel()) }
+            }
+            LazyVerticalGrid(columns = GridCells.Adaptive(100.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(req.tiles) { tile ->
+                    val selected = tile.hex == req.selectedHex
+                    Column(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(AppColors.Panel)
+                            .border(if (selected) 2.dp else 1.dp, if (selected) AppColors.Cyan else AppColors.PanelLine, RoundedCornerShape(8.dp))
+                            .clickable { onPick(tile) }.padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        LabBandTile(tile.hex, Modifier.size(72.dp))
+                        Text(tile.name.uppercase(), style = techLabel(), color = if (selected) AppColors.Cyan else AppColors.TextPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: palette strip
+
+/** One colour: its name and a scrolling row of the band's 32 palette entries, the current one ringed. */
+@Composable
+fun LabPaletteStrip(label: String, selected: Int, onPick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label.uppercase(), style = techLabel(), color = AppColors.TextDim)
+            Text(BandBlocks.colourLabel(selected).uppercase(), style = techLabel(), color = AppColors.TextPrimary)
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0 until 32) {
+                val special = i >= 0x1D
+                val fill = if (i == 0x1D) Color(0xFF141F33) else labSwatchColor(i)
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape).background(fill)
+                        .border(if (selected == i) 2.dp else 0.dp, if (selected == i) Color.White else Color.Transparent, CircleShape)
+                        .clickable { onPick(i) },
+                    contentAlignment = Alignment.Center,
+                ) { if (special) Text(if (i == 0x1D) "OFF" else if (i == 0x1E) "OWN" else "RND", style = techLabel(), color = Color.White) }
+            }
+        }
+    }
+}
+
+// MARK: step editor
+
+@Composable
+private fun LabStepEditorDialog(packet: String, index: Int, onApply: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var draft by remember { mutableStateOf(packet) }
+    var typed by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val steps = BandComposer.steps(draft)
+    val step = steps.getOrNull(index)
+    LaunchedEffect(step?.hex) { if (typed.isEmpty()) typed = step?.hex ?: "" }
+    val check = BandCheck.check(draft, true)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth(0.96f).clip(RoundedCornerShape(10.dp)).background(AppColors.Navy)
+                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(10.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LabBandTile(draft, Modifier.size(60.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(check.headline.uppercase(), style = techLabel(), color = if (check.level == BandCheck.Level.bad) Color(0xFFFF5252) else AppColors.Cyan)
+                    step?.let { Text(it.detail, style = techLabel(), color = AppColors.TextDim) }
+                }
+            }
+            if (step != null) {
+                step.fields.forEach { f -> StepFieldEditor(draft, step, f) { newDraft -> draft = newDraft; typed = BandComposer.steps(newDraft).getOrNull(index)?.hex ?: typed } }
+                OutlinedTextField(typed, { typed = it.uppercase() }, label = { Text("ITS BYTES (HEX)", style = techLabel()) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = techLabel().copy(color = AppColors.CyanDim))
+                problem?.let { Text(it, style = techLabel(), color = Color(0xFFFF5252)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val digits = typed.uppercase().filter { it.isDigit() || it in 'A'..'F' }
+                        if (digits.isEmpty() || digits.length % 2 != 0) { problem = "Type whole bytes: two hex digits each." }
+                        else {
+                            val next = BandComposer.replacingStep(draft, step, HexUtils.hexToBytes(digits))
+                            if (next == null) problem = "That does not fit (31 bytes at most)." else { draft = next; problem = null }
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("USE BYTES", style = techLabel()) }
+                    if (step.start >= 2 && step.length > 0) {
+                        OutlinedButton(onClick = {
+                            BandComposer.removingStep(draft, step)?.let { onApply(it, "Removed " + step.title) }
+                        }, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)), modifier = Modifier.weight(1f)) { Text("REMOVE", style = techLabel()) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("CANCEL", style = techLabel()) }
+                Button(onClick = { onApply(draft, "Changed " + (step?.title ?: "a step")) }, enabled = draft != packet, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Cyan, contentColor = AppColors.Navy)) { Text("APPLY", style = techLabel()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepFieldEditor(draft: String, step: ProgramStep, field: StepField, onChange: (String) -> Unit) {
+    val current = BandComposer.value(draft, step, field) ?: 0
+    when (field.kind) {
+        StepField.Kind.palette -> LabPaletteStrip(field.label, current) { v -> BandComposer.setting(draft, step, field, v)?.let(onChange) }
+        StepField.Kind.value -> {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(field.label.uppercase(), style = techLabel(), color = AppColors.TextDim)
+                IconButton(onClick = { BandComposer.setting(draft, step, field, (current - 1).coerceAtLeast(0))?.let(onChange) }) { Icon(Icons.Default.Remove, null, tint = AppColors.CyanDim) }
+                Text("%02X".format(current), style = techLabel(), color = AppColors.TextPrimary)
+                IconButton(onClick = { BandComposer.setting(draft, step, field, (current + 1).coerceAtMost(255))?.let(onChange) }) { Icon(Icons.Default.Add, null, tint = AppColors.CyanDim) }
+            }
+        }
+        else -> {
+            val options = BandComposer.options(field).map { it.value to it.label }
+            ChoiceRow(field.label, options.firstOrNull { it.first == current }?.second ?: "%02X".format(current), options, current) { v ->
+                BandComposer.setting(draft, step, field, v)?.let(onChange)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddStepDialog(onPick: (BandBlocks.StepChoice) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", style = techLabel()) } },
+        title = { Text("ADD A STEP", style = techHeader(), color = AppColors.Cyan) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BandBlocks.addableSteps.forEach { choice ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel).clickable { onPick(choice) }.padding(8.dp)) {
+                        Column { Text(choice.name.uppercase(), style = techLabel(), color = AppColors.TextPrimary); Text(choice.note, style = techLabel(), color = AppColors.TextDim) }
+                    }
+                }
+            }
+        },
+        containerColor = AppColors.Navy,
+    )
+}
