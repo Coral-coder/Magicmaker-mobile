@@ -2813,10 +2813,10 @@ extension VFDLabScreen {
         }
         y = pickerRow(fb, c, y, w, "LAYOUT", layoutName, action: {
             let options: [(Int, String)] = VFDLabOptions.indexed(layouts.map { (l: BandComposer.Layout) -> String in l.label })
-            VFDLabScreen.openPicker(ctx, "LAYOUT", options, selected, { (picked: Int) -> Void in
-                if picked < 0 || picked >= layouts.count { return }
-                let seed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
-                VFDLabScreen.setPacket(ctx, BandComposer.settingColours(hex, layouts[picked], seed))
+            let seed: [Int] = have.isEmpty ? [0x1B, 0x15, 0x19, 0x16, 0x04] : have
+            VFDLabScreen.openOptionGallery(ctx, "Layout", hex, options, { (picked: Int) -> String? in
+                if picked < 0 || picked >= layouts.count { return nil }
+                return BandComposer.settingColours(hex, layouts[picked], seed)
             })
         })
         guard let now = cur else { return y }
@@ -2853,19 +2853,9 @@ extension VFDLabScreen {
         let choices: [BandBlocks.MotionChoice] = BandBlocks.motions
         let selected: Int = choices.firstIndex(where: { (ch: BandBlocks.MotionChoice) -> Bool in ch.motion == motion }) ?? -1
         y = pickerRow(fb, c, y, w, "MOTION", BandBlocks.motionName(motion), action: {
-            var names: [String] = []
-            for ch in choices {
-                var own: Bool = false
-                if case BandComposer.Motion.builtIn(let id) = ch.motion {
-                    own = !(BandBlocks.builtIn(id)?.usesColours ?? true)
-                }
-                names.append(own ? ch.name + " (own colours)" : ch.name)
-            }
-            VFDLabScreen.openPicker(ctx, "MOTION", VFDLabOptions.indexed(names), selected, { (picked: Int) -> Void in
-                if picked < 0 || picked >= choices.count { return }
-                VFDLabScreen.setPacket(ctx, BandComposer.settingMotion(hex, choices[picked].motion))
-            })
+            VFDLabScreen.openGallery(ctx, "motions")
         })
+        _ = selected
         y = scenesRows(ctx, fb, hex, c, y, w)
         y = storedRow(ctx, fb, hex, c, y, w)
         return motionFacts(ctx, fb, hex, c, y, w)
@@ -2935,10 +2925,10 @@ extension VFDLabScreen {
                     }
                 }
                 if scenes.count > 1 { options.append((-1, "Remove this scene")) }
-                VFDLabScreen.openPicker(ctx, "SCENE \(index + 1)", options, scene.hold, { (picked: Int) -> Void in
+                VFDLabScreen.openOptionGallery(ctx, "Scene \(index + 1)", hex, options, { (picked: Int) -> String? in
                     var edit: [BandScenes.Scene] = scenes
                     if picked == -1 { edit.remove(at: index) } else { edit[index].hold = picked }
-                    VFDLabScreen.setPacket(ctx, BandScenes.setting(hex, edit))
+                    return BandScenes.setting(hex, edit)
                 })
             })
             if let step = BandScenes.colourStep(hex, n) {
@@ -2983,10 +2973,10 @@ extension VFDLabScreen {
             value = kind == StepField.Kind.startDelay ? "After " + BandComposer.seconds(current * 20) : "\(current)"
         }
         return pickerRow(fb, c, y, w, label, value, action: {
-            VFDLabScreen.openPicker(ctx, label, options, current, { (picked: Int) -> Void in
+            VFDLabScreen.openOptionGallery(ctx, label, hex, options, { (picked: Int) -> String? in
                 var t: BandComposer.Timing = timing
                 change(&t, picked)
-                VFDLabScreen.setPacket(ctx, BandComposer.settingTiming(hex, t))
+                return BandComposer.settingTiming(hex, t)
             })
         })
     }
@@ -3202,9 +3192,9 @@ extension VFDLabScreen {
             return
         }
         if field.kind == StepField.Kind.value, field.param != nil, !BandComposer.options(field).isEmpty {
-            let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, field)
-            var items: [VFDMenuItem] = rows.items
-            items.append(VFDMenuItem(menuLabel(ctx, "TYPE A BYTE…", ""), action: {
+            var options: [(Int, String)] = []
+            for o in BandComposer.options(field) { options.append((o.value, o.label)) }
+            let typeByte: () -> Void = {
                 let v: Int = BandComposer.value(hex, step, field) ?? 0
                 ctx.prompt(title: VFDW.upper(field.label), message: "One byte, two hex digits (00–FF).",
                            text: String(format: "%02X", v), keyboard: .hex) { (typed: String) -> Void in
@@ -3212,11 +3202,10 @@ extension VFDLabScreen {
                     guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
                     VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, field, to: value))
                 }
-            }))
-            items.append(VFDMenuItem("← BACK", action: {
-                VFDLabScreen.stepMenu(ctx, hex, index)
-            }))
-            ctx.menu(title: VFDW.upper(field.label), items: items, selected: rows.current)
+            }
+            openOptionGallery(ctx, field.label, hex, options, extras: [(label: "TYPE A BYTE…", action: typeByte)], { (value: Int) -> String? in
+                return BandComposer.setting(hex, step, field, to: value)
+            })
             return
         }
         if field.kind == StepField.Kind.value {
@@ -3229,12 +3218,21 @@ extension VFDLabScreen {
             }
             return
         }
-        let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, field)
-        var items: [VFDMenuItem] = rows.items
-        items.append(VFDMenuItem("← BACK", action: {
-            VFDLabScreen.stepMenu(ctx, hex, index)
-        }))
-        ctx.menu(title: VFDW.upper(step.title + " · " + field.label), items: items, selected: rows.current)
+        var options: [(Int, String)] = []
+        for o in BandComposer.options(field) { options.append((o.value, o.label)) }
+        if options.isEmpty || field.kind == StepField.Kind.buzz {
+            // A buzz cannot be shown as lights: it stays a list.
+            let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, field)
+            var items: [VFDMenuItem] = rows.items
+            items.append(VFDMenuItem("← BACK", action: {
+                VFDLabScreen.stepMenu(ctx, hex, index)
+            }))
+            ctx.menu(title: VFDW.upper(step.title + " · " + field.label), items: items, selected: rows.current)
+            return
+        }
+        openOptionGallery(ctx, step.title + " · " + field.label, hex, options, { (value: Int) -> String? in
+            return BandComposer.setting(hex, step, field, to: value)
+        })
     }
 
     fileprivate static func stepFieldRows(_ ctx: VFDContext, _ hex: String, _ index: Int, _ step: ProgramStep,
@@ -3295,6 +3293,43 @@ extension VFDLabScreen {
 }
 
 // MARK: - Gallery (live band faces to pick from)
+
+/// A picker shown as live band faces: one tile per choice, each playing the packet with that
+/// choice made. Built once when it opens.
+@MainActor
+private final class VFDLabOptionGallery {
+    static let shared: VFDLabOptionGallery = VFDLabOptionGallery()
+    var title: String = ""
+    var note: String = ""
+    var tiles: [VFDLabStart] = []
+    var messages: [String] = []
+    var selectedHex: String = ""
+    var extras: [(label: String, action: () -> Void)] = []
+    init() {}
+}
+
+extension VFDLabScreen {
+    /// Open a picker as a gallery: every option is a tile that plays `hex` with the option applied.
+    /// Options that do not fit in the packet are left out.
+    fileprivate static func openOptionGallery(_ ctx: VFDContext, _ title: String, _ hex: String,
+                                              _ options: [(Int, String)], note: String = "",
+                                              extras: [(label: String, action: () -> Void)] = [],
+                                              _ apply: (Int) -> String?) {
+        let g: VFDLabOptionGallery = VFDLabOptionGallery.shared
+        g.title = VFDW.upper(title)
+        g.note = note
+        g.tiles = []
+        g.messages = []
+        g.selectedHex = HexUtils.canonicalHex(hex).uppercased()
+        g.extras = extras
+        for o in options {
+            guard let made = apply(o.0) else { continue }
+            g.tiles.append(VFDLabStart(name: o.1, hex: HexUtils.canonicalHex(made).uppercased()))
+            g.messages.append(title + ": " + o.1)
+        }
+        openGallery(ctx, "options")
+    }
+}
 
 /// Timelines and tile lists for the gallery, kept between frames (the body is drawn 60 times a second).
 @MainActor
@@ -3479,10 +3514,25 @@ extension VFDLabScreen {
         let backEnd: Int = ghostButton(fb, c, y, "← BACK", action: {
             ui.setString(VFDLabKeys.gallery, "")
         })
-        let title: String = kind == "motions" ? "MOTION — TAP ONE" : "START FROM — TAP ONE"
+        let og: VFDLabOptionGallery = VFDLabOptionGallery.shared
+        let isOptions: Bool = kind == "options"
+        let title: String = isOptions ? og.title + " — TAP ONE" : (kind == "motions" ? "MOTION — TAP ONE" : "START FROM — TAP ONE")
         fb.textFit(backEnd + 6, y + VFDW.ctrlText, title, c + w - backEnd - 6, .small, VFDInk.highlight)
         y += VFDW.ctrlH + VFDW.gap + 2
-        let tiles: [VFDLabStart] = galleryTiles(kind, hex, m.extended)
+        if isOptions {
+            if !og.note.isEmpty { y = note(fb, c, y, w, og.note) }
+            var n: Int = 0
+            for extra in og.extras {
+                let run: () -> Void = extra.action
+                ghostButton(fb, c, y, extra.label, action: {
+                    ui.setString(VFDLabKeys.gallery, "")
+                    run()
+                })
+                y += VFDW.ctrlH + VFDW.gap
+                n += 1
+            }
+        }
+        let tiles: [VFDLabStart] = isOptions ? og.tiles : galleryTiles(kind, hex, m.extended)
         let face: Int = 29
         let cols: Int = max(2, min(4, w / 62))
         let gap: Int = 4
@@ -3529,9 +3579,11 @@ extension VFDLabScreen {
                     fb.popClip()
                 }
                 let picked: VFDLabStart = tile
+                let said: String = isOptions && index < og.messages.count ? og.messages[index]
+                    : (kind == "motions" ? "Motion: " + picked.name : "Started from " + picked.name)
                 VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(index)", action: {
                     ui.setString(VFDLabKeys.gallery, "")
-                    VFDLabScreen.setPacket(ctx, picked.hex, kind == "motions" ? "Motion: " + picked.name : "Started from " + picked.name)
+                    VFDLabScreen.setPacket(ctx, picked.hex, said)
                 })
             }
             index += 1
@@ -3836,30 +3888,22 @@ extension VFDLabScreen {
         guard let p = BandParams.param(id) else { return }
         let title: String = slot == nil ? p.name : knob
         let now: Int = BandMotion.value(hex, id) ?? -1
-        var items: [VFDMenuItem] = []
-        var selected: Int? = nil
-        items.append(VFDMenuItem(menuLabel(ctx, "NOW " + String(format: "%02X", max(0, now)) + " · " + BandParams.valueText(id, max(0, now)), ""),
-                                 enabled: false, action: {}))
         let doc: String = slot == nil ? p.doc : "A knob of the built-in effect this packet calls (argument \((slot ?? 0) + 1)). " + p.doc
-        for ln in VFDLabText.wrap(doc, ctx.L.width - 8) {
-            items.append(VFDMenuItem(ln, enabled: false, action: {}))
-        }
-        for o in BandParams.options(id) {
-            let value: Int = o.value
-            if value == now && selected == nil { selected = items.count }
-            items.append(VFDMenuItem(menuLabel(ctx, o.label, value == now ? " ✓" : ""), action: {
-                VFDLabScreen.setParam(ctx, hex, id, value, slot, title)
-            }))
-        }
-        items.append(VFDMenuItem(menuLabel(ctx, "TYPE A BYTE…", ""), action: {
+        var options: [(Int, String)] = []
+        for o in BandParams.options(id) { options.append((o.value, o.label)) }
+        let typeByte: () -> Void = {
             ctx.prompt(title: VFDW.upper(title), message: "One byte, two hex digits. 00–7F fixed, 80+ follows a driver.",
                        text: String(format: "%02X", max(0, now)), keyboard: .hex) { (typed: String) -> Void in
                 let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
                 guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
                 VFDLabScreen.setParam(ctx, hex, id, value, slot, title)
             }
-        }))
-        ctx.menu(title: VFDW.upper(title) + " · " + (slot == nil ? p.code : "KNOB \((slot ?? 0) + 1)"), items: items, selected: selected)
+        }
+        openOptionGallery(ctx, title, hex, options,
+                          note: "NOW " + String(format: "%02X", max(0, now)) + " · " + BandParams.valueText(id, max(0, now)) + ". " + doc,
+                          extras: [(label: "TYPE A BYTE…", action: typeByte)], { (value: Int) -> String? in
+            return BandMotion.setting(hex, id, arg: slot, to: value)
+        })
     }
 
     fileprivate static func setParam(_ ctx: VFDContext, _ hex: String, _ id: Int, _ value: Int, _ slot: Int? = nil,
