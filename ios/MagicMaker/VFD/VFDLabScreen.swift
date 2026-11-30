@@ -3512,10 +3512,21 @@ extension VFDLabScreen {
                     }
                     z += 1
                 }
-                var r: Int = fy + face + 3
-                for ln in VFDLabText.wrapLines(VFDW.upper(tile.name), tileW - 6, maxLines: 2) {
-                    fb.textFit(x + 3, r, ln, tileW - 6, .small, selected ? VFDInk.highlight : VFDInk.text)
-                    r += VFDW.line
+                // The name on one line; a name wider than the tile runs past as a ticker.
+                let label: String = VFDW.upper(tile.name)
+                let ink: UInt8 = selected ? VFDInk.highlight : VFDInk.text
+                let room: Int = tileW - 6
+                let r: Int = fy + face + 3 + VFDW.line / 2
+                let lw: Int = VFDText.width(label)
+                if lw <= room {
+                    fb.text(x + 3 + (room - lw) / 2, r, label, .small, ink)
+                } else {
+                    let period: Int = lw + 14
+                    let shift: Int = Int(ctx.time * 18.0) % period
+                    fb.pushClip(x + 3, r - 1, room, VFDW.line + 1)
+                    fb.text(x + 3 - shift, r, label, .small, ink)
+                    fb.text(x + 3 - shift + period, r, label, .small, ink)
+                    fb.popClip()
                 }
                 let picked: VFDLabStart = tile
                 VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(index)", action: {
