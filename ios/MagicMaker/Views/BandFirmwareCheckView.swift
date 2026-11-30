@@ -50,12 +50,11 @@ struct BandFirmwareCheckView: View {
     let hex: String
     @ObservedObject private var service = BandFirmwareService.shared
     @AppStorage("bandFirmwareRssi") private var rssi: Int = -50
-    /// Run what will actually be transmitted (Settings → STRIP CC03).
+    /// Re-run the panel whenever the transmit rewrites change (Settings → STRIP CC03 / WAKE ALL BANDS).
     @AppStorage(PacketFilters.stripCC03Key) private var stripCC03: Bool = false
-    private var sentHex: String {
-        let c = HexUtils.canonicalHex(hex)
-        return stripCC03 ? PacketFilters.stripCC03(c) : c
-    }
+    @AppStorage(PacketFilters.wakeAllKey) private var wakeAll: Bool = true
+    /// Exactly what goes on air, so the verdict reflects the rewrites.
+    private var sentHex: String { PacketFilters.forTransmit(HexUtils.canonicalHex(hex)) }
     @State private var verdict: BandVerdict? = nil
     @State private var error: String? = nil
     @State private var start: Date = Date()

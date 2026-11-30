@@ -658,6 +658,14 @@ class MagicStore(context: Context) {
         ServiceState.bumpStoreRevision()
     }
 
+    /** WAKE ALL BANDS: widen CC03 so effects reach every band in range (PacketFilters). Default on. */
+    fun getWakeAllBands(): Boolean = prefs.getBoolean("tx_wake_all", true)
+
+    fun saveWakeAllBands(on: Boolean) {
+        prefs.edit().putBoolean("tx_wake_all", on).apply()
+        ServiceState.bumpStoreRevision()
+    }
+
     fun saveTxInterleave(on: Boolean) {
         prefs.edit().putBoolean("tx_interleave", on).apply()
         ServiceState.bumpStoreRevision()

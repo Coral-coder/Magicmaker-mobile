@@ -47,8 +47,11 @@ static const int32_t  RELAY_CUT_MAX_MV      = 3600;   //   snapped to the board'
 
 // The band's standalone wake ping, and the "Vibrate" band command (the app's vibrate action
 // carries no hex: the relay knows the packet).
-static const char* const RELAY_WAKE_PING_HEX = "8301CC03000100";
-static const char* const RELAY_VIBRATE_HEX   = "8301CC03000100E100E90C000F0F5D465BF005323748B0";
+// CC04 000100 80, not CC03 000100: a CC record's 4th byte is the band's minimum signal for the
+// effects that follow; 0x80 (out of range) makes the band use -90 dBm, its most permissive, so
+// every band that hears the wake reacts regardless of distance.
+static const char* const RELAY_WAKE_PING_HEX = "8301CC0400010080";
+static const char* const RELAY_VIBRATE_HEX   = "8301CC0400010080E100E90C000F0F5D465BF005323748B0";
 
 // ---- Packets -------------------------------------------------------------------------------
 // Values shared with the OLED's packet kinds (oled_pages.h PACKET_*).

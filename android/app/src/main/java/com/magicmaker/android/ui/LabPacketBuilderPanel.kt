@@ -414,6 +414,7 @@ private fun TransmissionSettingsSection(
     var starlightMs by remember { mutableFloatStateOf(store.getStarlightBurstMs().toFloat()) }
     var interleave by remember { mutableStateOf(store.getTxInterleave()) }
     var stripCC03 by remember { mutableStateOf(store.getStripCC03()) }
+    var wakeAll by remember { mutableStateOf(store.getWakeAllBands()) }
     var txPower by remember { mutableIntStateOf(store.getTxPowerLevel()) }
 
     LaunchedEffect(storeRev) {
@@ -422,6 +423,7 @@ private fun TransmissionSettingsSection(
         starlightMs = store.getStarlightBurstMs().toFloat()
         interleave = store.getTxInterleave()
         stripCC03 = store.getStripCC03()
+        wakeAll = store.getWakeAllBands()
         txPower = store.getTxPowerLevel()
     }
 
@@ -465,6 +467,28 @@ private fun TransmissionSettingsSection(
                 } else {
                     "Sustained wake stream, then command stream — strongest wake. WAKE=wake length, COMMAND=command length."
                 },
+                style = techLabel(),
+                color = AppColors.TextDim,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (wakeAll) "WAKE ALL BANDS: ON" else "WAKE ALL BANDS: OFF",
+                    style = techLabel(),
+                    color = if (wakeAll) AppColors.Cyan else AppColors.TextDim,
+                )
+                Switch(
+                    checked = wakeAll,
+                    onCheckedChange = { wakeAll = it; store.saveWakeAllBands(it) },
+                    modifier = Modifier.height(24.dp),
+                )
+            }
+            Text(
+                "Our wake and any park effect reach every band in Bluetooth range, not only one held against the phone. Widens the CC03 gate so the band reacts at any distance.",
                 style = techLabel(),
                 color = AppColors.TextDim,
             )

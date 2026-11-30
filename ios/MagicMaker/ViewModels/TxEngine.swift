@@ -1127,9 +1127,12 @@ final class TxEngine: ObservableObject {
     /// calls it with nil at once. `fixedMs` puts the packet on air for exactly that long (replay);
     /// without it the time follows the kind of packet.
     private func sendPacket(_ hex: String, durationMs fixedMs: Int? = nil, raw: Bool = false, _ done: @escaping (String?) -> Void) {
-        // Settings → STRIP CC03 (PacketFilters): applied to everything that goes on air.
-        let canonical = PacketFilters.forTransmit(HexUtils.canonicalHex(hex))
-        if let reason = HexUtils.legacyAdvertiseRejectReason(canonical) {
+        let canonical = HexUtils.canonicalHex(hex)
+        // Settings → WAKE ALL BANDS / STRIP CC03 (PacketFilters): what actually goes on air. The
+        // original `canonical` is kept for classification and dedup so a widened wake still reads
+        // as a ping.
+        let txHex = PacketFilters.forTransmit(canonical)
+        if let reason = HexUtils.legacyAdvertiseRejectReason(txHex) {
             finishSend(done, failure: reason, afterMs: 0)
             return
         }
@@ -1164,7 +1167,7 @@ final class TxEngine: ObservableObject {
         } else {
             sender = radioSend
         }
-        sender(canonical, durationMs) { [weak self] sent in
+        sender(txHex, durationMs) { [weak self] sent in
             guard let self, self.openSendSerial == serial else { return }
             self.openSendSerial = 0
             self.sendWatchdog?.cancel()

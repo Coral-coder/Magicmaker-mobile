@@ -2,15 +2,29 @@ import Foundation
 
 // Rewrites applied to a packet right before it is transmitted (Settings → TRANSMISSION SETTINGS).
 //
-// STRIP CC03: a `CC 03 …` record ahead of an effect raises the band's minimum signal strength for
-// that effect (the band firmware: `CC03 000100` takes it from -90 dBm to -31 dBm, so the effect
-// only plays a few centimetres away). Stripping the CC03 records lets the effect play at normal
-// range. A packet with nothing but CC03 records (and empty markers) is sent unchanged.
+// Both deal with a `CC` record's signal-strength gate: on the band, the 4th value byte of a CC
+// record sets the minimum signal strength for the effects that follow it. A `CC 03 …` record has
+// only 3 value bytes, so the band reads whatever byte comes next as that threshold (E1 -> ~-31 dBm,
+// E9 -> ~-23 dBm), and the effect then only plays within a few centimetres.
+//
+// WAKE ALL BANDS (default on): every `CC 03` record is widened to `CC 04` with a 4th byte 0x80.
+// 0x80 is outside the band's accepted range, which it clamps to -90 dBm, its most permissive — so
+// every band in Bluetooth range reacts, not only one held against the transmitter. (Checked on the
+// band firmware.) This is what makes our wake, and any re-broadcast park effect, reach all bands.
+//
+// STRIP CC03 (off by default): instead of widening, drop the CC03 records entirely; the effect then
+// plays at the band's default -90 dBm range. A packet with nothing but CC03 records (and empty
+// markers) is sent unchanged.
 enum PacketFilters {
     /// UserDefaults key of the STRIP CC03 toggle (shared by Settings, TxEngine and the Lab panel).
     static let stripCC03Key: String = "tx.stripCC03"
+    /// UserDefaults key of the WAKE ALL BANDS toggle. Absent = on (the requested default).
+    static let wakeAllKey: String = "tx.wakeAllBands"
 
     static var stripCC03Enabled: Bool { UserDefaults.standard.bool(forKey: stripCC03Key) }
+    static var wakeAllEnabled: Bool {
+        UserDefaults.standard.object(forKey: wakeAllKey) == nil ? true : UserDefaults.standard.bool(forKey: wakeAllKey)
+    }
 
     /// `canonical` with every 0x0183 record of type CC and length 3 removed. Anything that is not a
     /// well-formed `8301` record chain is returned unchanged.
@@ -38,8 +52,40 @@ enum PacketFilters {
         return HexUtils.bytesToHex(out).uppercased()
     }
 
-    /// Every enabled transmit rewrite, applied to a canonical packet.
+    /// Every `CC 03` record widened to `CC 04` with a 4th byte 0x80, so the effects it gates play on
+    /// every band in range (-90 dBm). Returned unchanged if the widened packet would no longer fit a
+    /// legacy advertisement, or if it is not a well-formed `8301` record chain.
+    static func widenCC03(_ canonical: String) -> String {
+        let b: [UInt8] = HexUtils.hexToBytes(canonical)
+        guard b.count >= 4, b[0] == 0x83, b[1] == 0x01 else { return canonical }
+        var out: [UInt8] = [0x83, 0x01]
+        var changed: Bool = false
+        var i: Int = 2
+        while i < b.count {
+            guard i + 1 < b.count else { out.append(contentsOf: b[i...]); break }
+            let len: Int = Int(b[i + 1])
+            let end: Int = i + 2 + len
+            guard end <= b.count else { out.append(contentsOf: b[i...]); break }
+            if b[i] == 0xCC && len == 3 {
+                out.append(contentsOf: [0xCC, 0x04])
+                out.append(contentsOf: b[(i + 2)..<end])
+                out.append(0x80)
+                changed = true
+            } else {
+                out.append(contentsOf: b[i..<end])
+            }
+            i = end
+        }
+        guard changed else { return canonical }
+        let wide: String = HexUtils.bytesToHex(out).uppercased()
+        return HexUtils.legacyAdvertiseRejectReason(wide) == nil ? wide : canonical
+    }
+
+    /// Every enabled transmit rewrite, applied to a canonical packet: strip CC03 (if on), then widen
+    /// any remaining CC03 so the band reacts at any range (if WAKE ALL BANDS is on).
     static func forTransmit(_ canonical: String) -> String {
-        stripCC03Enabled ? stripCC03(canonical) : canonical
+        var hex: String = stripCC03Enabled ? stripCC03(canonical) : canonical
+        if wakeAllEnabled { hex = widenCC03(hex) }
+        return hex
     }
 }

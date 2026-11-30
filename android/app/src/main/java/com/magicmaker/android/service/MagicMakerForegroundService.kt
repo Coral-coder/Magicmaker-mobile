@@ -527,7 +527,7 @@ class MagicMakerForegroundService : Service() {
             adapter.bluetoothLeAdvertiser,
             onStatus = { msg -> publishStatus(msg) },
             txPowerLevel = { store.getTxPowerLevel() },
-            transmitFilter = { hex -> PacketFilters.forTransmit(hex, store.getStripCC03()) },
+            transmitFilter = { hex -> PacketFilters.forTransmit(hex, store.getStripCC03(), store.getWakeAllBands()) },
         )
         transmitter = MagicTransmitter(
             bleAdvertiser!!,
