@@ -19,6 +19,28 @@ struct ProgramStep: Equatable {
     var title: String
     /// One line of plain English.
     var detail: String
+    /// The parts of this step a person can change, each one byte (or part of a byte) of the step.
+    var fields: [StepField] = []
+}
+
+/// One editable part of a step: which byte (offset inside the step) and what kind of value it is.
+struct StepField: Equatable {
+    enum Kind: String {
+        case startDelay   // header byte 0, low 6 bits: x 20 ms
+        case hold         // header byte 0, top 2 bits: 0 / 0.5 / 1 / 2 s
+        case speed        // header byte 1, top 2 bits: 50 / 100 / 250 / 500 ms per frame
+        case fade         // header byte 1, bits 4-5: 0 / 0.5 / 1 / 2 s
+        case repeats      // header byte 1, low 4 bits: 1...15
+        case palette      // low 5 bits = palette colour, the top 3 bits stay
+        case leds         // top 3 bits of a solid colour byte: which LEDs
+        case buzz         // low 4 bits of a Bx byte: 0 = none, 1...15 = pattern
+        case arrange      // the whole byte: 30 rotate / 31 shuffle
+        case subEffect    // the whole byte: built-in effect id 80...B9
+        case value        // the whole byte, any value
+    }
+    var offset: Int
+    var kind: Kind
+    var label: String
 }
 
 enum BandProgramDecoder {
@@ -36,7 +58,9 @@ enum BandProgramDecoder {
         let head = [0, 500, 1000, 2000][b0 >> 6]
         out.append(ProgramStep(start: 0, length: 1, hex: byte(body[0]), title: "Start / hold",
                                detail: "\(pre == 0 ? "No delay" : "Wait \(pre) ms") before starting"
-                                     + (head == 0 ? "" : "; hold the last image \(ms(head)) into the fade")))
+                                     + (head == 0 ? "" : "; hold the last image \(ms(head)) into the fade"),
+                               fields: [StepField(offset: 0, kind: .startDelay, label: "Start delay"),
+                                        StepField(offset: 0, kind: .hold, label: "Hold at the end")]))
         // Header byte 1: timing.
         let b1 = Int(body[1])
         let stepMs = b1 == 0 ? 100 : [50, 100, 250, 500][b1 >> 6]
@@ -44,7 +68,10 @@ enum BandProgramDecoder {
         let reps = b1 == 0 ? 1 : max(1, b1 & 0x0F)
         out.append(ProgramStep(start: 1, length: 1, hex: byte(body[1]), title: "Timing",
                                detail: "\(stepMs) ms per frame · plays \(reps)×"
-                                     + (fade == 0 ? " · no fade" : " · \(ms(fade)) fade")))
+                                     + (fade == 0 ? " · no fade" : " · \(ms(fade)) fade"),
+                               fields: [StepField(offset: 0, kind: .speed, label: "Speed"),
+                                        StepField(offset: 0, kind: .repeats, label: "Plays"),
+                                        StepField(offset: 0, kind: .fade, label: "Fade out")]))
         // Program: body[2...].
         let prog = Array(body.dropFirst(2))
         if prog.isEmpty {
@@ -59,7 +86,8 @@ enum BandProgramDecoder {
             let s = step(prog, i)
             let len = max(1, min(s.length, prog.count - i))
             out.append(ProgramStep(start: 2 + i, length: len, hex: hex(Array(prog[i..<i + len])),
-                                   title: s.title, detail: s.detail))
+                                   title: s.title, detail: s.detail,
+                                   fields: fields(Int(prog[i]), len, s.title)))
             i += len
         }
         return out
@@ -78,8 +106,9 @@ enum BandProgramDecoder {
         case 0x0F:
             let f = b(1) >> 5
             let n = max(1, min(f, 7))
-            let cols = (0..<min(f, 5)).map { colourName(b(1 + $0) & 0x1F) }.joined(separator: ", ")
-            return (n + 1, "Per-LED colours", cols.isEmpty ? "Set the LEDs" : "LEDs: \(cols)")
+            let count = max(1, min(f, 5))
+            let cols = (0..<count).map { "\(ledLabel($0, of: count)) \(colourName(b(1 + $0) & 0x1F))" }.joined(separator: ", ")
+            return (n + 1, "Per-LED colours", cols + (count == 1 || count == 3 || count == 4 ? "; the other LEDs stay off" : ""))
         case 0x13:
             return (6, "Packed RGB", "Five LEDs, a coarse red/green/blue each.")
         case 0x30:
@@ -180,6 +209,50 @@ enum BandProgramDecoder {
             return (1, "Wait", "Pause for a number of motion steps.")
         default:
             return (1, "Data", "Engine operand / rarely-used instruction (0x\(hexb(Int(op)))).")
+        }
+    }
+
+    /// Which LED the k-th colour of a per-LED colour step lights, when the step carries `count`
+    /// colours (checked on the band firmware): the first is always the centre; with two colours the
+    /// second fills all four corners; otherwise they go round the corners from top-right, clockwise.
+    static func ledLabel(_ k: Int, of count: Int) -> String {
+        if k == 0 { return "Centre" }
+        if count == 2 { return "Corners" }
+        switch k {
+        case 1: return "Top-right"
+        case 2: return "Bottom-right"
+        case 3: return "Bottom-left"
+        default: return "Top-left"
+        }
+    }
+
+    /// The editable parts of a step with opcode `op` and `length` bytes.
+    private static func fields(_ op: Int, _ length: Int, _ title: String) -> [StepField] {
+        switch op {
+        case 0x0E:
+            guard length >= 2 else { return [] }
+            return [StepField(offset: 1, kind: .palette, label: "Colour"), StepField(offset: 1, kind: .leds, label: "Which LEDs")]
+        case 0x0F:
+            let count = min(length - 1, 5)
+            if count <= 0 { return [] }
+            return (0..<count).map { StepField(offset: 1 + $0, kind: .palette, label: ledLabel($0, of: count)) }
+        case 0x30, 0x31:
+            return [StepField(offset: 0, kind: .arrange, label: "Movement")]
+        case 0xB0...0xBF:
+            return [StepField(offset: 0, kind: .buzz, label: "Vibration")]
+        case 0x48, 0x4A:
+            var out: [StepField] = []
+            if length >= 2 { out.append(StepField(offset: 1, kind: .subEffect, label: "Built-in effect")) }
+            if length >= 3 { out.append(StepField(offset: 2, kind: .value, label: "Argument")) }
+            return out
+        case 0xC0...0xDF:
+            var out: [StepField] = []
+            if length >= 2 { out.append(StepField(offset: 1, kind: .value, label: "First parameter number")) }
+            if length >= 3 { for k in 2..<length { out.append(StepField(offset: k, kind: .value, label: "Value \(k - 1)")) } }
+            return out
+        default:
+            if length <= 1 { return [] }
+            return (1..<length).map { StepField(offset: $0, kind: .value, label: length == 2 ? "Value" : "Value \($0)") }
         }
     }
 
