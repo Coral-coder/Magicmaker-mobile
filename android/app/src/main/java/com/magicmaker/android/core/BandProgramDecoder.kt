@@ -8,12 +8,39 @@ package com.magicmaker.android.core
  * behaviour follows docs/BAND_ENGINE.md.
  */
 data class ProgramStep(
+    /** Byte offset within the body (body[0] is the start byte). */
     val start: Int,
     val length: Int,
+    /** The bytes, as hex. */
     val hex: String,
+    /** Short label, e.g. "Solid colour" or "Rotate". */
     val title: String,
+    /** One line of plain English. */
     val detail: String,
+    /** The parts of this step a person can change, each one byte (or part of a byte) of the step. */
+    val fields: List<StepField> = emptyList(),
 )
+
+/** One editable part of a step: which byte (offset inside the step) and what kind of value it is. */
+data class StepField(
+    val offset: Int,
+    val kind: Kind,
+    val label: String,
+) {
+    enum class Kind {
+        startDelay,   // header byte 0, low 6 bits: x 20 ms
+        hold,         // header byte 0, top 2 bits: 0 / 0.5 / 1 / 2 s
+        speed,        // header byte 1, top 2 bits: 50 / 100 / 250 / 500 ms per frame
+        fade,         // header byte 1, bits 4-5: 0 / 0.5 / 1 / 2 s
+        repeats,      // header byte 1, low 4 bits: 1...15
+        palette,      // low 5 bits = palette colour, the top 3 bits stay
+        leds,         // top 3 bits of a solid colour byte: which LEDs
+        buzz,         // low 4 bits of a Bx byte: 0 = none, 1...15 = pattern
+        arrange,      // the whole byte: 30 rotate / 31 shuffle
+        subEffect,    // the whole byte: built-in effect id 80...B9
+        value,        // the whole byte, any value
+    }
+}
 
 object BandProgramDecoder {
     fun explain(body: ByteArray): List<ProgramStep> {
@@ -28,13 +55,18 @@ object BandProgramDecoder {
         val head = intArrayOf(0, 500, 1000, 2000)[b0 shr 6]
         out.add(ProgramStep(0, 1, b(body[0]), "Start / hold",
             (if (pre == 0) "No delay" else "Wait $pre ms") + " before starting" +
-                (if (head == 0) "" else "; hold the last image ${ms(head)} into the fade")))
+                (if (head == 0) "" else "; hold the last image ${ms(head)} into the fade"),
+            listOf(StepField(0, StepField.Kind.startDelay, "Start delay"),
+                StepField(0, StepField.Kind.hold, "Hold at the end"))))
         val b1 = body[1].toInt() and 0xFF
         val step = if (b1 == 0) 100 else intArrayOf(50, 100, 250, 500)[b1 shr 6]
         val fade = if (b1 == 0) 0 else intArrayOf(0, 500, 1000, 2000)[(b1 shr 4) and 3]
         val reps = if (b1 == 0) 1 else maxOf(1, b1 and 0x0F)
         out.add(ProgramStep(1, 1, b(body[1]), "Timing",
-            "$step ms per frame · plays ${reps}×" + (if (fade == 0) " · no fade" else " · ${ms(fade)} fade")))
+            "$step ms per frame · plays ${reps}×" + (if (fade == 0) " · no fade" else " · ${ms(fade)} fade"),
+            listOf(StepField(0, StepField.Kind.speed, "Speed"),
+                StepField(0, StepField.Kind.repeats, "Plays"),
+                StepField(0, StepField.Kind.fade, "Fade out"))))
         val prog = body.copyOfRange(2, body.size)
         if (prog.isEmpty()) {
             out.add(ProgramStep(2, 0, "", "No program", "Nothing after the header — the band ignores this packet."))
@@ -46,7 +78,8 @@ object BandProgramDecoder {
             guard++
             val s = step(prog, i)
             val len = maxOf(1, minOf(s.length, prog.size - i))
-            out.add(ProgramStep(2 + i, len, hex(prog.copyOfRange(i, i + len)), s.title, s.detail))
+            out.add(ProgramStep(2 + i, len, hex(prog.copyOfRange(i, i + len)), s.title, s.detail,
+                fields(prog[i].toInt() and 0xFF, len, s.title)))
             i += len
         }
         return out
@@ -62,8 +95,10 @@ object BandProgramDecoder {
             0x0F -> {
                 val f = b(1) shr 5
                 val n = maxOf(1, minOf(f, 7))
-                val cols = (0 until minOf(f, 5)).joinToString(", ") { colourName(b(1 + it) and 0x1F) }
-                Ins(n + 1, "Per-LED colours", if (cols.isEmpty()) "Set the LEDs" else "LEDs: $cols")
+                val count = maxOf(1, minOf(f, 5))
+                val cols = (0 until count).joinToString(", ") { "${ledLabel(it, count)} ${colourName(b(1 + it) and 0x1F)}" }
+                Ins(n + 1, "Per-LED colours",
+                    cols + (if (count == 1 || count == 3 || count == 4) "; the other LEDs stay off" else ""))
             }
             0x13 -> Ins(6, "Packed RGB", "Five LEDs, a coarse red/green/blue each.")
             0x30 -> Ins(1, "Rotate", "The colours rotate around the band over time.")
@@ -111,6 +146,56 @@ object BandProgramDecoder {
             in 0xD0..0xDF -> { val n = op and 0x0F; Ins(n + 3, "Set parameters", "Write ${n + 1} engine parameter(s) (motion curve/timing).") }
             in 0xF0..0xFF -> Ins(1, "Wait", "Pause for a number of motion steps.")
             else -> Ins(1, "Data", "Engine operand / rarely-used instruction (0x${hx(op)}).")
+        }
+    }
+
+    /**
+     * Which LED the k-th colour of a per-LED colour step lights, when the step carries `count`
+     * colours (checked on the band firmware): the first is always the centre; with two colours the
+     * second fills all four corners; otherwise they go round the corners from top-right, clockwise.
+     */
+    fun ledLabel(k: Int, of: Int): String {
+        if (k == 0) return "Centre"
+        if (of == 2) return "Corners"
+        return when (k) {
+            1 -> "Top-right"
+            2 -> "Bottom-right"
+            3 -> "Bottom-left"
+            else -> "Top-left"
+        }
+    }
+
+    /** The editable parts of a step with opcode `op` and `length` bytes. */
+    private fun fields(op: Int, length: Int, title: String): List<StepField> {
+        return when (op) {
+            0x0E -> {
+                if (length < 2) emptyList()
+                else listOf(StepField(1, StepField.Kind.palette, "Colour"),
+                    StepField(1, StepField.Kind.leds, "Which LEDs"))
+            }
+            0x0F -> {
+                val count = minOf(length - 1, 5)
+                if (count <= 0) emptyList()
+                else (0 until count).map { StepField(1 + it, StepField.Kind.palette, ledLabel(it, count)) }
+            }
+            0x30, 0x31 -> listOf(StepField(0, StepField.Kind.arrange, "Movement"))
+            in 0xB0..0xBF -> listOf(StepField(0, StepField.Kind.buzz, "Vibration"))
+            0x48, 0x4A -> {
+                val out = ArrayList<StepField>()
+                if (length >= 2) out.add(StepField(1, StepField.Kind.subEffect, "Built-in effect"))
+                if (length >= 3) out.add(StepField(2, StepField.Kind.value, "Argument"))
+                out
+            }
+            in 0xC0..0xDF -> {
+                val out = ArrayList<StepField>()
+                if (length >= 2) out.add(StepField(1, StepField.Kind.value, "First parameter number"))
+                if (length >= 3) for (k in 2 until length) out.add(StepField(k, StepField.Kind.value, "Value ${k - 1}"))
+                out
+            }
+            else -> {
+                if (length <= 1) emptyList()
+                else (1 until length).map { StepField(it, StepField.Kind.value, if (length == 2) "Value" else "Value $it") }
+            }
         }
     }
 

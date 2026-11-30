@@ -1,0 +1,206 @@
+package com.magicmaker.android.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Checks the Lab's building blocks (BandBlocks / BandComposer / BandCheck) with the band engine:
+ * every starting look, every colour layout x motion, every addable step and every field edit must
+ * give a packet the band plays, with the record length right. Kotlin port of ios/BandBlocksCheck/
+ * main.swift; asserts the same invariants.
+ *
+ * Note: these assertions depend on BandEngine / BandFrameGenerator (BandCheck draws its verdict from
+ * the firmware's own frames), so they turn green only once the engine lands.
+ */
+class BandBlocksTest {
+
+    private fun canon(hex: String): String = HexUtils.canonicalHex(hex)
+
+    // 1. Starting looks: played, lit, and the decoder covers the body exactly.
+    @Test
+    fun startingLooksPlayLitAndTileTheBody() {
+        for (look in BandBlocks.looks) {
+            val c = BandCheck.check(look.hex)
+            val meantDark = look.name.lowercase().contains("off")   // "lights off" effects
+            assertTrue("look ${look.name} ${look.hex}: ${c.headline}", c.plays && (c.lit || meantDark))
+            val loc = BandComposer.locate(look.hex)
+            assertNotNull("look ${look.name}: no effect", loc)
+            loc!!
+            val steps = BandComposer.steps(look.hex)
+            var at = 0
+            for (s in steps) {
+                assertEquals("look ${look.name}: step at ${s.start}, expected $at", at, s.start)
+                at += s.length
+            }
+            assertEquals("look ${look.name}: steps cover $at of ${loc.bodyLength}", loc.bodyLength, at)
+            // Setting every field to its own value changes nothing.
+            for (s in steps) {
+                for (f in s.fields) {
+                    val v = BandComposer.value(look.hex, s, f)
+                    assertNotNull("no value ${s.title}.${f.label}", v)
+                    v!!
+                    val again = BandComposer.setting(look.hex, s, f, v)
+                    val b1zero = s.start == 1 && (loc.body[1].toInt() and 0xFF) == 0
+                    if (!b1zero) {
+                        assertEquals("look ${look.name}: ${s.title}.${f.label} identity gave $again",
+                            canon(look.hex), again)
+                    }
+                    // Every offered option still gives a packet the band reads.
+                    for (o in BandComposer.options(f)) {
+                        val e = BandComposer.setting(look.hex, s, f, o.value)
+                        assertNotNull("option nil", e)
+                        e!!
+                        val ce = BandCheck.check(e)
+                        assertTrue("look ${look.name}: ${s.title}.${f.label}=${o.label} -> $e: ${ce.headline}", ce.plays)
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Every layout x motion composes into a lit effect; the simple view reads back what was set.
+    @Test
+    fun everyLayoutTimesMotionComposesLitAndReadsBack() {
+        val t = BandComposer.Timing(startDelay = 0, hold = 0, speed = 0, fade = 2, repeats = 5)
+        val palettes = mapOf(
+            BandComposer.Layout.all to listOf(0x15),
+            BandComposer.Layout.centreRing to listOf(0x0F, 0x19),
+            BandComposer.Layout.five to listOf(0x15, 0x19, 0x04, 0x12, 0x1C),
+            BandComposer.Layout.none to emptyList(),
+        )
+        for (layout in BandComposer.Layout.values()) {
+            for (m in BandBlocks.motions) {
+                val mm = m.motion
+                if (layout == BandComposer.Layout.none && mm is BandComposer.Motion.builtIn &&
+                    BandBlocks.builtIn(mm.id)?.usesColours == true
+                ) {
+                    continue
+                }
+                if (layout == BandComposer.Layout.none &&
+                    (mm == BandComposer.Motion.still || mm == BandComposer.Motion.rotate || mm == BandComposer.Motion.shuffle)
+                ) {
+                    continue
+                }
+                val hex = BandComposer.compose(
+                    layout = layout, colours = palettes[layout]!!, motion = mm, buzz = 3, timing = t,
+                    reach = BandComposer.Reach.everyone, channel = 1,
+                )
+                val c = BandCheck.check(hex)
+                assertTrue("${layout.rawValue} + ${m.name}: $hex: ${c.headline}", c.plays && c.lit)
+                assertEquals("${layout.rawValue} + ${m.name}: motion reads back ${BandComposer.motion(hex)}",
+                    mm, BandComposer.motion(hex))
+                assertEquals("buzz reads back", 3, BandComposer.buzz(hex))
+                assertEquals("timing reads back", t, BandComposer.timing(hex))
+                assertTrue("reach/channel read back",
+                    BandComposer.reach(hex) == BandComposer.Reach.everyone && BandComposer.channel(hex) == 1)
+                if (layout != BandComposer.Layout.none) {
+                    val cur = BandComposer.colours(hex)
+                    assertTrue("${layout.rawValue} + ${m.name}: colours read back ${cur?.colours}",
+                        cur?.layout == layout && cur?.colours == palettes[layout]!!)
+                }
+            }
+        }
+    }
+
+    // 3. Simple edits on a recorded park effect keep it playable and keep the rest byte-for-byte.
+    @Test
+    fun simpleEditsRoundTripAndKeepTheRest() {
+        for (look in BandBlocks.looks) {
+            val h = canon(look.hex)
+            for (r in BandComposer.Reach.values()) {
+                val e = BandComposer.settingReach(h, r)
+                assertNotNull("reach nil", e)
+                e!!
+                assertEquals("${look.name}: reach ${r.rawValue} reads ${BandComposer.reach(e).rawValue}",
+                    r, BandComposer.reach(e))
+                assertTrue("${look.name}: reach changed the effect",
+                    BandComposer.locate(e)?.body.contentEqualsNullable(BandComposer.locate(h)?.body))
+            }
+            for (ch in 0..3) {
+                val e = BandComposer.settingChannel(h, ch)
+                assertNotNull("channel nil", e)
+                e!!
+                assertEquals("${look.name}: channel $ch", ch, BandComposer.channel(e))
+            }
+            BandComposer.settingBuzz(h, 5)?.let { e ->
+                assertTrue("${look.name}: buzz 5 -> $e", BandComposer.buzz(e) == 5 && BandCheck.check(e).plays)
+            }
+            val cur = BandComposer.colours(h)
+            val layout = cur?.layout
+            if (cur != null && layout != null) {
+                val swapped = cur.colours.map { ((it + 3) and 0x1F) % 0x1C }
+                BandComposer.settingColours(h, layout, swapped)?.let { e ->
+                    assertTrue("${look.name}: colours -> $e",
+                        BandComposer.colours(e)?.colours == swapped && BandCheck.check(e).plays)
+                    assertEquals("${look.name}: colour edit changed the size", h.length, e.length)
+                }
+            }
+            for (add in BandBlocks.addableSteps) {
+                BandComposer.appendingStep(h, add.bytes)?.let { e ->
+                    val c = BandCheck.check(e)
+                    // Adding can run past one advertisement; that is reported, never silently built.
+                    assertTrue("${look.name} + ${add.name} -> $e: ${c.headline}",
+                        c.plays || c.headline.contains("Too long") || c.headline.contains("too long"))
+                    val st = BandComposer.steps(e)
+                    val wanted = HexUtils.bytesToHex(add.bytes).uppercase()
+                    val added = st.lastOrNull { it.hex == wanted }
+                    if (added != null) {
+                        BandComposer.removingStep(e, added)?.let { back ->
+                            assertEquals("${look.name}: add+remove ${add.name} gave $back", h, back)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. The verdict catches the usual duds.
+    @Test
+    fun verdictCatchesDuds() {
+        assertFalse("empty program should not play", BandCheck.check("8301E90200").plays)
+        assertFalse("cut-short record should not play", BandCheck.check("8301E905002E0EF5").plays)
+        assertFalse("palette 1D is off: dark", BandCheck.check("8301E905002E0EFDB0").lit)
+        assertFalse("ping only: no effect", BandCheck.check("8301CC03000100").plays)
+    }
+
+    // 5. Every band control: its template parses, the decoder covers its bytes, and a control that
+    //    lights on its own, dropped after a solid colour, gives a packet the band plays and lights.
+    @Test
+    fun everyControlParsesAndSelfLightsAfterAColour() {
+        val header = byteArrayOf(0x00, 0x25)
+        val colour = byteArrayOf(0x0E, 0xFB.toByte())
+        for (ctl in BandControls.all) {
+            val body = header + colour + ctl.bytes + byteArrayOf(0xB0.toByte())
+            val hex = "8301E9" + "%02X".format(body.size) + HexUtils.bytesToHex(body).uppercase()
+            val steps = BandProgramDecoder.explain(body)
+            var covered = 0
+            for (s in steps) covered += s.length
+            assertEquals("control ${ctl.name}: decoder covers $covered of ${body.size}", body.size, covered)
+            if (ctl.lightsOnItsOwn) {
+                val c = BandCheck.check(hex)
+                assertTrue("control ${ctl.name} $hex: ${c.headline}", c.plays && c.lit)
+            }
+            // Round-trip: inserting the template then removing it returns the base.
+            val base = "8301E90400250EFBB0"
+            BandComposer.appendingStep(base, ctl.bytes)?.let { added ->
+                val addedSteps = BandComposer.steps(added)
+                val step = addedSteps.firstOrNull { it.hex == ctl.hex }
+                if (step != null) {
+                    BandComposer.removingStep(added, step)?.let { back ->
+                        assertEquals("control ${ctl.name}: add+remove gave $back", base, back)
+                    }
+                }
+            }
+        }
+        // Every family has at least one control.
+        for (f in BandControl.Family.values()) {
+            assertTrue("family ${f.rawValue} is empty", BandControls.inFamily(f).isNotEmpty())
+        }
+    }
+
+    private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
+        if (this == null || other == null) this === other else this.contentEquals(other)
+}

@@ -1,0 +1,623 @@
+package com.magicmaker.android.core
+
+// The Lab's model of a band packet, read the way the band firmware reads it: a chain of records,
+// one of which (E9) is the light effect — two timing bytes followed by a program of steps.
+// Everything here is a pure function from one packet hex to another, so every screen (standard and
+// VFD) edits packets the same way and can never produce a record with a wrong length byte.
+//
+//  - BandComposer   locate the effect, edit a step / a field, add and remove steps, and the simple
+//                   "colours + motion + buzz + timing + range" view of a packet.
+//  - BandCheck      what the band will do with a packet (BandEngine: the firmware's own frames).
+//
+// Behaviour is documented in docs/PACKET_REFERENCE.md and docs/BAND_ENGINE.md. Mirror of iOS
+// BandComposer.swift. Kotlin ByteArray bytes are signed, so every byte is masked with `and 0xFF`
+// where Swift reads a UInt8 as an Int.
+
+object BandComposer {
+    // MARK: - Locating the effect
+
+    /** Where the E9 effect record sits in a packet. */
+    class Located(
+        val bytes: ByteArray,   // the whole packet
+        val lengthIndex: Int,   // index of the E9 record's length byte
+        val bodyStart: Int,     // index of body[0]
+        val bodyLength: Int,    // bytes of body actually present
+    ) {
+        val body: ByteArray get() = bytes.copyOfRange(bodyStart, bodyStart + bodyLength)
+    }
+
+    /** One record of the chain: type byte, length byte, value. */
+    data class RawRecord(
+        val type: Int,
+        val lengthByte: Int,
+        val value: ByteArray,
+    ) {
+        val bytes: ByteArray get() = byteArrayOf(type.toByte(), lengthByte.toByte()) + value
+    }
+
+    /**
+     * The records after the 83 01 company id, or null when this is not a band packet. A record cut
+     * short by the end of the packet keeps what is there.
+     */
+    fun records(hex: String): List<RawRecord>? {
+        val b = HexUtils.hexToBytes(HexUtils.canonicalHex(hex))
+        if (b.size < 2 || (b[0].toInt() and 0xFF) != 0x83 || (b[1].toInt() and 0xFF) != 0x01) return null
+        val out = ArrayList<RawRecord>()
+        var i = 2
+        while (i < b.size) {
+            if (i + 1 >= b.size) {
+                out.add(RawRecord(b[i].toInt() and 0xFF, 0, ByteArray(0)))
+                break
+            }
+            val n = b[i + 1].toInt() and 0x1F
+            val end = minOf(b.size, i + 2 + n)
+            out.add(RawRecord(b[i].toInt() and 0xFF, b[i + 1].toInt() and 0xFF, b.copyOfRange(i + 2, end)))
+            i = end
+        }
+        return out
+    }
+
+    private fun join(records: List<RawRecord>): String {
+        var b = byteArrayOf(0x83.toByte(), 0x01)
+        for (r in records) b += r.bytes
+        return HexUtils.bytesToHex(b).uppercase()
+    }
+
+    fun locate(hex: String): Located? {
+        val b = HexUtils.hexToBytes(HexUtils.canonicalHex(hex))
+        if (b.size < 4 || (b[0].toInt() and 0xFF) != 0x83 || (b[1].toInt() and 0xFF) != 0x01) return null
+        var i = 2
+        while (i + 1 < b.size) {
+            val n = b[i + 1].toInt() and 0x1F
+            if ((b[i].toInt() and 0xFF) == 0xE9) {
+                val start = i + 2
+                return Located(b, i + 1, start, maxOf(0, minOf(n, b.size - start)))
+            }
+            i += 2 + n
+        }
+        return null
+    }
+
+    /** The effect's header and program as explained steps ([] when the packet has no effect). */
+    fun steps(hex: String): List<ProgramStep> {
+        val loc = locate(hex) ?: return emptyList()
+        return BandProgramDecoder.explain(loc.body)
+    }
+
+    // MARK: - Byte-level edits (always keep the record length right)
+
+    /** The longest effect body one record can carry (5-bit length). */
+    const val maxBody: Int = 31
+
+    /** The packet with body bytes [lo, hi) replaced by `new`; null when the body would not fit. */
+    fun replacingBody(hex: String, lo: Int, hi: Int, new: ByteArray): String? {
+        val loc = locate(hex) ?: return null
+        if (lo < 0 || hi > loc.bodyLength || lo > hi) return null
+        val old = loc.body
+        val body = old.copyOfRange(0, lo) + new + old.copyOfRange(hi, old.size)
+        if (body.size > maxBody) return null
+        var out = loc.bytes.copyOfRange(0, loc.bodyStart)
+        out[loc.lengthIndex] = ((loc.bytes[loc.lengthIndex].toInt() and 0xE0) or body.size).toByte()
+        out += body
+        out += loc.bytes.copyOfRange(loc.bodyStart + loc.bodyLength, loc.bytes.size)
+        return HexUtils.bytesToHex(out).uppercase()
+    }
+
+    fun replacingStep(hex: String, step: ProgramStep, new: ByteArray): String? =
+        replacingBody(hex, step.start, step.start + step.length, new)
+
+    /** Remove one program step (the two timing bytes cannot be removed). */
+    fun removingStep(hex: String, step: ProgramStep): String? {
+        if (step.start < 2 || step.length == 0) return null
+        return replacingBody(hex, step.start, step.start + step.length, ByteArray(0))
+    }
+
+    /** Insert `bytes` as a new step in front of body offset `at` (2 = first program step). */
+    fun insertingStep(hex: String, bytes: ByteArray, at: Int): String? {
+        if (at < 2) return null
+        return replacingBody(hex, at, at, bytes)
+    }
+
+    /**
+     * Insert a step where it belongs when the person just says "add this": before the trailing
+     * vibration byte when there is one, else at the end.
+     */
+    fun appendingStep(hex: String, bytes: ByteArray): String? {
+        val all = steps(hex)
+        val loc = locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        val last = all.lastOrNull()
+        if (last != null && last.start >= 2 && isBuzz(last)) {
+            return insertingStep(hex, bytes, last.start)
+        }
+        return insertingStep(hex, bytes, loc.bodyLength)
+    }
+
+    // MARK: - Field values
+
+    /**
+     * The current value of one field of a step (as the field's own number: palette index, buzz
+     * pattern, a 0...3 table index, …).
+     */
+    fun value(hex: String, step: ProgramStep, field: StepField): Int? {
+        val loc = locate(hex) ?: return null
+        val at = step.start + field.offset
+        if (at < 0 || at >= loc.bodyLength) return null
+        val v = loc.bytes[loc.bodyStart + at].toInt() and 0xFF
+        return when (field.kind) {
+            StepField.Kind.startDelay -> v and 0x3F
+            StepField.Kind.hold -> v shr 6
+            StepField.Kind.speed -> v shr 6
+            StepField.Kind.fade -> (v shr 4) and 0x03
+            StepField.Kind.repeats -> v and 0x0F
+            StepField.Kind.palette -> v and 0x1F
+            StepField.Kind.leds -> v shr 5
+            StepField.Kind.buzz -> v and 0x0F
+            StepField.Kind.arrange, StepField.Kind.subEffect, StepField.Kind.value -> v
+        }
+    }
+
+    /** The packet with one field of a step set to `value` (same meaning as [value]). */
+    fun setting(hex: String, step: ProgramStep, field: StepField, to: Int): String? {
+        val loc = locate(hex) ?: return null
+        val at = step.start + field.offset
+        if (at < 0 || at >= loc.bodyLength) return null
+        val old = loc.bytes[loc.bodyStart + at].toInt() and 0xFF
+        var new = when (field.kind) {
+            StepField.Kind.startDelay -> (old and 0xC0) or (to and 0x3F)
+            StepField.Kind.hold -> (old and 0x3F) or ((to and 0x03) shl 6)
+            StepField.Kind.speed -> (old and 0x3F) or ((to and 0x03) shl 6)
+            StepField.Kind.fade -> (old and 0xCF) or ((to and 0x03) shl 4)
+            StepField.Kind.repeats -> (old and 0xF0) or (to and 0x0F)
+            StepField.Kind.palette -> (old and 0xE0) or (to and 0x1F)
+            StepField.Kind.leds -> (old and 0x1F) or ((to and 0x07) shl 5)
+            StepField.Kind.buzz -> 0xB0 or (to and 0x0F)
+            StepField.Kind.arrange, StepField.Kind.subEffect, StepField.Kind.value -> to and 0xFF
+        }
+        // A timing byte of exactly 00 means "defaults" to the band; keep an explicit choice explicit.
+        if (step.start == 1 && new == 0 &&
+            (field.kind == StepField.Kind.speed || field.kind == StepField.Kind.fade || field.kind == StepField.Kind.repeats)
+        ) {
+            new = 0x01
+        }
+        return replacingBody(hex, at, at + 1, byteArrayOf((new and 0xFF).toByte()))
+    }
+
+    /** One choice a field offers. */
+    data class Option(val value: Int, val label: String)
+
+    /** The choices a field offers, as (value, label). Empty for `.value` (any byte 00...FF). */
+    fun options(field: StepField): List<Option> {
+        return when (field.kind) {
+            StepField.Kind.startDelay ->
+                listOf(0, 5, 10, 25, 50, 63).map { Option(it, if (it == 0) "Starts at once" else "After ${seconds(it * 20)}") }
+            StepField.Kind.hold ->
+                listOf(Option(0, "No hold"), Option(1, "Hold 0.5 s"), Option(2, "Hold 1 s"), Option(3, "Hold 2 s"))
+            StepField.Kind.speed ->
+                listOf(
+                    Option(0, "Fast · 50 ms a frame (1.5 s a pass)"), Option(1, "Medium · 100 ms (3 s a pass)"),
+                    Option(2, "Slow · 250 ms (7.5 s a pass)"), Option(3, "Very slow · 500 ms (15 s a pass)"),
+                )
+            StepField.Kind.fade ->
+                listOf(Option(0, "No fade"), Option(1, "0.5 s fade"), Option(2, "1 s fade"), Option(3, "2 s fade"))
+            StepField.Kind.repeats ->
+                (1..15).map { Option(it, if (it == 1) "Plays once" else "Plays $it times") }
+            StepField.Kind.palette ->
+                (0..0x1F).map { Option(it, BandBlocks.colourLabel(it)) }
+            StepField.Kind.leds ->
+                BandBlocks.solidTargets.map { Option(it.field, it.label) }
+            StepField.Kind.buzz ->
+                (0..15).map { Option(it, BandBlocks.buzzLabel(it)) }
+            StepField.Kind.arrange ->
+                listOf(Option(0x30, "Rotate · colours circle the band"), Option(0x31, "Shuffle · colours swap places"))
+            StepField.Kind.subEffect ->
+                BandBlocks.builtIns.map { Option(it.id, it.label) }
+            StepField.Kind.value -> emptyList()
+        }
+    }
+
+    fun seconds(ms: Int): String {
+        if (ms % 1000 == 0) return "${ms / 1000} s"
+        return "%.1f s".format(ms / 1000.0)
+    }
+
+    // MARK: - The simple view: colours + motion + buzz
+
+    enum class Layout(val rawValue: String) {
+        all("all"),                 // one colour on every LED            0E E0|c
+        centreRing("centreRing"),   // centre + the four corners          0F 4c 4c
+        five("five"),               // five separate LEDs                 0F Ac Ac Ac Ac Ac
+        none("none");               // the effect brings its own colours (no colour step)
+
+        val label: String
+            get() = when (this) {
+                all -> "One colour"
+                centreRing -> "Centre + corners"
+                five -> "Five LEDs"
+                none -> "Effect's own colours"
+            }
+
+        val colourCount: Int
+            get() = when (this) {
+                all -> 1
+                centreRing -> 2
+                five -> 5
+                none -> 0
+            }
+
+        /** What each colour of this layout lights. */
+        fun slotLabel(k: Int): String = when (this) {
+            all -> "All LEDs"
+            centreRing, five -> BandProgramDecoder.ledLabel(k, colourCount)
+            none -> ""
+        }
+    }
+
+    fun isColourStep(s: ProgramStep): Boolean = s.title == "Solid colour" || s.title == "Per-LED colours"
+    fun isBuzz(s: ProgramStep): Boolean = s.title == "Vibration" || s.title == "No buzz"
+
+    /** The bytes of a colour step for a layout. Missing colours repeat the last one given. */
+    fun colourStep(layout: Layout, colours: List<Int>): ByteArray {
+        fun c(k: Int): Int = (if (k < colours.size) colours[k] else (colours.lastOrNull() ?: 0x1B)) and 0x1F
+        return when (layout) {
+            Layout.all -> byteArrayOf(0x0E, (0xE0 or c(0)).toByte())
+            Layout.centreRing -> byteArrayOf(0x0F, (0x40 or c(0)).toByte(), (0x40 or c(1)).toByte())
+            Layout.five -> byteArrayOf(0x0F) + ByteArray(5) { (0xA0 or c(it)).toByte() }
+            Layout.none -> ByteArray(0)
+        }
+    }
+
+    /** The leading colour step and the colours it carries. */
+    data class Colours(val step: ProgramStep, val layout: Layout?, val colours: List<Int>)
+
+    /**
+     * The leading colour step of the program, if it starts with one: its layout (null when it is a
+     * colour step of another shape, e.g. three colours or one single LED) and palette colours.
+     */
+    fun colours(hex: String): Colours? {
+        val loc = locate(hex) ?: return null
+        val all = steps(hex)
+        if (all.size <= 2 || !isColourStep(all[2])) return null
+        val s = all[2]
+        val body = loc.body
+        val list = ArrayList<Int>()
+        for (f in s.fields) if (f.kind == StepField.Kind.palette) list.add(body[s.start + f.offset].toInt() and 0x1F)
+        var layout: Layout? = null
+        if (s.title == "Solid colour") {
+            val field = (body[s.start + 1].toInt() and 0xFF) shr 5
+            if (field == 0 || field == 5 || field == 7) layout = Layout.all
+        } else if (list.size == 2) {
+            layout = Layout.centreRing
+        } else if (list.size == 5) {
+            layout = Layout.five
+        }
+        return Colours(s, layout, list)
+    }
+
+    /**
+     * Give the effect this colour layout: replaces the leading colour step, or adds one in front.
+     * `.none` removes it.
+     */
+    fun settingColours(hex: String, layout: Layout, colours: List<Int>): String? {
+        val new = colourStep(layout, colours)
+        val cur = colours(hex)
+        if (cur != null) return replacingStep(hex, cur.step, new)
+        if (new.isEmpty()) return HexUtils.canonicalHex(hex)
+        return insertingStep(hex, new, 2)
+    }
+
+    /** What moves the colours: the steps between the colour step and the trailing buzz. */
+    sealed class Motion {
+        object still : Motion()
+        object rotate : Motion()
+        object shuffle : Motion()
+        data class builtIn(val id: Int) : Motion()
+        class custom(val raw: ByteArray) : Motion() {
+            override fun equals(other: Any?): Boolean = other is custom && raw.contentEquals(other.raw)
+            override fun hashCode(): Int = raw.contentHashCode()
+        }
+
+        val bytes: ByteArray
+            get() = when (this) {
+                is still -> ByteArray(0)
+                is rotate -> byteArrayOf(0x30)
+                is shuffle -> byteArrayOf(0x31)
+                is builtIn -> byteArrayOf(0x48, (id and 0xFF).toByte())
+                is custom -> raw
+            }
+    }
+
+    private fun motionRange(hex: String): Pair<Int, Int>? {
+        val loc = locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        val all = steps(hex)
+        var from = 2
+        if (all.size > 2 && isColourStep(all[2])) from = all[2].start + all[2].length
+        var to = loc.bodyLength
+        val last = all.lastOrNull()
+        if (last != null && last.start >= from && isBuzz(last)) to = last.start
+        return Pair(from, maxOf(from, to))
+    }
+
+    fun motion(hex: String): Motion {
+        val loc = locate(hex) ?: return Motion.still
+        val r = motionRange(hex) ?: return Motion.still
+        val b = loc.body.copyOfRange(r.first, r.second)
+        if (b.isEmpty()) return Motion.still
+        if (b.size == 1 && (b[0].toInt() and 0xFF) == 0x30) return Motion.rotate
+        if (b.size == 1 && (b[0].toInt() and 0xFF) == 0x31) return Motion.shuffle
+        if (b.size == 2 && (b[0].toInt() and 0xFF) == 0x48) return Motion.builtIn(b[1].toInt() and 0xFF)
+        return Motion.custom(b)
+    }
+
+    fun settingMotion(hex: String, motion: Motion): String? {
+        val r = motionRange(hex) ?: return null
+        return replacingBody(hex, r.first, r.second, motion.bytes)
+    }
+
+    /** The trailing vibration pattern (0 = none, also when the program has no vibration byte). */
+    fun buzz(hex: String): Int {
+        val loc = locate(hex) ?: return 0
+        val last = steps(hex).lastOrNull() ?: return 0
+        if (last.start < 2 || !isBuzz(last) || last.length != 1) return 0
+        return loc.body[last.start].toInt() and 0x0F
+    }
+
+    fun settingBuzz(hex: String, pattern: Int): String? {
+        val loc = locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        val byte = byteArrayOf((0xB0 or (pattern and 0x0F)).toByte())
+        val last = steps(hex).lastOrNull()
+        if (last != null && last.start >= 2 && isBuzz(last) && last.length == 1) {
+            return replacingStep(hex, last, byte)
+        }
+        return insertingStep(hex, byte, loc.bodyLength)
+    }
+
+    // MARK: - Timing
+
+    data class Timing(
+        val startDelay: Int,   // 0...63, x 20 ms
+        val hold: Int,         // 0...3
+        val speed: Int,        // 0...3
+        val fade: Int,         // 0...3
+        val repeats: Int,      // 1...15
+    ) {
+        val frameMs: Int get() = stepMs[speed and 3]
+        val passMs: Int get() = frameMs * 30
+        val fadeMs: Int get() = holdMs[fade and 3]
+        val totalMs: Int get() = startDelay * 20 + passMs * maxOf(1, repeats) + fadeMs
+
+        val bytes: ByteArray
+            get() {
+                val b0 = ((hold and 3) shl 6) or (startDelay and 0x3F)
+                var b1 = ((speed and 3) shl 6) or ((fade and 3) shl 4) or (maxOf(1, minOf(15, repeats)))
+                if (b1 == 0) b1 = 1
+                return byteArrayOf(b0.toByte(), b1.toByte())
+            }
+
+        /** "plays 21 s" in words. */
+        val summary: String
+            get() = "${seconds(passMs * maxOf(1, repeats))} of light" +
+                (if (fadeMs > 0) " + ${seconds(fadeMs)} fade" else "") +
+                (if (startDelay > 0) ", starting after ${seconds(startDelay * 20)}" else "")
+
+        companion object {
+            val stepMs: List<Int> = listOf(50, 100, 250, 500)
+            val holdMs: List<Int> = listOf(0, 500, 1000, 2000)
+        }
+    }
+
+    fun timing(hex: String): Timing? {
+        val loc = locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        val b0 = loc.body[0].toInt() and 0xFF
+        val b1 = loc.body[1].toInt() and 0xFF
+        if (b1 == 0) {   // the band's defaults: 100 ms frames, once, no fade
+            return Timing(startDelay = b0 and 0x3F, hold = b0 shr 6, speed = 1, fade = 0, repeats = 1)
+        }
+        return Timing(
+            startDelay = b0 and 0x3F, hold = b0 shr 6, speed = b1 shr 6,
+            fade = (b1 shr 4) and 3, repeats = maxOf(1, b1 and 0x0F),
+        )
+    }
+
+    fun settingTiming(hex: String, t: Timing): String? {
+        val loc = locate(hex) ?: return null
+        if (loc.bodyLength < 2) return null
+        return replacingBody(hex, 0, 2, t.bytes)
+    }
+
+    // MARK: - Range (the CC record) and channel
+
+    enum class Reach(val rawValue: String) {
+        everyone("everyone"),   // CC 04 00 01 00 80: every band in Bluetooth range
+        close("close"),         // CC 03 00 01 00: only a band held right at the transmitter
+        plain("plain");         // no CC record: the band's own default range
+
+        val label: String
+            get() = when (this) {
+                everyone -> "Every band in range"
+                close -> "Only a band held close"
+                plain -> "No wake record"
+            }
+
+        val bytes: ByteArray
+            get() = when (this) {
+                everyone -> byteArrayOf(0xCC.toByte(), 0x04, 0x00, 0x01, 0x00, 0x80.toByte())
+                close -> byteArrayOf(0xCC.toByte(), 0x03, 0x00, 0x01, 0x00)
+                plain -> ByteArray(0)
+            }
+    }
+
+    fun reach(hex: String): Reach {
+        val recs = records(hex) ?: return Reach.plain
+        for (r in recs) {
+            if (r.type == 0xE9) break
+            if (r.type == 0xCC) {
+                if (r.value.size >= 4 && (r.value[3].toInt() and 0xFF) >= 0x80) return Reach.everyone
+                return Reach.close
+            }
+        }
+        return Reach.plain
+    }
+
+    fun settingReach(hex: String, reach: Reach): String? {
+        val recs = records(hex) ?: return null
+        val effectAt = recs.indexOfFirst { it.type == 0xE9 }.let { if (it < 0) recs.size else it }
+        val kept = ArrayList<RawRecord>()
+        recs.forEachIndexed { i, r -> if (!(r.type == 0xCC && i < effectAt)) kept.add(r) }
+        val b = reach.bytes
+        if (b.isNotEmpty()) {
+            kept.add(0, RawRecord(b[0].toInt() and 0xFF, b[1].toInt() and 0xFF, b.copyOfRange(2, b.size)))
+        }
+        return join(kept)
+    }
+
+    /** The channel marker in front of the effect: 1...3 (E1/E2/E3 00) or 0 for none. */
+    fun channel(hex: String): Int {
+        val recs = records(hex) ?: return 0
+        for (r in recs) {
+            if (r.type == 0xE9) break
+            if (r.type in 0xE1..0xE3 && r.value.isEmpty()) return r.type - 0xE0
+        }
+        return 0
+    }
+
+    fun settingChannel(hex: String, channel: Int): String? {
+        val recs = records(hex) ?: return null
+        val effectAt = recs.indexOfFirst { it.type == 0xE9 }.let { if (it < 0) recs.size else it }
+        val kept = ArrayList<RawRecord>()
+        recs.forEachIndexed { i, r -> if (!(r.type in 0xE1..0xE3 && r.value.isEmpty() && i < effectAt)) kept.add(r) }
+        if (channel in 1..3) {
+            val at = kept.indexOfFirst { it.type == 0xE9 }.let { if (it < 0) kept.size else it }
+            kept.add(at, RawRecord(0xE0 + channel, 0, ByteArray(0)))
+        }
+        return join(kept)
+    }
+
+    // MARK: - Building from nothing
+
+    /**
+     * A complete packet from the simple choices. Always a packet the band plays (checked for every
+     * layout x motion on the band firmware; see BandBlocks).
+     */
+    fun compose(
+        layout: Layout,
+        colours: List<Int>,
+        motion: Motion,
+        buzz: Int,
+        timing: Timing,
+        reach: Reach,
+        channel: Int,
+    ): String {
+        var body = timing.bytes
+        body += colourStep(layout, colours)
+        body += motion.bytes
+        body += byteArrayOf((0xB0 or (buzz and 0x0F)).toByte())
+        var b = byteArrayOf(0x83.toByte(), 0x01)
+        b += reach.bytes
+        if (channel in 1..3) b += byteArrayOf((0xE0 + channel).toByte(), 0x00)
+        b += byteArrayOf(0xE9.toByte(), minOf(body.size, maxBody).toByte())
+        b += body.copyOfRange(0, minOf(body.size, maxBody))
+        return HexUtils.bytesToHex(b).uppercase()
+    }
+}
+
+// MARK: - What the band will do
+
+/**
+ * The verdict on a packet, from the same engine that draws the preview (the band firmware's own
+ * frames): will the band play it, and what will be seen.
+ */
+data class BandCheck(
+    val level: Level,
+    /** One short line: "Band plays this · 21 s · moves" / "Band ignores this: …". */
+    val headline: String,
+    /** Extra facts and cautions, each one line. */
+    val notes: List<String>,
+    val plays: Boolean,
+    val lit: Boolean,
+    val moves: Boolean,
+    val buzzes: Boolean,
+    val durationMs: Int,
+) {
+    enum class Level(val rawValue: String) { ok("ok"), warn("warn"), bad("bad") }
+
+    companion object {
+        fun check(hexRaw: String, wakeAll: Boolean = true): BandCheck {
+            val hex = HexUtils.canonicalHex(hexRaw)
+            fun bad(line: String, notes: List<String> = emptyList()): BandCheck =
+                BandCheck(Level.bad, line, notes, plays = false, lit = false, moves = false, buzzes = false, durationMs = 0)
+
+            if (hex.isEmpty()) return bad("Nothing to send yet")
+            val recs = BandComposer.records(hex)
+                ?: return bad("Not a band packet", listOf("A band only reads packets that start 83 01."))
+            val notes = ArrayList<String>()
+            HexUtils.legacyAdvertiseRejectReason(hex)?.let { reject ->
+                return bad("Too long to transmit", listOf(reject, "Remove a step or the wake record."))
+            }
+            // A record whose length runs past the end of the packet.
+            for (r in recs) {
+                if ((r.lengthByte and 0x1F) != r.value.size) {
+                    return bad(
+                        "Band ignores this: a record is cut short",
+                        listOf("Record %02X says %d bytes but only %d follow.".format(r.type, r.lengthByte and 0x1F, r.value.size)),
+                    )
+                }
+            }
+            val loc = BandComposer.locate(hex)
+                ?: return BandCheck(
+                    Level.warn, "No light effect in this packet",
+                    listOf("It carries no E9 record, so the LEDs do not change."),
+                    plays = false, lit = false, moves = false, buzzes = false, durationMs = 0,
+                )
+            val body = loc.body
+            if (body.size < 3) return bad("Band ignores this: the effect has no program", listOf("Add a colour step."))
+            if (body.size - 2 > 28) {
+                return bad(
+                    "Band ignores this: the program is too long",
+                    listOf("${body.size - 2} program bytes; the band takes 28 at most."),
+                )
+            }
+            val tl = BandFrameGenerator.timeline(body)
+                ?: return bad(
+                    "Band ignores this: it cannot read the program",
+                    listOf("A step is malformed — check the last step you changed."),
+                )
+            val lit = (tl.main + tl.fade).any { f -> f.leds.any { !it.isOff } }
+            val steps = BandProgramDecoder.explain(body)
+            val buzzes = steps.any { it.title == "Vibration" }
+            val reach = BandComposer.reach(hex)
+            if (reach == BandComposer.Reach.close) {
+                notes.add(
+                    if (wakeAll) "Close-range wake record: WAKE ALL BANDS (Settings) widens it when sending."
+                    else "Close-range wake record: only a band held right at the transmitter reacts.",
+                )
+            }
+            if (steps.any { it.title == "Band match" }) {
+                notes.add("Has a band-match step: only specific bands continue past it.")
+            }
+            val seconds = BandComposer.seconds(tl.totalMs)
+            if (!lit) {
+                if (buzzes) {
+                    return BandCheck(
+                        Level.warn, "Band buzzes, LEDs stay dark", notes,
+                        plays = true, lit = false, moves = false, buzzes = true, durationMs = tl.totalMs,
+                    )
+                }
+                return BandCheck(
+                    Level.bad, "Band plays it, but every LED stays dark",
+                    notes + listOf("Add a colour step, or pick a different built-in effect."),
+                    plays = true, lit = false, moves = false, buzzes = false, durationMs = tl.totalMs,
+                )
+            }
+            var line = "Band plays this · " + seconds + (if (tl.animates) " · moves" else " · steady")
+            if (buzzes) line += " · buzz"
+            return BandCheck(
+                if (notes.isEmpty()) Level.ok else Level.warn, line, notes,
+                plays = true, lit = true, moves = tl.animates, buzzes = buzzes, durationMs = tl.totalMs,
+            )
+        }
+    }
+}
