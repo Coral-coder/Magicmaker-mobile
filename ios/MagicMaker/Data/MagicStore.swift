@@ -570,6 +570,11 @@ final class MagicStore: ObservableObject {
     private var libraryIndexByHex: [String: Int] = [:]
     private var transmitCache: [MagicPacket]?
     private var learnedCache: [MagicPacket]?
+    // The TX tab's favourites, folders and show playlist as read from the preferences; nil
+    // until first asked for and after the preferences were restored from a file.
+    private var favouriteCache: Set<String>?
+    private var folderCache: [String: String]?
+    private var playlistCache: [PlaylistEntry]?
 
     // A bulk import sorts the library once at the end instead of after every row.
     private var deferLibrarySort = false
@@ -1060,6 +1065,146 @@ final class MagicStore: ObservableObject {
         learnedRaw[index].label = newLabel
         save()
         bumpRevision()
+    }
+
+    // MARK: - Favourites, folders and the show playlist (TX tab)
+
+    // Kept in the preferences under plain keys, so they travel with the library file like the
+    // other settings: favourites as canonical hexes, folders as "HEX|folder name", the playlist
+    // as one JSON string.
+    private static let favouritesKey = "tx_favourite_hexes"
+    private static let foldersKey = "tx_packet_folders"
+    private static let playlistKey = "tx_show_playlist_json"
+    /// The longest folder name kept (characters).
+    static let maxFolderName = 24
+
+    /// Canonical hexes of the packets starred as favourites.
+    func favouriteHexes() -> Set<String> {
+        if let cached = favouriteCache { return cached }
+        var out = Set<String>()
+        for hex in defaults.stringArray(forKey: Self.favouritesKey) ?? [] {
+            let key = Self.canonical(hex)
+            if !key.isEmpty { out.insert(key) }
+        }
+        favouriteCache = out
+        return out
+    }
+
+    func isFavourite(hex: String) -> Bool {
+        favouriteHexes().contains(Self.canonical(hex))
+    }
+
+    func setFavourite(hex: String, _ on: Bool) {
+        let key = Self.canonical(hex)
+        if key.isEmpty { return }
+        var next = favouriteHexes()
+        if on {
+            if !next.insert(key).inserted { return }
+        } else {
+            if next.remove(key) == nil { return }
+        }
+        favouriteCache = next
+        defaults.set(next.sorted(), forKey: Self.favouritesKey)
+        save()
+        bumpRevision()
+    }
+
+    /// The folder of each packet that is in one, by canonical hex.
+    func packetFolders() -> [String: String] {
+        if let cached = folderCache { return cached }
+        var out: [String: String] = [:]
+        for line in defaults.stringArray(forKey: Self.foldersKey) ?? [] {
+            guard let bar = line.firstIndex(of: "|") else { continue }
+            let key = Self.canonical(String(line[..<bar]))
+            let name = Self.folderName(String(line[line.index(after: bar)...]))
+            if key.isEmpty || name.isEmpty { continue }
+            out[key] = name
+        }
+        folderCache = out
+        return out
+    }
+
+    /// The folders in use, by name (a folder exists while a packet is in it).
+    func folderNames() -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for name in packetFolders().values where seen.insert(name).inserted {
+            out.append(name)
+        }
+        return out.sorted { (a: String, b: String) -> Bool in
+            a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+    }
+
+    func folder(ofHex hex: String) -> String? {
+        packetFolders()[Self.canonical(hex)]
+    }
+
+    /// Puts the packet in `folder` (a name that only differs in case from an existing folder
+    /// means that folder), or takes it out of its folder when `folder` is nil or blank.
+    func setFolder(hex: String, folder: String?) {
+        let key = Self.canonical(hex)
+        if key.isEmpty { return }
+        var next = packetFolders()
+        var name = Self.folderName(folder ?? "")
+        if let existing = next.values.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            name = existing
+        }
+        if name.isEmpty {
+            if next.removeValue(forKey: key) == nil { return }
+        } else {
+            if next[key] == name { return }
+            next[key] = name
+        }
+        folderCache = next
+        var lines: [String] = []
+        for (hexKey, folderName) in next {
+            lines.append(hexKey + "|" + folderName)
+        }
+        defaults.set(lines.sorted(), forKey: Self.foldersKey)
+        save()
+        bumpRevision()
+    }
+
+    /// A folder name as it is kept: one line, trimmed, at most `maxFolderName` characters.
+    static func folderName(_ raw: String) -> String {
+        // "|" parts the hex from the name where the folders are kept; runs of spaces become one.
+        let words: [Substring] = raw.replacingOccurrences(of: "|", with: " ")
+            .split(whereSeparator: { (ch: Character) -> Bool in ch.isWhitespace })
+        let line: String = words.joined(separator: " ")
+        return String(line.prefix(maxFolderName)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The show playlist: effects played in order, each with its own time (TxEngine plays it).
+    func playlist() -> [PlaylistEntry] {
+        if let cached = playlistCache { return cached }
+        let text: String = defaults.string(forKey: Self.playlistKey) ?? ""
+        let list: [PlaylistEntry] = EffectPlaylist.decode(text.isEmpty ? nil : Data(text.utf8))
+        playlistCache = list
+        return list
+    }
+
+    func savePlaylist(_ list: [PlaylistEntry]) {
+        let kept: [PlaylistEntry] = Array(list.prefix(EffectPlaylist.limit))
+        if kept == playlist() { return }
+        playlistCache = kept
+        if let data = EffectPlaylist.encode(kept), let text = String(data: data, encoding: .utf8) {
+            defaults.set(text, forKey: Self.playlistKey)
+        }
+        save()
+        bumpRevision()
+    }
+
+    /// Adds an effect at the end of the playlist. Returns why it was refused, or nil.
+    @discardableResult
+    func addToPlaylist(label: String, hex: String, seconds: Int = EffectPlaylist.defaultSeconds) -> String? {
+        let canonical = HexUtils.canonicalHex(hex)
+        if canonical.isEmpty { return "Nothing to add" }
+        if let reason = HexUtils.legacyAdvertiseRejectReason(canonical) { return reason }
+        let before: [PlaylistEntry] = playlist()
+        if before.count >= EffectPlaylist.limit { return "Playlist is full (\(EffectPlaylist.limit))" }
+        savePlaylist(EffectPlaylist.adding(before, label: label, hex: canonical, seconds: seconds))
+        return nil
     }
 
     /// Bulk-imports hexes (for example every distinct packet of a saved log): classified
@@ -1936,6 +2081,9 @@ final class MagicStore: ObservableObject {
         if let uiSettings = state.uiSettings {
             restorePrefs(uiSettings, overwrite: overwritePrefs)
         }
+        favouriteCache = nil
+        folderCache = nil
+        playlistCache = nil
     }
 
     private func highestPacketId() -> Int64 {

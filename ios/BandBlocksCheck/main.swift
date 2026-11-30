@@ -429,6 +429,378 @@ do {
     let mask = BandFaceRender.mask(gray: pix, alpha: [], width: 100, height: 100)
     expect(mask.count == n * n && mask[(n / 2) * n + n / 2] > 200 && mask[0] == 0, "mask from a picture")
 }
+// 17. Tune the show: the options are honoured, the default changes nothing, and whatever is
+// switched off the generator still returns something the band plays and lights.
+do {
+    struct Seeded: RandomNumberGenerator {
+        var s: UInt64
+        mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s }
+    }
+    func make(_ o: BandShowOptions, _ n: Int, seed: UInt64 = 0x1234567887654321) -> [(label: String, hex: String)] {
+        var rng = Seeded(s: seed)
+        var out: [(label: String, hex: String)] = []
+        for _ in 0..<n {
+            let made = BandShowGenerator.next(o, using: &rng)
+            let v = BandCheck.check(made.hex)
+            expect(v.plays && v.lit, "tuned show \(made.label) \(made.hex): \(v.headline)")
+            expect(HexUtils.legacyAdvertiseRejectReason(made.hex) == nil, "tuned show fits: \(made.hex)")
+            out.append(made)
+        }
+        return out
+    }
+    /// Every palette entry the program names in a colour step.
+    func paletteUsed(_ hex: String) -> [Int] {
+        guard let loc = BandComposer.locate(hex) else { return [] }
+        var out: [Int] = []
+        for s in BandComposer.steps(hex) where s.start >= 2 && BandComposer.isColourStep(s) {
+            for f in s.fields where f.kind == .palette { out.append(Int(loc.body[s.start + f.offset]) & 0x1F) }
+        }
+        return out
+    }
+    let all = BandShowOptions.all
+    expect(all.isEverything && all.summary == "Everything", "the default allows everything")
+    // Nothing restricted: exactly what the generator made before there were options.
+    var r1 = Seeded(s: 77), r2 = Seeded(s: 77)
+    for _ in 0..<60 {
+        let a = BandShowGenerator.next(using: &r1), b = BandShowGenerator.next(all, using: &r2)
+        expect(a.hex == b.hex && a.label == b.label, "default options change nothing")
+    }
+    // The flashing lists are real ids / names and cover every name that says so.
+    for id in BandShowOptions.flashingBuiltIns { expect(BandBlocks.builtIn(id) != nil, "flashing built-in \(id) exists") }
+    for name in BandShowOptions.flashingRecipes { expect(BandBlocks.recipes.contains { $0.name == name }, "flashing recipe \(name) exists") }
+    func saysFlash(_ name: String) -> Bool { return BandShowOptions.flashingWords.contains { name.lowercased().contains($0) } }
+    for b in BandBlocks.builtIns where saysFlash(b.name) { expect(BandShowOptions.isFlashing(builtIn: b.id), "\(b.name) is listed as flashing") }
+    for r in BandBlocks.recipes where saysFlash(r.name) { expect(BandShowOptions.isFlashing(recipe: r.name), "\(r.name) is listed as flashing") }
+    let strobe = BandComposer.compose(layout: .all, colours: [0x1B], motion: .custom([0xD1, 0x3D, 0x07, 0x01, 0xD0, 0x37, 0xF0]), buzz: 0,
+                                      timing: BandComposer.Timing(startDelay: 0, hold: 0, speed: 0, fade: 0, repeats: 2), reach: .plain, channel: 1)
+    expect(BandShowOptions.flashes(strobe), "the engine sees the strobe flash")
+    expect(!BandShowOptions.flashes("8301E100E90500250EFBB0"), "a steady colour does not flash")
+    expect(!BandShowOptions.flashes("8301E100E90A00250FB5B2B9B6A430B0"), "rotating colours do not flash")
+    // No flashing.
+    var calm = all; calm.noFlashing = true
+    var calmNames = Set<String>()
+    for made in make(calm, 300) {
+        expect(!BandShowOptions.flashes(made.hex), "no flashing: \(made.label) \(made.hex)")
+        let name = String(made.label.dropFirst(6).split(separator: "·").first ?? "").trimmingCharacters(in: .whitespaces)
+        calmNames.insert(name)
+        for r in BandShowOptions.flashingRecipes { expect(name != r && name != r + " + RGB", "no flashing left out \(r): \(made.label)") }
+        if case .builtIn(let id) = BandComposer.motion(made.hex) { expect(!BandShowOptions.isFlashing(builtIn: id), "no flashing built-in: \(made.label)") }
+        if let site = BandCall.site(made.hex) { expect(!BandShowOptions.isFlashing(builtIn: site.id), "no flashing call: \(made.label)") }
+    }
+    expect(calmNames.count > 15, "a calm show is still varied (\(calmNames.count))")
+    // Only one kind.
+    for made in make(all.kindsOnly([.scenes]), 60) { expect(BandScenes.scenes(made.hex) != nil, "only scenes: \(made.label) \(made.hex)") }
+    for made in make(all.kindsOnly([.steady]), 40) { expect(BandComposer.motion(made.hex) == .still, "only steady: \(made.label)") }
+    for made in make(all.kindsOnly([.arrange]), 40) {
+        let m = BandComposer.motion(made.hex)
+        expect(m == .rotate || m == .shuffle, "only rotate / shuffle: \(made.label)")
+    }
+    for made in make(all.kindsOnly([.builtIn]), 80) {
+        if case .builtIn = BandComposer.motion(made.hex) {} else { expect(false, "only built-ins: \(made.label) \(made.hex)") }
+        expect(BandComposer.customColours(made.hex).isEmpty, "RGB off: \(made.label)")
+    }
+    for made in make(all.kindsOnly([.recipe]), 80) {
+        if case .custom(let b) = BandComposer.motion(made.hex) {
+            expect(BandBlocks.recipes.contains { $0.bytes == b }, "only parameter motions: \(made.label)")
+        } else { expect(false, "only parameter motions: \(made.label) \(made.hex)") }
+    }
+    for made in make(all.kindsOnly([.knob]), 80) { expect(BandCall.site(made.hex) != nil, "only knobs: \(made.label)") }
+    var anyRGB = 0
+    for made in make(all.kindsOnly([.steady, .rgb]), 80) where !BandComposer.customColours(made.hex).isEmpty { anyRGB += 1 }
+    expect(anyRGB > 3, "RGB shows up when allowed (\(anyRGB))")
+    // Only your colours: every colour named is one of them, no RGB, no built-in with its own colours.
+    for pal in [[0x15, 0x04], [0x1B], [0x19], [0x00, 0x08, 0x10, 0x16, 0x19, 0x1C]] {
+        var o = all; o.palette = pal
+        expect(o.restrictsColours && o.allowedColours == pal, "palette kept")
+        var kindsSeen = Set<String>()
+        for made in make(o, 250) {
+            let used = paletteUsed(made.hex)
+            expect(!used.isEmpty && used.allSatisfy { pal.contains($0) }, "only your colours \(pal): \(made.label) \(made.hex)")
+            expect(BandComposer.customColours(made.hex).isEmpty, "no RGB with only your colours: \(made.label)")
+            if let site = BandCall.site(made.hex), let b = BandBlocks.builtIn(site.id) {
+                expect(b.usesColours && !BandShowOptions.colourAddingBuiltIns.contains(b.id), "no own-colour built-in: \(made.label)")
+            }
+            expect(o.staysInColours(made.hex), "the band shows no other colour: \(made.label) \(made.hex)")
+            if pal == [0x15, 0x04], let tl = BandFrameGenerator.timeline(fromHex: made.hex) {
+                expect(tl.main.allSatisfy { f in f.leds.allSatisfy { $0.g == 0 } }, "red and blue only: no green anywhere \(made.hex)")
+            }
+            kindsSeen.insert(String(made.label.dropFirst(6).split(separator: "·").first ?? ""))
+        }
+        expect(kindsSeen.count > 10, "a show in your colours is still varied (\(kindsSeen.count))")
+    }
+    // How fast.
+    for speeds in [[3], [0], [1, 2]] {
+        var o = all; o.speeds = speeds
+        var seen = Set<Int>()
+        for made in make(o, 80) {
+            let sp = BandComposer.timing(made.hex)?.speed ?? -1
+            expect(speeds.contains(sp), "speed \(sp) not in \(speeds): \(made.label)")
+            seen.insert(sp)
+        }
+        expect(seen.count == speeds.count, "every allowed speed is used \(speeds)")
+    }
+    // Everything switched off, and combinations that leave nothing: steady, in the allowed colours.
+    var none = all.kindsOnly([]); none.palette = [0x04, 0x15]; none.speeds = [2]
+    for made in make(none, 30) {
+        expect(BandComposer.motion(made.hex) == .still, "nothing allowed falls back to steady: \(made.label)")
+        expect(paletteUsed(made.hex).allSatisfy { [0x04, 0x15].contains($0) } && BandComposer.timing(made.hex)?.speed == 2, "fallback keeps colours and speed")
+    }
+    var odd = all.kindsOnly([.rgb]); odd.noFlashing = true
+    for made in make(odd, 20) { expect(BandComposer.motion(made.hex) == .still, "RGB alone is steady: \(made.label)") }
+    var tight = all.kindsOnly([.builtIn, .knob, .recipe, .scenes]); tight.noFlashing = true; tight.palette = [0x12]; tight.speeds = [0]
+    for made in make(tight, 120) {
+        expect(!BandShowOptions.flashes(made.hex) && paletteUsed(made.hex).allSatisfy { $0 == 0x12 }, "tight options: \(made.label) \(made.hex)")
+    }
+    // The switches.
+    var o = all.setting(.scenes, false)
+    expect(!o.allows(.scenes) && o.allows(.steady) && !o.isEverything && o.setting(.scenes, true) == all, "a kind switches off and on")
+    o = all.togglingColour(0x15)
+    expect(o.palette == [0x15] && o.togglingColour(0x04).palette == [0x04, 0x15] && o.togglingColour(0x15) == all, "colours toggle")
+    expect(all.togglingColour(0x1D) == all && all.togglingColour(-1) == all, "only visible colours can be picked")
+    o = all.togglingSpeed(0)
+    expect(o.allowedSpeeds == [1, 2, 3] && o.togglingSpeed(0) == all, "speeds toggle")
+    var last = all; last.speeds = [2]
+    expect(last.togglingSpeed(2) == last, "the last speed stays on")
+    if let data = try? JSONEncoder().encode(tight), let back = try? JSONDecoder().decode(BandShowOptions.self, from: data) {
+        expect(back == tight, "options survive saving")
+    } else { expect(false, "options encode") }
+    expect(tight.summary.contains("no flashing") && tight.summary.contains("1 colour"), "summary: \(tight.summary)")
+}
+// 18. Gradients as colours: your gradient A / B read back from the engine's parameters, set
+// through one `29` step that never grows, and every selector value has its colours.
+do {
+    let travelling = BandBlocks.looks.first { $0.name == "Your gradient, travelling" }?.hex ?? ""
+    expect(BandComposer.gradient(travelling, 0) == [0x15, 0x12, 0x19, 0x16, 0x04], "the look's gradient A: \(BandComposer.gradient(travelling, 0))")
+    expect(BandComposer.gradientColours(travelling, selector: 0xFF) == [0x15, 0x12, 0x19, 0x16, 0x04], "selector FF shows gradient A")
+    expect(BandComposer.gradient("8301E90500250EFBB0", 0) == [0x1D, 0x1D, 0x1D, 0x1D, 0x1D], "an unset gradient is five 'off' entries")
+    expect(BandComposer.gradient("8301E90500250EFBB0", 2).isEmpty && BandComposer.gradient("83", 0).isEmpty, "no such gradient")
+    for base in ["8301E90900250FB5B2B9B6A4B0", "8301E90500250EFBB0", "8301E90500254897B0", "8301E90600250F5B55B0", travelling,
+                 "8301CC0400010080E100E90700250EE848A2B0"] {
+        for which in 0..<2 {
+            let first = which == 0 ? 0x1A : 0x1F
+            var hex = base
+            var sizes: [Int] = []
+            for cols in [[0x04, 0x15, 0x19, 0x12, 0x08], [0x16, 0x00, 0x1D, 0x1C, 0x0A], [0x15, 0x04, 0x19], [0x02], [0x1B, 0x15, 0x04, 0x12, 0x19]] {
+                guard let e = BandComposer.settingGradient(hex, which, cols) else { expect(false, "gradient nil \(base) \(which) \(cols)"); continue }
+                expect(BandComposer.gradient(e, which) == cols, "gradient \(which) reads back \(cols) in \(e)")
+                if let loc = BandComposer.locate(e), let p = BandEngine.parameters(body: loc.body) {
+                    expect(Array(p[first..<(first + cols.count)]) == cols, "the engine's parameters hold gradient \(which): \(e)")
+                } else { expect(false, "gradient packet not read: \(e)") }
+                if HexUtils.legacyAdvertiseRejectReason(e) == nil { expect(BandCheck.check(e).plays == BandCheck.check(base).plays, "still plays with a gradient: \(e)") }
+                expect(BandComposer.gradientColours(e, selector: which == 0 ? 0xFF : 0xFE) == cols, "selector shows it")
+                // The other gradient, the colours and the buzz are untouched.
+                expect(BandComposer.gradient(e, 1 - which) == BandComposer.gradient(hex, 1 - which), "the other gradient stays")
+                expect(BandComposer.colours(e)?.colours == BandComposer.colours(base)?.colours && BandComposer.buzz(e) == BandComposer.buzz(base), "colours and buzz stay")
+                sizes.append(e.count)
+                hex = e
+            }
+            // Same number of colours: the packet does not grow.
+            guard let again = BandComposer.settingGradient(hex, which, [0x01, 0x02, 0x03, 0x04, 0x05]) else { expect(false, "gradient again nil"); continue }
+            expect(again.count == hex.count && again.count == sizes[0] && sizes[1] == sizes[0], "setting a gradient twice does not grow the packet")
+            expect(BandComposer.steps(again).filter { $0.title == "Gradient palette" }.count == BandComposer.steps(base).filter { $0.title == "Gradient palette" }.count + (base == travelling && which == 0 ? 0 : 1), "one 29 step per gradient: \(again)")
+        }
+    }
+    // Both in one packet, and using it: gradient 1 reads your gradient A and the LEDs show its colours.
+    if let a = BandComposer.settingGradient("8301E100E90500250EFBB0", 0, [0x15, 0x15, 0x15, 0x15, 0x15]),
+       let b = BandComposer.settingGradient(a, 1, [0x04, 0x12]) {
+        expect(BandComposer.gradient(b, 0) == [0x15, 0x15, 0x15, 0x15, 0x15] && BandComposer.gradient(b, 1) == [0x04, 0x12], "A and B together: \(b)")
+        if let sel = BandMotion.setting(b, 0x0E, to: 0xFF), let s1 = BandMotion.setting(sel, 0x10, to: 0x0C),
+           let tl = BandFrameGenerator.timeline(fromHex: s1), let red = BandEngine.paletteColour(0x15) {
+            expect(tl.main.first?.leds.first == red, "the centre LED shows gradient A's colour: \(s1)")
+        } else { expect(false, "gradient use nil") }
+    } else { expect(false, "two gradients nil") }
+    expect(BandComposer.settingGradient("8301E90500250EFBB0", 0, []) == nil && BandComposer.settingGradient("8301E90500250EFBB0", 0, [1, 2, 3, 4, 5, 6]) == nil
+           && BandComposer.settingGradient("8301E90500250EFBB0", 0, [0x1E]) == nil && BandComposer.settingGradient("8301E90500250EFBB0", 2, [1]) == nil, "bad gradients refused")
+    // Selectors: every option of parameter 0E has colours.
+    for o in BandParams.options(0x0E) {
+        if o.value == 0x7F {
+            expect(BandComposer.gradientColours(travelling, selector: o.value) == nil, "the RGB gradient is not palette entries")
+            continue
+        }
+        let cols = BandComposer.gradientColours(travelling, selector: o.value) ?? []
+        expect(!cols.isEmpty && cols.allSatisfy { $0 >= 0 && $0 <= 0x1D }, "selector \(o.label) has colours")
+        if o.value & 0x80 != 0 && o.value < 0xFE { expect(cols == (BandEngine.builtInGradient(o.value & 0x7F) ?? []), "built-in gradient \(o.value & 0x7F)") }
+    }
+    expect(BandComposer.gradientColours(travelling, selector: 0x00)?.count == 30, "the whole palette is 30 entries")
+    expect(BandComposer.rgbGradient("8301E90500250EFBB0").count == 3, "the RGB gradient has three colours until set")
+    let rgbG = BandComposer.rgbGradient("8301E90C00250EFB2806FF000000FF00")
+    expect(rgbG.count == 2 && rgbG.first == [0xFF, 0, 0] && rgbG.last == [0, 0xFF, 0], "an RGB gradient reads back: \(rgbG)")
+}
+// 19. Patterns as cells: a bit pattern reads as on/off steps in the engine's bit order, toggling
+// a cell flips exactly that step of what the band plays, and a value list sets one level.
+do {
+    let t = BandComposer.Timing(startDelay: 0, hold: 0, speed: 1, fade: 0, repeats: 1)
+    func lit(_ hex: String) -> [Bool] {
+        return BandFrameGenerator.timeline(fromHex: hex)?.main.map { f in f.leds.contains { !$0.isOff } } ?? []
+    }
+    guard let flash = BandBlocks.recipes.first(where: { $0.name == "Flash pattern" }) else { expect(false, "no Flash pattern recipe"); exit(1) }
+    // 8 steps over 0.8 s, 100 ms frames: frame j shows step j % 8.
+    let base = BandComposer.compose(layout: .all, colours: [0x15], motion: .custom(flash.bytes), buzz: 2, timing: t, reach: .plain, channel: 1)
+    let bits = BandPattern.bits(base, 0)
+    expect(bits == [true, false, true, false, true, false, true, false], "Flash pattern is AA: \(bits)")
+    let before = lit(base)
+    expect(before.count == 30 && (0..<30).allSatisfy { before[$0] == bits[$0 % 8] }, "the band plays the pattern step by step")
+    for step in 0..<8 {
+        guard let e = BandPattern.togglingBit(base, 0, step) else { expect(false, "toggle nil \(step)"); continue }
+        var want = bits; want[step].toggle()
+        expect(BandPattern.bits(e, 0) == want, "cell \(step) flipped: \(BandPattern.bits(e, 0))")
+        let after = lit(e)
+        expect(after.count == 30 && (0..<30).allSatisfy { after[$0] == (($0 % 8 == step) ? !before[$0] : before[$0]) }, "toggling cell \(step) flips exactly that step: \(e)")
+        expect(e.count == base.count && BandComposer.buzz(e) == 2, "a knob's pattern byte is edited in place: \(e)")
+        expect(BandPattern.togglingBit(e, 0, step) == base, "toggling twice is back where it was")
+    }
+    expect(BandPattern.togglingBit(base, 0, 8) == nil && BandPattern.togglingBit(base, 0, -1) == nil && BandPattern.togglingBit(base, 2, 0) == nil, "no such cell")
+    // A plain program: brightness follows bit pattern 1 (16 steps over 1.6 s), cells written as D0 steps.
+    var own = BandComposer.compose(layout: .all, colours: [0x04], motion: .custom([0xD0, 0x37, 0xE8, 0xD0, 0x51, 0x08]), buzz: 0, timing: t, reach: .plain, channel: 1)
+    expect(BandPattern.bits(own, 0) == [Bool](repeating: false, count: 16) && !lit(own).contains(true), "an empty pattern is dark")
+    var want = [Bool](repeating: false, count: 16)
+    for step in [0, 3, 8, 9, 15] {
+        guard let e = BandPattern.togglingBit(own, 0, step) else { expect(false, "own toggle nil \(step)"); continue }
+        want[step] = true
+        own = e
+        expect(BandPattern.bits(own, 0) == want, "own pattern after \(step): \(BandPattern.bits(own, 0))")
+        let now = lit(own)
+        expect(now.count == 30 && (0..<30).allSatisfy { now[$0] == want[$0 % 16] }, "the band plays the edited pattern: \(own)")
+    }
+    let grown = own.count
+    if let e = BandPattern.togglingBit(own, 0, 1), let f = BandPattern.togglingBit(e, 0, 2) {
+        expect(f.count == grown, "more cells in a byte already written do not grow the packet")
+    } else { expect(false, "own toggle again nil") }
+    // The second pattern has its own bytes: editing it leaves the first alone.
+    if let e = BandPattern.togglingBit(own, 1, 5) {
+        expect(BandPattern.bits(e, 0) == want && BandPattern.bits(e, 1)[5] && BandPattern.bits(e, 1).filter { $0 }.count == 1, "pattern 2 is separate")
+    } else { expect(false, "pattern 2 toggle nil") }
+    // The pieces: bit order, where a step lives, what is editable.
+    let idle = BandEngine.defaultParameters
+    expect(BandPattern.bitMask(0) == 0x80 && BandPattern.bitMask(7) == 0x01 && BandPattern.bitMask(8) == 0x80, "first step is the top bit")
+    expect(BandPattern.length(idle, 0) == 16 && BandPattern.dataParam(idle, 0, 0) == 0x28 && BandPattern.dataParam(idle, 0, 8) == 0x29, "pattern 1 lives at 28")
+    expect(BandPattern.dataParam(idle, 1, 0) == 0x2A && BandPattern.dataParam(idle, 2, 1) == 0x25 && BandPattern.dataParam(idle, 3, 0) == 0x28, "the other pointers")
+    expect(BandPattern.editable(idle, 0, 47) && !BandPattern.editable(idle, 0, 48), "only the free pattern bytes are editable")
+    expect(BandPattern.driver(0) == 0x68 && BandPattern.driver(3) == 0x6E && BandPattern.speedParam(2) == 0x53 && BandPattern.lengthParam(1) == 0x0B, "the sequence's parameters")
+    // Value list 1: four levels, brightness follows it in hard steps (4 steps over 0.8 s).
+    var list = BandComposer.compose(layout: .all, colours: [0x1B], motion: .custom([0xD0, 0x37, 0xEC, 0xD0, 0x53, 0x04]), buzz: 0, timing: t, reach: .plain, channel: 1)
+    expect(BandPattern.values(list, 2) == [0, 0, 0, 0], "an empty value list: \(BandPattern.values(list, 2))")
+    for (step, v) in [(0, 0xFF), (2, 0x40), (3, 0x80)] {
+        guard let e = BandPattern.settingValue(list, 2, step, to: v) else { expect(false, "value nil \(step)"); continue }
+        list = e
+        expect(BandPattern.values(list, 2)[step] == v, "value \(step) = \(v)")
+    }
+    expect(BandPattern.values(list, 2) == [0xFF, 0, 0x40, 0x80], "the value list: \(BandPattern.values(list, 2))")
+    func level(_ hex: String) -> [Int] { return BandFrameGenerator.timeline(fromHex: hex)?.main.map { Int($0.leds[0].r) } ?? [] }
+    let lv = level(list)
+    // 200 ms a step, 100 ms frames: two frames per level.
+    expect(lv.count == 30 && lv[0] == lv[1] && lv[2] == 0 && lv[3] == 0 && lv[0] > lv[6] && lv[6] > lv[4] && lv[4] > 0 && lv[8] == lv[0], "the band plays the levels: \(lv.prefix(10))")
+    expect(BandPattern.settingValue(list, 2, 4, to: 1) == nil && BandPattern.settingValue(list, 0, 0, to: 1) == nil && BandPattern.values(list, 0).isEmpty && BandPattern.bits(list, 2).isEmpty, "bits and values keep apart")
+}
+// 20. A long effect in two parts: the first stored on the band, the packet calling it and running
+// the rest plays exactly what the whole program would, and never touches what the app remembers.
+do {
+    BandStored.remember(0x60, nil)
+    func prog(_ hex: String) -> [UInt8] { return Array((BandComposer.locate(hex)?.body ?? []).dropFirst(2)) }
+    var splitCount = 0, tooLong = 0, nowFits = 0, compared = 0, overflowing = 0
+    func verify(_ hex: String, _ what: String) {
+        guard let parts = BandStored.split(hex) else { return }
+        splitCount += 1
+        guard let whole = BandComposer.locate(hex), let call = BandComposer.locate(parts.call) else { expect(false, "\(what): no effect"); return }
+        expect(parts.store.count == BandStored.size, "\(what): part 1 is 17 bytes")
+        // Part 1 + part 2 are the program, cut at a step boundary; header, guard, wake record and buzz stay.
+        let rest = Array(call.body.dropFirst(4))
+        expect(call.body.count >= 5 && call.body[2] == 0x48 && call.body[3] == 0x60, "\(what): part 2 calls Stored 1 first: \(parts.call)")
+        let original = prog(hex)
+        let first = Array(original.prefix(max(0, original.count - rest.count)))
+        expect(!first.isEmpty && first.count <= 17 && !rest.isEmpty && first + rest == original
+               && parts.store == first + [UInt8](repeating: 0, count: 17 - min(17, first.count)), "\(what): the two parts are the program: \(parts.call)")
+        expect(BandComposer.steps(hex).contains { $0.start == 2 + first.count }, "\(what): cut at a step boundary")
+        expect(call.body.count - 2 <= BandStored.slotBytes, "\(what): part 2 fits the band's program slot")
+        expect(Array(call.body.prefix(2)) == Array(whole.body.prefix(2)) && BandComposer.buzz(parts.call) == BandComposer.buzz(hex)
+               && BandComposer.channel(parts.call) == BandComposer.channel(hex) && BandComposer.rangeDbm(parts.call) == BandComposer.rangeDbm(hex), "\(what): timing, buzz, guard and range stay")
+        // Not stored yet: the band cannot play part 2.
+        expect(!BandCheck.check(parts.call).plays, "\(what): part 2 alone does not play")
+        expect(BandStored.known(0x60) == nil, "\(what): splitting stores nothing")
+        // Stored: part 2 plays exactly the original's timeline (the original run directly through
+        // the engine). A program over 21 bytes overflows the band's program slot and has no
+        // trustworthy frames of its own: there the engine must end in the same state.
+        BandStored.remember(0x60, parts.store)
+        let a = BandFrameGenerator.timeline(body: whole.body), b = BandFrameGenerator.timeline(fromHex: parts.call)
+        if original.count <= BandStored.slotBytes {
+            compared += 1
+            expect(a != nil && a == b, "\(what): the two parts play like the whole \(hex) -> \(parts.call)")
+            expect(!BandStored.overflowsSlot(hex), "\(what): fits the slot")
+        } else {
+            overflowing += 1
+            expect(b != nil && BandStored.overflowsSlot(hex), "\(what): part 2 plays \(parts.call)")
+        }
+        expect(BandEngine.parameters(body: whole.body) == BandEngine.parameters(body: call.body), "\(what): the engine ends in the same state")
+        BandStored.remember(0x60, nil)
+        let v = BandStored.check(parts.call, assuming: 0x60, parts.store)
+        if HexUtils.legacyAdvertiseRejectReason(parts.call) == nil {
+            let lit = (b?.main ?? []).contains { f in f.leds.contains { !$0.isOff } } || (b?.fade ?? []).contains { f in f.leds.contains { !$0.isOff } }
+            expect(v.plays && v.lit == lit, "\(what): the verdict assumes part 1: \(v.headline)")
+        } else {
+            expect(!v.plays, "\(what): a part 2 too long to send is called out")
+        }
+        expect(BandStored.known(0x60) == nil, "\(what): the verdict stores nothing")
+        if let store = BandStored.storePacket(parts.store, id: 0x60, before: parts.call) {
+            expect(HexUtils.legacyAdvertiseRejectReason(store) == nil && !BandCheck.check(store).plays, "\(what): the store packet fits and plays nothing")
+            expect(BandComposer.channel(store) != BandComposer.channel(parts.call) || BandComposer.channel(parts.call) == 0, "\(what): the two packets carry different guards")
+            expect(Array(prog(store).dropFirst(3)) == parts.store && prog(store).prefix(3) == [0x14, 0x01, 0x60], "\(what): the store packet carries part 1")
+        } else { expect(false, "\(what): no store packet") }
+        if HexUtils.legacyAdvertiseRejectReason(hex) != nil {
+            tooLong += 1
+            if HexUtils.legacyAdvertiseRejectReason(parts.call) == nil { nowFits += 1 } else if dump { print("STILL LONG \(hex) -> \(parts.call)") }
+        }
+        expect(BandStored.splitRefusal(hex) == nil, "\(what): no refusal for a split packet")
+    }
+    // Every starting look, and every look with motions and steps added until it is long.
+    for look in BandBlocks.looks {
+        verify(look.hex, "look \(look.name)")
+        for r in BandBlocks.recipes {
+            guard let e = BandComposer.settingMotion(look.hex, .custom(r.bytes)) else { continue }
+            verify(e, "look \(look.name) + \(r.name)")
+            var long = e
+            for extra in [[0xD0, 0x4E, 0x20], [0xD1, 0x41, 0x02, 0x08], [0xD0, 0x38, 0xF2], [0x29, 0x03, 0x15, 0x04, 0x19], [0xD0, 0x65, 0x0A]] as [[UInt8]] {
+                guard let more = BandComposer.appendingStep(long, extra) else { break }
+                long = more
+                verify(long, "look \(look.name) + \(r.name) + \(extra.count) more")
+            }
+        }
+        for b in BandBlocks.builtIns where b.featured {
+            guard let e = BandComposer.settingMotion(look.hex, .builtIn(b.id)), let more = BandComposer.appendingStep(e, [0xD0, 0x4E, 0x18]),
+                  let wide = BandComposer.settingReach(more, .everyone) else { continue }
+            verify(wide, "look \(look.name) + \(b.name)")
+        }
+    }
+    expect(splitCount > 300, "many programs split (\(splitCount))")
+    expect(compared > 300 && overflowing > 20, "frames compared for \(compared) programs, state for \(overflowing) that overflow the slot")
+    expect(tooLong > 20 && nowFits * 10 >= tooLong * 9, "programs too long for one packet split into two that fit (\(nowFits) of \(tooLong))")
+    // A program too long to broadcast in one packet, in the Lab's usual framing.
+    let big = "8301CC0400010080E100E91A00252905151219160448A1D00EFFD14DF419D146060FD04E20B1"
+    expect(HexUtils.legacyAdvertiseRejectReason(big) != nil && !BandCheck.check(big).plays, "the long packet cannot be sent whole")
+    if let parts = BandStored.split(big) {
+        expect(parts.store == [0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1, 0xD0, 0x0E, 0xFF, 0xD1, 0x4D, 0xF4, 0x19, 0x00], "part 1 is the longest that fits: \(HexUtils.bytesToHex(parts.store))")
+        expect(parts.call == "8301CC0400010080E100E90C00254860D146060FD04E20B1", "part 2: \(parts.call)")
+        let v = BandStored.check(parts.call, assuming: 0x60, parts.store)
+        expect(v.plays && v.lit && v.moves && v.buzzes, "part 2 plays once part 1 is stored: \(v.headline)")
+        expect(BandStored.overflowsSlot(big) && !BandStored.overflowsSlot(parts.call), "the whole overflows the band's slot, part 2 does not")
+    } else { expect(false, "the long packet does not split") }
+    // Programs that wait are not split, and say why.
+    for op in [[0xF5], [0x44, 0x03], [0x45, 0x03], [0x46, 0x80], [0x47, 0x80]] as [[UInt8]] {
+        expect(BandStored.isWait(op[0]), "\(op[0]) waits")
+        let hex = BandComposer.compose(layout: .five, colours: [1, 2, 3, 4, 5], motion: .custom([0x30] + op + [0x0E, 0xE4]), buzz: 0,
+                                       timing: BandComposer.Timing(startDelay: 0, hold: 0, speed: 1, fade: 1, repeats: 2), reach: .plain, channel: 1)
+        expect(BandStored.split(hex) == nil, "a program with a wait is not split: \(hex)")
+        expect((BandStored.splitRefusal(hex) ?? "").contains("wait"), "and says why: \(BandStored.splitRefusal(hex) ?? "nil")")
+    }
+    if let seq = BandScenes.starting("8301E100E90900250FB5B2B9B6A4B0") { expect(BandStored.split(seq) == nil, "a scene sequence is not split") } else { expect(false, "no sequence") }
+    expect(!BandStored.isWait(0x48) && !BandStored.isWait(0x0E) && !BandStored.isWait(0xD0) && !BandStored.isWait(0x43), "ordinary steps do not wait")
+    // One step, nothing, a test in front, a call of Stored 1 itself: no split.
+    expect(BandStored.split("8301E100E90500250EFBB0") == nil && BandStored.split("8301CC03000100") == nil && BandStored.split("") == nil, "nothing to split")
+    expect(BandStored.split("8301E100E90A0025486030D04E20B0") == nil, "a program that already calls Stored 1 is not split")
+    if let parts = BandStored.split("8301E100E90D00258983510EF1D04E2030B0") {
+        expect(parts.store.prefix(3) != [0x89, 0x83, 0x51], "a test never goes into the stored part: \(HexUtils.bytesToHex(parts.store))")
+    }
+    expect(BandStored.known(0x60) == nil && BandEngine.storedEffects().isEmpty, "nothing left stored")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

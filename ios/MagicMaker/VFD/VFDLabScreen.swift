@@ -2868,6 +2868,7 @@ extension VFDLabScreen {
         _ = selected
         y = scenesRows(ctx, fb, hex, c, y, w)
         y = storedRow(ctx, fb, hex, c, y, w)
+        y = longEffectRow(ctx, fb, hex, c, y, w)
         return motionFacts(ctx, fb, hex, c, y, w)
     }
 
@@ -2904,6 +2905,9 @@ extension VFDLabScreen {
                     }))
                 }
             }
+            items.append(VFDMenuItem(menuLabel(ctx, "BUILD A LONG EFFECT (TWO PARTS)", ""), action: {
+                VFDLabScreen.openSubPage(ctx, "longeffect")
+            }))
             ctx.menu(title: "STORED ON BAND", items: items, selected: nil)
         })
     }
@@ -3533,6 +3537,18 @@ extension VFDLabScreen {
         if kind.hasPrefix("colour:") {
             return colourPage(ctx, fb, L, m, kind, c, top, w)
         }
+        if kind == "showtune" {
+            return showTunePage(ctx, fb, L, m, c, top, w)
+        }
+        if kind == "longeffect" {
+            return longEffectPage(ctx, fb, L, m, c, top, w)
+        }
+        if kind.hasPrefix("gradcolour:") {
+            return gradientColourPage(ctx, fb, L, m, kind, c, top, w)
+        }
+        if kind.hasPrefix("gradstrips:") {
+            return gradientStripsPage(ctx, fb, L, m, kind, c, top, w)
+        }
         let hex: String = HexUtils.canonicalHex(m.built).uppercased()
         let ui: VFDUIState = m.ui
         var y: Int = top
@@ -3960,8 +3976,18 @@ extension VFDLabScreen {
                 }
                 continue
             }
+            if group == BandParam.Group.gradients {
+                // The gradients as strips of colour; their position and spread stay rows below.
+                y = gradientRows(ctx, fb, hex, now, c, y, w)
+            }
+            if group == BandParam.Group.sequences {
+                // The patterns as cells and bars; speed, length and data rows stay below.
+                y = patternRows(ctx, fb, hex, now, c, y, w)
+            }
             for p in params where p.id < now.count {
                 let id: Int = p.id
+                // Drawn as pictures above: the two selectors and your gradients' ten colours.
+                if group == BandParam.Group.gradients && (id == 0x0E || id == 0x0F || (id >= 0x1A && id <= 0x23)) { continue }
                 let set: Bool = now[id] != idle[id]
                 let label: String = VFDText.fit(VFDW.upper(p.name + ": " + BandParams.valueText(id, now[id])), w - 18)
                 fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
@@ -4021,6 +4047,12 @@ extension VFDLabScreen {
                     guard let pct = Int(typed.filter { (ch: Character) -> Bool in ch.isNumber }) else { return }
                     applyAndStay(max(0, min(0x7F, (min(100, pct) * 0x7F + 50) / 100)))
                 }
+            }))
+        }
+        if p.kind == BandParam.Kind.selector && slot == nil {
+            // The same choices as strips of their colours, one under the other.
+            extras.append((label: "COMPARE AS COLOUR STRIPS", action: {
+                VFDLabScreen.openSubPage(ctx, "gradstrips:\(id)")
             }))
         }
         extras.append((label: "TYPE A BYTE…", action: typeByte))
@@ -4126,6 +4158,749 @@ private final class VFDLabParamCache {
     static func facts(_ hex: String) -> [BandMotionFact] { return load(hex).list }
 }
 
+// MARK: - Tune the show, gradients and patterns as pictures, a long effect in two parts
+
+/// The Lab packet's gradients and its two-part split, worked out once per packet.
+@MainActor
+private final class VFDLabPictureCache {
+    static let shared: VFDLabPictureCache = VFDLabPictureCache()
+    var hex: String = "-"
+    var gradientA: [Int] = []
+    var gradientB: [Int] = []
+    var rgbGradient: [[Int]] = []
+    var splitHex: String = "-"
+    var split: (store: [UInt8], call: String)? = nil
+    var splitRefusal: String = ""
+    var splitCheck: BandCheck = BandCheck.check("")
+
+    init() {}
+
+    static func gradients(_ hex: String) -> VFDLabPictureCache {
+        let c: VFDLabPictureCache = VFDLabPictureCache.shared
+        if c.hex != hex {
+            c.hex = hex
+            c.gradientA = BandComposer.gradient(hex, 0)
+            c.gradientB = BandComposer.gradient(hex, 1)
+            c.rgbGradient = BandComposer.rgbGradient(hex)
+        }
+        return c
+    }
+
+    static func splitting(_ hex: String) -> VFDLabPictureCache {
+        let c: VFDLabPictureCache = VFDLabPictureCache.shared
+        if c.splitHex != hex {
+            c.splitHex = hex
+            c.split = BandStored.split(hex, id: VFDLabScreen.longEffectId)
+            c.splitRefusal = ""
+            c.splitCheck = BandCheck.check("")
+            if let parts = c.split {
+                c.splitCheck = BandStored.check(parts.call, assuming: VFDLabScreen.longEffectId, parts.store,
+                                                wakeAll: PacketFilters.wakeAllEnabled)
+            } else {
+                c.splitRefusal = BandStored.splitRefusal(hex, id: VFDLabScreen.longEffectId) ?? "This program cannot be split."
+            }
+        }
+        return c
+    }
+}
+
+extension VFDLabScreen {
+    /// A long effect's first part is kept on the band as Stored 1.
+    fileprivate static let longEffectId: Int = 0x60
+    /// Where the body was scrolled to when a page opened over it (it goes back there on BACK).
+    fileprivate static let pageReturnKey: String = "pageReturnScroll"
+
+    /// Open a page over the body from the top, remembering where the body was.
+    fileprivate static func openSubPage(_ ctx: VFDContext, _ kind: String) {
+        let ui: VFDUIState = labUI(ctx)
+        if ui.string(VFDLabKeys.gallery).isEmpty {
+            ui.setInt(pageReturnKey, max(0, ctx.scroll(VFDLabKeys.region)))
+        }
+        ui.setString(VFDLabKeys.gallery, kind)
+        ctx.setScroll(VFDLabKeys.region, 0)
+    }
+
+    /// Close the page and put the body back where it was.
+    fileprivate static func closeSubPage(_ ctx: VFDContext) {
+        let ui: VFDUIState = labUI(ctx)
+        ui.setString(VFDLabKeys.gallery, "")
+        ctx.setScroll(VFDLabKeys.region, max(0, ui.int(pageReturnKey)))
+    }
+
+    /// ← BACK and the page's title. Returns the next free row.
+    fileprivate static func subPageHeader(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ c: Int, _ top: Int, _ w: Int,
+                                          _ title: String) -> Int {
+        let backEnd: Int = ghostButton(fb, c, top, "← BACK", action: {
+            VFDLabScreen.closeSubPage(ctx)
+        })
+        fb.textFit(backEnd + 6, top + VFDW.ctrlText, VFDW.upper(title), c + w - backEnd - 6, .small, VFDInk.highlight)
+        return top + VFDW.ctrlH + VFDW.gap + 2
+    }
+
+    // MARK: Tune the show
+
+    fileprivate static func saveShowOptions(_ ctx: VFDContext, _ options: BandShowOptions) {
+        BandShowOptions.save(options)
+        ctx.redraw()
+    }
+
+    /// TUNE THE SHOW: which kinds of effect the random show may make, no flashing, how fast, and
+    /// "only these colours" as a grid of the 29 palette colours to tap in and out.
+    fileprivate static func showTunePage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                         _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let options: BandShowOptions = BandShowOptions.load()
+        var y: Int = subPageHeader(ctx, fb, c, top, w, "TUNE THE SHOW")
+        y = note(fb, c, y, w, "What the random light show may make. Now: " + options.summary + ".", VFDInk.text)
+        if !options.isEverything {
+            ghostButton(fb, c, y, "ALLOW EVERYTHING", action: {
+                VFDLabScreen.saveShowOptions(ctx, BandShowOptions.all)
+            })
+            y += VFDW.ctrlH + VFDW.gap
+        }
+        y = VFDW.label(fb, L, c, y, w, "KINDS OF EFFECT", color: VFDInk.highlight)
+        for kind in BandShowOptions.Kind.allCases {
+            let which: BandShowOptions.Kind = kind
+            let on: Bool = options.allows(which)
+            y = VFDW.toggle(fb, L, c, y, w, which.label, on, name: "toggle:SHOW KIND " + which.rawValue,
+                            labelColor: on ? VFDInk.highlight : VFDInk.dim, action: {
+                                VFDLabScreen.saveShowOptions(ctx, options.setting(which, !on))
+                            })
+        }
+        if options.allowedBases.isEmpty {
+            y = note(fb, c, y, w, "Every kind is off: the show plays steady colours.")
+        }
+        y = VFDW.label(fb, L, c, y, w, "FLASHING", color: VFDInk.highlight)
+        let calm: Bool = options.noFlashing
+        y = VFDW.toggle(fb, L, c, y, w, "NO FLASHING", calm, name: "toggle:SHOW NO FLASHING",
+                        labelColor: calm ? VFDInk.highlight : VFDInk.dim, action: {
+                            var next: BandShowOptions = options
+                            next.noFlashing = !calm
+                            VFDLabScreen.saveShowOptions(ctx, next)
+                        })
+        var left: [String] = []
+        for id in BandShowOptions.flashingBuiltIns {
+            if let b = BandBlocks.builtIn(id) { left.append(b.name) }
+        }
+        for name in BandShowOptions.flashingRecipes { left.append(name) }
+        let leftOut: String = "Leaves out: " + left.joined(separator: ", ")
+        y = note(fb, c, y, w, leftOut + " — and anything else the band's engine shows going on and off twice a second or faster.")
+        y = VFDW.label(fb, L, c, y, w, "HOW FAST", color: VFDInk.highlight)
+        let speeds: [Int] = options.allowedSpeeds
+        for speed in 0..<4 {
+            let step: Int = speed
+            let on: Bool = speeds.contains(step)
+            let only: Bool = on && speeds.count == 1
+            let title: String = step < BandShowOptions.speedLabels.count ? BandShowOptions.speedLabels[step] : "Speed \(step)"
+            y = VFDW.toggle(fb, L, c, y, w, title, on, enabled: !only, name: "toggle:SHOW SPEED \(step)",
+                            labelColor: on ? VFDInk.highlight : VFDInk.dim, action: {
+                                VFDLabScreen.saveShowOptions(ctx, options.togglingSpeed(step))
+                            })
+        }
+        y = note(fb, c, y, w, "The time one frame lasts; a pass is 30 frames. At least one stays on.")
+        y = VFDW.label(fb, L, c, y, w, "ONLY THESE COLOURS", color: VFDInk.highlight)
+        let picked: [Int] = options.restrictsColours ? options.allowedColours : []
+        var words: String = "None picked: the show uses every colour. Tap colours to keep it to them."
+        if !picked.isEmpty {
+            words = "\(picked.count) picked. Effects that bring their own colours, and RGB, are left out."
+        }
+        y = note(fb, c, y, w, words, picked.isEmpty ? VFDInk.dim : VFDInk.text)
+        let cols: Int = 8
+        let gap: Int = 3
+        let bw: Int = (w - (cols - 1) * gap) / cols
+        let bh: Int = bw + 10
+        for i in 0..<BandShowOptions.colourCount {
+            let index: Int = i
+            let x: Int = c + (i % cols) * (bw + gap)
+            let ty: Int = y + (i / cols) * (bh + gap)
+            let code: String = String(format: "%02X", i)
+            let on: Bool = picked.contains(index)
+            fb.fill(x, ty, bw, bw, fb.rgb(VFDColors.starlightGlow(i)))
+            if on {
+                fb.box(x - 1, ty - 1, bw + 2, bh + 1, VFDInk.highlight)
+            }
+            fb.text(VFDW.cx(x, bw, code), ty + bw + 2, code, .small, on ? VFDInk.highlight : VFDInk.dim)
+            VFDW.tap(fb, x, ty, bw, bh, "showcolour:\(i)", action: {
+                VFDLabScreen.saveShowOptions(ctx, options.togglingColour(index))
+            })
+        }
+        let rows: Int = (BandShowOptions.colourCount + cols - 1) / cols
+        y += rows * (bh + gap) + VFDW.gap
+        if !picked.isEmpty {
+            ghostButton(fb, c, y, "EVERY COLOUR", action: {
+                var next: BandShowOptions = options
+                next.palette = []
+                VFDLabScreen.saveShowOptions(ctx, next)
+            })
+            y += VFDW.ctrlH + VFDW.gap
+        }
+        return y + VFDW.gap
+    }
+
+    // MARK: Gradients as strips of colour
+
+    /// A palette entry as a screen colour; nil for "off" (1D) and the entries that are not a colour.
+    fileprivate static func paletteSwatch(_ index: Int) -> VFDRGB? {
+        if index < 0 || index > 0x1C { return nil }
+        return VFDColors.starlightGlow(index)
+    }
+
+    /// The colours a gradient selector value shows for this packet, in order.
+    fileprivate static func gradientSwatches(_ hex: String, _ selector: Int) -> [VFDRGB?] {
+        let cache: VFDLabPictureCache = VFDLabPictureCache.gradients(hex)
+        var out: [VFDRGB?] = []
+        let value: Int = selector & 0xFF
+        if value == 0x7F {
+            for triple in cache.rgbGradient where triple.count == 3 {
+                let dark: Bool = triple[0] == 0 && triple[1] == 0 && triple[2] == 0
+                out.append(dark ? nil : VFDRGB(triple[0], triple[1], triple[2]))
+            }
+            return out
+        }
+        var entries: [Int] = []
+        if value == 0xFF {
+            entries = cache.gradientA
+        } else if value == 0xFE {
+            entries = cache.gradientB
+        } else {
+            entries = BandComposer.gradientColours(hex, selector: value) ?? []
+        }
+        for entry in entries {
+            out.append(paletteSwatch(entry))
+        }
+        return out
+    }
+
+    /// Colours side by side across `w` cells; an "off" entry is an empty box.
+    fileprivate static func colourStrip(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ w: Int, _ h: Int,
+                                        _ colours: [VFDRGB?]) {
+        let n: Int = colours.count
+        if n <= 0 || w <= 0 {
+            fb.box(x, y, max(1, w), h, VFDInk.dim)
+            return
+        }
+        let spacing: Int = n <= 12 ? 1 : 0
+        var k: Int = 0
+        for colour in colours {
+            let x0: Int = x + k * w / n
+            let x1: Int = x + (k + 1) * w / n
+            let bw: Int = max(1, x1 - x0 - spacing)
+            if let rgb = colour {
+                fb.fill(x0, y, bw, h, fb.rgb(rgb))
+            } else {
+                fb.box(x0, y, bw, h, VFDInk.dim)
+            }
+            k += 1
+        }
+    }
+
+    /// EVERY PARAMETER → Gradients, as pictures: gradient 1 and 2 each with the strip of colours
+    /// its selector picks (tap: choose another), then YOUR GRADIENT A and B as colour blocks (tap
+    /// a block: the colour grid).
+    fileprivate static func gradientRows(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ now: [Int],
+                                         _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = top
+        let idle: [Int] = BandEngine.defaultParameters
+        let x: Int = c + 6
+        let iw: Int = w - 6
+        let selectors: [Int] = [0x0E, 0x0F]
+        var n: Int = 0
+        for id in selectors where id < now.count {
+            let param: Int = id
+            let value: Int = now[param]
+            let set: Bool = param < idle.count && value != idle[param]
+            let rowH: Int = VFDW.ctrlH + 9
+            let label: String = VFDText.fit(VFDW.upper("Gradient \(n + 1): " + BandParams.selectorText(value)), iw - 12)
+            fb.box(x, y, iw, rowH, VFDInk.dim)
+            fb.text(x + 6, y + VFDW.ctrlText, label, .small, set ? VFDInk.highlight : VFDInk.text)
+            colourStrip(fb, x + 4, y + VFDW.ctrlH - 1, iw - 8, 7, gradientSwatches(hex, value))
+            let name: String = BandParams.name(param)
+            VFDW.tap(fb, x, y, iw, rowH, "gradient:\(param)", action: {
+                VFDLabScreen.paramMenu(ctx, hex, param)
+            }, long: {
+                VFDLabScreen.confirmReset(ctx, hex, param, nil, name)
+            })
+            y += rowH + VFDW.gap
+            n += 1
+        }
+        let cache: VFDLabPictureCache = VFDLabPictureCache.gradients(hex)
+        for which in 0..<2 {
+            let index: Int = which
+            let entries: [Int] = index == 0 ? cache.gradientA : cache.gradientB
+            if entries.isEmpty { continue }
+            let letter: String = index == 0 ? "A" : "B"
+            let selector: Int = index == 0 ? 0xFF : 0xFE
+            var users: [String] = []
+            if 0x0E < now.count && now[0x0E] == selector { users.append("GRADIENT 1") }
+            if 0x0F < now.count && now[0x0F] == selector { users.append("GRADIENT 2") }
+            let count: Int = entries.count
+            var head: String = "YOUR GRADIENT " + letter + " · \(count) COLOUR"
+            if count != 1 { head += "S" }
+            if users.isEmpty {
+                head += " · NOT USED"
+            } else {
+                head += " · USED BY " + users.joined(separator: " + ")
+            }
+            fb.textFit(x, y + 1, head, iw, .small, users.isEmpty ? VFDInk.text : VFDInk.highlight)
+            y += VFDW.labelH + 1
+            let gap: Int = 3
+            let bw: Int = (iw - 4 * gap) / 5
+            let bh: Int = 13
+            var k: Int = 0
+            for entry in entries {
+                let position: Int = k
+                let bx: Int = x + position * (bw + gap)
+                if let rgb = paletteSwatch(entry) {
+                    fb.fill(bx, y, bw, bh, fb.rgb(rgb))
+                } else {
+                    fb.box(bx, y, bw, bh, VFDInk.dim)
+                }
+                let code: String = entry == 0x1D ? "OFF" : String(format: "%02X", entry & 0xFF)
+                fb.text(VFDW.cx(bx, bw, code), y + bh + 2, code, .small, VFDInk.text)
+                VFDW.tap(fb, bx, y, bw, bh + 10, "gradient\(letter):\(position)", action: {
+                    VFDLabScreen.openSubPage(ctx, "gradcolour:\(index):\(position)")
+                })
+                k += 1
+            }
+            y += bh + 10 + VFDW.gap
+            var bx: Int = x
+            if count < 5 {
+                bx = ghostButton(fb, bx, y, "ADD COLOUR", action: {
+                    var next: [Int] = entries
+                    next.append(entries.last ?? 0x1B)
+                    VFDLabScreen.applyGradient(ctx, hex, index, next, "Your gradient " + letter + ": \(next.count) colours")
+                }) + 4
+            }
+            if count > 1 {
+                bx = ghostButton(fb, bx, y, "REMOVE LAST", action: {
+                    var next: [Int] = entries
+                    next.removeLast()
+                    let plural: String = next.count == 1 ? "" : "s"
+                    VFDLabScreen.applyGradient(ctx, hex, index, next, "Your gradient " + letter + ": \(next.count) colour" + plural)
+                }) + 4
+            }
+            y += VFDW.ctrlH + VFDW.gap
+            if users.isEmpty {
+                ghostButton(fb, x, y, "USE " + letter + " AS GRADIENT 1", action: {
+                    VFDLabScreen.setParam(ctx, hex, 0x0E, selector)
+                })
+                y += VFDW.ctrlH + VFDW.gap
+            }
+        }
+        return y
+    }
+
+    fileprivate static func applyGradient(_ ctx: VFDContext, _ hex: String, _ which: Int, _ colours: [Int], _ msg: String) {
+        if let next = BandComposer.settingGradient(hex, which, colours) {
+            setPacket(ctx, next, msg)
+        } else {
+            setPacketMessage(ctx, "No room left in the packet for that gradient — remove a step first")
+        }
+    }
+
+    /// The colour grid for one block of YOUR GRADIENT A / B: the 29 palette colours and OFF.
+    fileprivate static func gradientColourPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                               _ kind: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let parts: [String] = kind.components(separatedBy: ":")
+        let which: Int = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+        let position: Int = parts.count > 2 ? (Int(parts[2]) ?? 0) : 0
+        let letter: String = which == 0 ? "A" : "B"
+        var y: Int = subPageHeader(ctx, fb, c, top, w, "GRADIENT " + letter + " · COLOUR \(position + 1)")
+        let cache: VFDLabPictureCache = VFDLabPictureCache.gradients(hex)
+        let entries: [Int] = which == 0 ? cache.gradientA : cache.gradientB
+        if position < 0 || position >= entries.count {
+            return note(fb, c, y, w, "That colour is no longer in the gradient.")
+        }
+        colourStrip(fb, c, y, w, 9, entries.map { (entry: Int) -> VFDRGB? in VFDLabScreen.paletteSwatch(entry) })
+        y += 9 + VFDW.gap + 2
+        let current: Int = entries[position]
+        let cols: Int = 8
+        let gap: Int = 3
+        let bw: Int = (w - (cols - 1) * gap) / cols
+        let bh: Int = bw + 10
+        for i in 0..<0x1E {
+            let picked: Int = i
+            let x: Int = c + (i % cols) * (bw + gap)
+            let ty: Int = y + (i / cols) * (bh + gap)
+            let code: String = i == 0x1D ? "OFF" : String(format: "%02X", i)
+            if let rgb = paletteSwatch(i) {
+                fb.fill(x, ty, bw, bw, fb.rgb(rgb))
+            } else {
+                fb.box(x, ty, bw, bw, VFDInk.dim)
+            }
+            if i == current {
+                fb.box(x - 1, ty - 1, bw + 2, bh + 1, VFDInk.highlight)
+            }
+            fb.text(VFDW.cx(x, bw, code), ty + bw + 2, code, .small, i == current ? VFDInk.highlight : VFDInk.text)
+            VFDW.tap(fb, x, ty, bw, bh, "gradcolour:\(i)", action: {
+                var next: [Int] = entries
+                next[position] = picked
+                VFDLabScreen.closeSubPage(ctx)
+                VFDLabScreen.applyGradient(ctx, hex, which, next, "Your gradient " + letter + " colour \(position + 1) = " + code)
+            })
+        }
+        let rows: Int = (0x1E + cols - 1) / cols
+        return y + rows * (bh + gap) + VFDW.gap
+    }
+
+    /// Every choice of a gradient selector as a strip of its colours, one under the other, so the
+    /// 36 built-in gradients can be compared. A tap takes it.
+    fileprivate static func gradientStripsPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                               _ kind: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let parts: [String] = kind.components(separatedBy: ":")
+        let id: Int = parts.count > 1 ? (Int(parts[1]) ?? 0x0E) : 0x0E
+        var y: Int = subPageHeader(ctx, fb, c, top, w, BandParams.name(id) + " — TAP ONE")
+        let now: Int = VFDLabParamCache.values(hex).flatMap { (p: [Int]) -> Int? in id < p.count ? p[id] : nil } ?? -1
+        let labelW: Int = 44
+        let rowH: Int = VFDW.ctrlH
+        for option in BandParams.options(id) {
+            let value: Int = option.value
+            if rowVisible(fb, y, rowH) {
+                var short: String = option.label
+                if value == 0xFF {
+                    short = "YOURS A"
+                } else if value == 0xFE {
+                    short = "YOURS B"
+                } else if value == 0x7F {
+                    short = "RGB"
+                } else if value & 0x80 != 0 {
+                    short = "\((value & 0x7F) + 1)"
+                } else {
+                    short = "PALETTE"
+                }
+                let selected: Bool = value == now
+                fb.box(c, y, w, rowH, selected ? VFDInk.highlight : VFDInk.dim)
+                fb.textFit(c + 4, y + VFDW.ctrlText, short, labelW - 6, .small, selected ? VFDInk.highlight : VFDInk.text)
+                colourStrip(fb, c + labelW, y + 2, w - labelW - 3, rowH - 4, gradientSwatches(hex, value))
+                let said: String = option.label
+                VFDW.tap(fb, c, y, w, rowH, "gradstrip:\(value)", action: {
+                    VFDLabScreen.closeSubPage(ctx)
+                    if let next = BandMotion.setting(hex, id, to: value) {
+                        VFDLabScreen.setPacket(ctx, next, BandParams.name(id) + " = " + said)
+                    } else {
+                        VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+                    }
+                })
+            }
+            y += rowH + VFDW.gap
+        }
+        return y + VFDW.gap
+    }
+
+    // MARK: Patterns as cells
+
+    /// True when some level in the parameter file follows sequence `which` (hard or smooth).
+    fileprivate static func patternFollowed(_ now: [Int], _ which: Int) -> Bool {
+        let hard: Int = 0x80 | BandPattern.driver(which)
+        let smooth: Int = hard + 1
+        for p in BandParams.all where p.kind == BandParam.Kind.level && p.id < now.count {
+            if now[p.id] == hard || now[p.id] == smooth { return true }
+        }
+        return false
+    }
+
+    /// EVERY PARAMETER → Sequences, as pictures: each bit pattern is a row of on/off cells (tap a
+    /// cell to flip it), each value list a row of level bars (tap one for its level).
+    fileprivate static func patternRows(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ now: [Int],
+                                        _ c: Int, _ top: Int, _ w: Int) -> Int {
+        var y: Int = top
+        let x: Int = c + 6
+        let iw: Int = w - 6
+        let perRow: Int = 8
+        let gap: Int = 2
+        let cw: Int = max(4, (iw - (perRow - 1) * gap) / perRow)
+        let ch: Int = 13
+        let pitch: Int = ch + 2
+        let maxCells: Int = 48
+        for which in 0..<4 {
+            let seq: Int = which
+            let name: String = seq < BandPattern.names.count ? BandPattern.names[seq] : "Sequence"
+            let length: Int = BandPattern.length(now, seq)
+            let followed: Bool = patternFollowed(now, seq)
+            var head: String = VFDW.upper(name) + " · \(length) STEP"
+            if length != 1 { head += "S" }
+            if !followed { head += " · NOTHING FOLLOWS IT" }
+            fb.textFit(x, y + 1, head, iw, .small, followed ? VFDInk.highlight : VFDInk.text)
+            y += VFDW.labelH + 1
+            if length == 0 {
+                y = note(fb, x, y, iw, "Length 0: set its length below to give it steps.")
+                continue
+            }
+            let shown: Int = min(length, maxCells)
+            let isBits: Bool = BandPattern.isBits(seq)
+            let bits: [Bool] = isBits ? BandPattern.bits(now, seq) : []
+            let levels: [Int] = isBits ? [] : BandPattern.values(now, seq)
+            for i in 0..<shown {
+                let step: Int = i
+                let bx: Int = x + (i % perRow) * (cw + gap)
+                let by: Int = y + (i / perRow) * pitch
+                let editable: Bool = BandPattern.editable(now, seq, step)
+                if isBits {
+                    let on: Bool = step < bits.count && bits[step]
+                    if on {
+                        fb.fill(bx, by, cw, ch, editable ? VFDInk.highlight : VFDInk.dim)
+                    } else {
+                        fb.box(bx, by, cw, ch, VFDInk.dim)
+                    }
+                    if editable {
+                        VFDW.tap(fb, bx, by, cw, ch, "bit:\(seq):\(step)", action: {
+                            if let next = BandPattern.togglingBit(hex, seq, step) {
+                                VFDLabScreen.setPacket(ctx, next, name + ": step \(step + 1) " + (on ? "off" : "on"))
+                            } else {
+                                VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+                            }
+                        })
+                    }
+                } else {
+                    let level: Int = step < levels.count ? levels[step] : 0
+                    let bar: Int = (level * (ch - 2) + 254) / 255
+                    fb.box(bx, by, cw, ch, VFDInk.dim)
+                    if bar > 0 {
+                        fb.fill(bx + 1, by + ch - 1 - bar, cw - 2, bar, editable ? VFDInk.highlight : VFDInk.dim)
+                    }
+                    if editable {
+                        VFDW.tap(fb, bx, by, cw, ch, "level:\(seq):\(step)", action: {
+                            VFDLabScreen.patternLevelMenu(ctx, hex, seq, step, level)
+                        })
+                    }
+                }
+            }
+            y += ((shown + perRow - 1) / perRow) * pitch + VFDW.gap
+            if length > shown {
+                y = note(fb, x, y, iw, "+ \(length - shown) more steps (shown: the first \(shown)).")
+            }
+            if !followed {
+                let driver: Int = BandPattern.driver(seq)
+                ghostButton(fb, x, y, "BRIGHTNESS FOLLOWS IT", action: {
+                    VFDLabScreen.setParam(ctx, hex, 0x37, 0x80 | driver)
+                })
+                y += VFDW.ctrlH + VFDW.gap
+            }
+        }
+        return note(fb, x, y, iw, "Tap a cell to change it. A bright cell is on; a bar is a level. Speed, length and where the data sits are the rows below.")
+    }
+
+    /// One step of a value list: levels as live tiles, or TYPE A BYTE.
+    fileprivate static func patternLevelMenu(_ ctx: VFDContext, _ hex: String, _ which: Int, _ step: Int, _ now: Int) {
+        let name: String = which < BandPattern.names.count ? BandPattern.names[which] : "Value list"
+        let title: String = name + " step \(step + 1)"
+        var options: [(Int, String)] = []
+        for v in [0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0, 0xFF] {
+            options.append((v, "\(v * 100 / 255) % (" + String(format: "%02X", v) + ")"))
+        }
+        let shownNow: Int = max(0, now)
+        let nowText: String = "NOW " + String(format: "%02X", shownNow) + " · \(shownNow * 100 / 255) %."
+        let typeByte: () -> Void = {
+            ctx.prompt(title: VFDW.upper(title), message: "One byte, two hex digits: 00 is dark, FF is full.",
+                       text: String(format: "%02X", max(0, now)), keyboard: .hex) { (typed: String) -> Void in
+                let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
+                guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
+                if let next = BandPattern.settingValue(hex, which, step, to: value) {
+                    VFDLabScreen.setPacket(ctx, next, title + " = " + digits)
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+                }
+            }
+        }
+        openOptionGallery(ctx, title, hex, options,
+                          note: nowText + " The level this step gives whatever follows the list.",
+                          extras: [(label: "TYPE A BYTE…", action: typeByte)], { (value: Int) -> String? in
+            return BandPattern.settingValue(hex, which, step, to: value)
+        })
+    }
+
+    // MARK: A long effect in two parts
+
+    /// Under STORED ON BAND: BUILD A LONG EFFECT, called out when this packet is too long to send.
+    fileprivate static func longEffectRow(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ c: Int, _ top: Int,
+                                          _ w: Int) -> Int {
+        var y: Int = top
+        let tooLong: Bool = HexUtils.legacyAdvertiseRejectReason(hex) != nil
+        ghostButton(fb, c, y, "BUILD A LONG EFFECT", action: {
+            VFDLabScreen.openSubPage(ctx, "longeffect")
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        if tooLong {
+            y = note(fb, c, y, w, "TOO LONG FOR ONE PACKET — BUILD A LONG EFFECT SENDS IT IN TWO PARTS.", VFDInk.highlight)
+        }
+        return y
+    }
+
+    /// The steps of body bytes [from, to) of `hex`, one line each: "TITLE · BYTES".
+    fileprivate static func stepLines(_ hex: String, from: Int, to: Int) -> [String] {
+        var out: [String] = []
+        for s in BandComposer.steps(hex) where s.start >= from && s.start < to {
+            out.append(VFDW.upper(s.title) + " · " + s.hex.uppercased())
+        }
+        return out
+    }
+
+    /// BUILD A LONG EFFECT: the program cut in two at a step boundary. Part 1 is stored on the band
+    /// as Stored 1, part 2 is the packet that runs it and then the rest. Both halves, the band
+    /// engine's verdict, SEND PART 1 (STORE) and SEND PART 2.
+    fileprivate static func longEffectPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                           _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let id: Int = longEffectId
+        let slotName: String = BandStored.name(id)
+        var y: Int = subPageHeader(ctx, fb, c, top, w, "BUILD A LONG EFFECT")
+        if let msg = m.state.loadMsg {
+            y = note(fb, c, y, w, msg, VFDInk.highlight)
+        }
+        var intro: String = "One packet carries only so much. The band can keep 17 program bytes as " + slotName
+        intro += ": part 1 goes there, part 2 is a packet that runs " + slotName
+        intro += " and then the rest. Send part 1, let it finish, then send part 2."
+        y = note(fb, c, y, w, intro, VFDInk.text)
+        let cache: VFDLabPictureCache = VFDLabPictureCache.splitting(hex)
+        guard let parts = cache.split, let loc = BandComposer.locate(hex), let callLoc = BandComposer.locate(parts.call) else {
+            y = note(fb, c, y, w, VFDW.upper("Cannot split this one"), VFDInk.highlight)
+            y = note(fb, c, y, w, cache.splitRefusal, VFDInk.text)
+            return note(fb, c, y, w, "Programs that wait — scene sequences, wait steps (44–47, F1–FF) — are never split: a stored part does not carry on after a wait the way a packet does.")
+        }
+        // Part 2 is "48 id" and then the steps from the cut on: the cut is that far from the end.
+        let restBytes: Int = max(0, callLoc.bodyLength - 4)
+        let cut: Int = max(2, loc.bodyLength - restBytes)
+        let firstBytes: Int = cut - 2
+        let storeHex: String = BandStored.storePacket(parts.store, id: id, before: parts.call) ?? ""
+        let callHex: String = parts.call
+        let sent: Bool = BandStored.known(id) == parts.store
+        let ic: Int = c + 5
+        let iw: Int = w - 10
+
+        // Part 1.
+        var r: Int = y + 4
+        fb.text(ic, r, VFDText.fit("PART 1 · KEPT ON THE BAND AS " + VFDW.upper(slotName), iw), .small, VFDInk.dim)
+        r += VFDW.line + 1
+        for ln in stepLines(hex, from: 2, to: cut) {
+            fb.text(ic, r, VFDText.fit(ln, iw), .small, VFDInk.text)
+            r += VFDW.line
+        }
+        let storeFits: Bool = !storeHex.isEmpty && HexUtils.legacyAdvertiseRejectReason(storeHex) == nil
+        var storeLine: String = "\(firstBytes) OF \(BandStored.size) BYTES · PACKET \(storeHex.count / 2) BYTES · "
+        storeLine += storeFits ? "PLAYS NOTHING BY ITSELF" : "TOO LONG TO SEND"
+        for ln in VFDLabText.wrap(storeLine, iw) {
+            fb.text(ic, r, ln, .small, storeFits ? VFDInk.highlight : VFDInk.text)
+            r += VFDW.line
+        }
+        fb.box(c, y, w, r - y + 3, sent ? VFDInk.highlight : VFDInk.dim)
+        y = r + 3 + VFDW.gap
+
+        // Part 2, with the engine's verdict once part 1 is on the band.
+        let check: BandCheck = cache.splitCheck
+        r = y + 4
+        fb.text(ic, r, VFDText.fit("PART 2 · THE PACKET THAT RUNS IT", iw), .small, VFDInk.dim)
+        r += VFDW.line + 1
+        for ln in stepLines(callHex, from: 2, to: callLoc.bodyLength) {
+            fb.text(ic, r, VFDText.fit(ln, iw), .small, VFDInk.text)
+            r += VFDW.line
+        }
+        for ln in VFDLabText.wrapLines(VFDW.upper(check.headline), iw - 4, maxLines: 3) {
+            fb.text(ic, r, ln, .small, VFDInk.highlight)
+            r += VFDW.line
+        }
+        for line in check.notes {
+            for ln in VFDLabText.wrap(line, iw) {
+                fb.text(ic, r, ln, .small, VFDInk.text)
+                r += VFDW.line
+            }
+        }
+        fb.text(ic, r, "\(callHex.count / 2) BYTES · WITH PART 1 STORED", .small, VFDInk.dim)
+        r += VFDW.line
+        fb.box(c, y, w, r - y + 3, check.plays ? VFDInk.highlight : VFDInk.dim)
+        y = r + 3 + VFDW.gap
+
+        // The two parts playing together, as the band will show them.
+        if check.plays {
+            let face: Int = 29
+            let leds: [VFDRGB?] = VFDLabScreen.longEffectLeds(callHex, id, parts.store, ctx.time)
+            if !VFDBandFace.draw(fb, c, y, leds, VFDBandFace.style, size: face) {
+                var z: Int = 0
+                for spot in VFDLabGeo.zoneSpot {
+                    let lx: Int = c + 2 + spot.c * 9
+                    let ly: Int = y + 2 + spot.r * 9
+                    if z < leds.count, let rgb = leds[z] {
+                        VFDW.led(fb, lx, ly, 0, size: 7, fill: rgb)
+                    } else {
+                        VFDW.led(fb, lx, ly, nil, size: 7)
+                    }
+                    z += 1
+                }
+            }
+            var tr: Int = y + 4
+            for ln in VFDLabText.wrap("BOTH PARTS TOGETHER, AS THE BAND PLAYS THEM", w - face - 8) {
+                fb.text(c + face + 8, tr, ln, .small, VFDInk.text)
+                tr += VFDW.line
+            }
+            fb.wantsAnimation = true
+            y += face + VFDW.gap + 2
+        }
+
+        if BandStored.overflowsSlot(hex) {
+            y = note(fb, c, y, w, "This program is over \(BandStored.slotBytes) bytes: sent whole it would overflow the band's program slot and not play as written. In two parts each fits.")
+        }
+        let status: String = sent ? "PART 1 IS ON THE BAND (AS FAR AS THE APP KNOWS). NOW SEND PART 2." : "SEND PART 1 FIRST. THE BAND SHOWS NOTHING FOR IT."
+        y = note(fb, c, y, w, status, VFDInk.highlight)
+        let lab1: String = "SEND PART 1 (STORE)"
+        let bw1: Int = VFDText.width(lab1) + 12
+        VFDW.button(fb, L, c, y, bw1, lab1, primary: !sent, enabled: storeFits, action: {
+            ctx.tx.transmit(hex: storeHex, label: "Long effect part 1 · store " + slotName)
+            BandStored.remember(id, parts.store)
+            VFDLabScreen.setPacketMessage(ctx, "Part 1 sent to the band as " + slotName + " — wait for the send to finish, then SEND PART 2")
+        })
+        y += VFDW.ctrlH + VFDW.gap + 1
+        let lab2: String = "SEND PART 2"
+        let bw2: Int = VFDText.width(lab2) + 12
+        VFDW.button(fb, L, c, y, bw2, lab2, primary: sent, enabled: check.plays, action: {
+            ctx.tx.transmit(hex: callHex, label: "Long effect part 2")
+            let said: String = sent ? "Part 2 sent — the band runs " + slotName + " and then the rest"
+                : "Part 2 sent — it only plays on a band that already holds part 1"
+            VFDLabScreen.setPacketMessage(ctx, said)
+        })
+        y += VFDW.ctrlH + VFDW.gap + 1
+        if sent {
+            ghostButton(fb, c, y, "KEEP PART 2 AS THE LAB'S PACKET", action: {
+                VFDLabScreen.closeSubPage(ctx)
+                VFDLabScreen.setPacket(ctx, callHex, "This packet now runs " + slotName + " and then the rest — SAVE it to send it again (send part 1 again if the band lost it)")
+            })
+            y += VFDW.ctrlH + VFDW.gap
+        }
+        y = note(fb, c, y, w, "The two packets carry different repeat guards, so the band takes part 2 right after part 1. The band keeps " + slotName + " until another effect is stored over it.")
+        return note(fb, c, y, w, "Programs that wait — scene sequences, wait steps (44–47, F1–FF) — are never split: a stored part does not carry on after a wait the way a packet does.")
+    }
+
+    /// The five LEDs of the call packet at `time` with part 1 taken as stored (nil = off). The
+    /// timeline is worked out once per packet.
+    fileprivate static func longEffectLeds(_ callHex: String, _ id: Int, _ store: [UInt8], _ time: Double) -> [VFDRGB?] {
+        let cache: VFDLabLongEffectPreview = VFDLabLongEffectPreview.shared
+        if cache.hex != callHex || cache.store != store {
+            cache.hex = callHex
+            cache.store = store
+            cache.timeline = BandStored.assuming(id, store) { () -> BandTimeline? in
+                BandFrameGenerator.timeline(fromHex: callHex)
+            }
+        }
+        guard let t = cache.timeline else { return Array(repeating: nil, count: 5) }
+        let loop: Double = Double(max(1, t.totalMs + 600))
+        let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
+        return t.leds(atMs: ms).map { (led: BandRGB) -> VFDRGB? in
+            if led.isOff { return nil }
+            let d = led.display
+            return VFDRGB(unitRed: d.r, green: d.g, blue: d.b)
+        }
+    }
+}
+
+/// The long effect's two parts as one timeline, kept between frames.
+@MainActor
+private final class VFDLabLongEffectPreview {
+    static let shared: VFDLabLongEffectPreview = VFDLabLongEffectPreview()
+    var hex: String = "-"
+    var store: [UInt8] = []
+    var timeline: BandTimeline? = nil
+    init() {}
+}
+
 // MARK: - Extras group
 
 extension VFDLabScreen {
@@ -4145,6 +4920,9 @@ extension VFDLabScreen {
                                        _ c: Int, _ top: Int, _ w: Int) -> Int {
         var y: Int = VFDW.section(fb, L, c, top, w, "RANDOM LIGHT SHOW")
         y = note(fb, c, y, w, VFDLabCopy.showText)
+        y = pickerRow(fb, c, y, w, "TUNE THE SHOW", BandShowOptions.load().summary, action: {
+            VFDLabScreen.openSubPage(ctx, "showtune")
+        })
         y = intervalSlider(ctx, fb, L, m, c, y, w)
         let running: Bool = ctx.tx.randomShowEnabled
         let lab: String = running ? "STOP SHOW" : "START SHOW"

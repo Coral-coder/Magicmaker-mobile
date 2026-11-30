@@ -195,6 +195,30 @@ final class TxEngine: ObservableObject {
         showHistory.removeAll { $0.id == id }
         ShowHistoryLog.save(showHistory)
     }
+
+    /// The show playlist is playing: the store's playlist entries in order, each for its own time.
+    @Published private(set) var playlistEnabled: Bool = false
+    /// The position of the entry sent last while the playlist plays, else -1.
+    @Published private(set) var playlistIndex: Int = -1
+    /// The label of the entry sent last.
+    @Published private(set) var playlistLabel: String = ""
+    /// After the last entry: start over (true) or stop.
+    @Published private(set) var playlistLoop: Bool = UserDefaults.standard.object(forKey: "tx_playlist_loop") as? Bool ?? true
+
+    func setPlaylistLoop(_ on: Bool) {
+        playlistLoop = on
+        UserDefaults.standard.set(on, forKey: "tx_playlist_loop")
+    }
+
+    /// An entry's time in ms, counted from the moment it is sent: its seconds, or the effect's
+    /// own length when it has none (the entry's default time when the band would not play it).
+    private func playlistGapMs(_ entry: PlaylistEntry) -> Int {
+        if entry.seconds > 0 { return TxEngine.clampInterval(entry.seconds * 1000) }
+        let length: Int = TxEngine.effectLengthMs(entry.hex)
+        if length > 0 { return TxEngine.clampInterval(length + 150) }
+        return TxEngine.clampInterval(EffectPlaylist.defaultSeconds * 1000)
+    }
+
     @Published private(set) var replayActive: Bool = false
     @Published private(set) var replayProgress: Int = 0
     @Published private(set) var replayTotal: Int = 0
@@ -210,6 +234,7 @@ final class TxEngine: ObservableObject {
         case txLoop
         case wandLoop
         case randomShow
+        case playlist
         case replay
     }
 
@@ -252,6 +277,12 @@ final class TxEngine: ObservableObject {
     private var starlightClock = LoopClock()
     private var randomClock = LoopClock()
     private var pendingRandomLabel = ""
+    private var playlistClock = LoopClock()
+    /// The position the playlist sends at its next tick.
+    private var playlistNextIndex: Int = 0
+    /// The time of the entry on air, and when it went to the relay.
+    private var playlistGapPendingMs: Int = 0
+    private var playlistSentAt: Date = Date()
 
     private var replaying = false
     private var replayLoading = false
@@ -368,6 +399,8 @@ final class TxEngine: ObservableObject {
             doneStatus = "TX loop"
         } else if randomShowEnabled {
             doneStatus = "Random show"
+        } else if playlistEnabled {
+            doneStatus = "Playlist"
         } else if starlight && starlightLoopEnabled {
             doneStatus = "Wand loop"
         } else {
@@ -396,6 +429,10 @@ final class TxEngine: ObservableObject {
                 // The show goes back on the clock, so a manual send never silently ends it.
                 if self.randomShowEnabled {
                     self.scheduleRandomShowBurst(immediate: false)
+                }
+                // The playlist too: its next entry follows one entry time after this send.
+                if self.playlistEnabled && !self.playlistClock.jobPending {
+                    self.schedulePlaylistBurst(delayMs: self.playlistGapPendingMs)
                 }
             }
         )
@@ -477,6 +514,7 @@ final class TxEngine: ObservableObject {
                 }
                 stopStarlightLoop()
                 stopRandomShow()
+                stopPlaylist()
                 if !txLoopEnabled { txLoopEnabled = true }
                 relayLoopChanged?(.tx, true, hex, currentTxLoopLabel(), txLoopGapMs())
             } else {
@@ -485,6 +523,7 @@ final class TxEngine: ObservableObject {
         } else if enabled {
             stopStarlightLoop()
             stopRandomShow()
+            stopPlaylist()
             startTxLoop()
         } else {
             stopTxLoop()
@@ -609,6 +648,7 @@ final class TxEngine: ObservableObject {
                 let sendNow: Bool = starlightLoopEnabled && hex != loopHexBefore && radioReady()
                 stopTxLoop()
                 stopRandomShow()
+                stopPlaylist()
                 if !starlightLoopEnabled { starlightLoopEnabled = true }
                 let label: String = currentStarlightLoopLabel()
                 if sendNow {
@@ -621,6 +661,7 @@ final class TxEngine: ObservableObject {
         } else if enabled {
             stopTxLoop()
             stopRandomShow()
+            stopPlaylist()
             startStarlightLoop()
         } else {
             stopStarlightLoop()
@@ -850,6 +891,7 @@ final class TxEngine: ObservableObject {
         if enabled {
             stopStarlightLoop()
             stopTxLoop()
+            stopPlaylist()
             startRandomShow()
         } else {
             stopRandomShow()
@@ -895,7 +937,8 @@ final class TxEngine: ObservableObject {
         if !randomShowEnabled || generation != randomClock.generation { return }
         if randomClock.jobPending { return }
         // Mostly newly generated effects (BandShowGenerator); now and then one of the classic steps.
-        let step: (label: String, hex: String) = Int.random(in: 0..<5) == 0
+        // The classic steps know nothing of TUNE THE SHOW: they only join in when nothing is ruled out.
+        let step: (label: String, hex: String) = (Int.random(in: 0..<5) == 0 && BandShowOptions.load().isEverything)
             ? LabPacketBuilder.buildRandomShowStep() : BandShowGenerator.next()
         let label: String = step.label
         var hex: String = step.hex
@@ -928,6 +971,122 @@ final class TxEngine: ObservableObject {
         if randomShowLabel != pendingRandomLabel { randomShowLabel = pendingRandomLabel }
         if randomShowEnabled {
             scheduleRandomShowBurst(immediate: false)
+        }
+    }
+
+    // MARK: - Show playlist
+
+    /// Starts the playlist (from `startAt`, else from its first entry) or stops it. Like the
+    /// random show it is timed on this iPhone whatever the relay, and only one of the TX loop,
+    /// the wand loop, the random show and the playlist runs at a time.
+    func setPlaylist(enabled: Bool, startAt: Int? = nil) {
+        if enabled {
+            if store.playlist().isEmpty {
+                status = "Playlist is empty"
+                stopPlaylist()
+            } else {
+                stopStarlightLoop()
+                stopTxLoop()
+                stopRandomShow()
+                startPlaylist(at: startAt ?? 0)
+            }
+        } else {
+            stopPlaylist()
+        }
+        savePrefs()
+        refreshLoopLabels()
+        refreshIdleTimer()
+    }
+
+    private func startPlaylist(at index: Int) {
+        stopPlaylistSchedule()
+        if !playlistEnabled { playlistEnabled = true }
+        playlistNextIndex = max(0, index)
+        playlistGapPendingMs = 0
+        playlistClock.generation += 1
+        playlistClock.jobPending = false
+        purgeQueued(.playlist)
+        schedulePlaylistBurst(delayMs: 0)
+    }
+
+    private func stopPlaylist() {
+        if playlistEnabled { playlistEnabled = false }
+        if playlistIndex != -1 { playlistIndex = -1 }
+        playlistClock.generation += 1
+        playlistClock.jobPending = false
+        purgeQueued(.playlist)
+        stopPlaylistSchedule()
+    }
+
+    private func stopPlaylistSchedule() {
+        playlistClock.timer?.cancel()
+        playlistClock.timer = nil
+    }
+
+    private func schedulePlaylistBurst(delayMs: Int) {
+        stopPlaylistSchedule()
+        let generation = playlistClock.generation
+        playlistClock.timer = makeTimer(delayMs: delayMs) { [weak self] in
+            self?.playlistTick(generation)
+        }
+    }
+
+    private func playlistTick(_ generation: Int) {
+        if !playlistEnabled || generation != playlistClock.generation { return }
+        if playlistClock.jobPending { return }
+        // Read again every time, so entries added, moved or removed while it plays count.
+        let list: [PlaylistEntry] = store.playlist()
+        var index: Int = playlistNextIndex
+        if index >= list.count {
+            // Past the last entry: round again, or done.
+            if list.isEmpty || !playlistLoop {
+                status = list.isEmpty ? "Playlist is empty" : "Playlist finished"
+                stopPlaylist()
+                refreshIdleTimer()
+                return
+            }
+            index = 0
+        }
+        let entry: PlaylistEntry = list[index]
+        let hex: String = entry.hex
+        let label: String = entry.label
+        playlistNextIndex = index + 1
+        if playlistIndex != index { playlistIndex = index }
+        if playlistLabel != label { playlistLabel = label }
+        playlistGapPendingMs = playlistGapMs(entry)
+        playlistSentAt = Date()
+        playlistClock.jobPending = true
+        runRadioJob(
+            .playlist,
+            status: "Playlist \(index + 1)/\(list.count): \(label)…",
+            onCompleteStatus: "Playlist",
+            onDropped: { [weak self] in
+                // Never sent (a manual send cleared the queue): it is this entry's turn again.
+                guard let self, generation == self.playlistClock.generation else { return }
+                self.playlistNextIndex = index
+                self.playlistJobEnded(generation)
+            },
+            send: { [weak self] done in
+                guard let self else { return }
+                // The entry's time counts from here, when it goes to the relay.
+                self.playlistSentAt = Date()
+                self.sendPacket(hex, durationMs: nil, done)
+            },
+            afterComplete: { [weak self] in
+                self?.playlistJobEnded(generation)
+            }
+        )
+    }
+
+    /// An entry's burst finished, or a manual send cleared it out of the queue: the next entry
+    /// goes out when this one's time, counted from its send, is up.
+    private func playlistJobEnded(_ generation: Int) {
+        if generation != playlistClock.generation { return }
+        playlistClock.jobPending = false
+        if playlistEnabled {
+            let elapsed: Double = Date().timeIntervalSince(playlistSentAt) * 1000.0
+            let elapsedMs: Int = elapsed.isFinite && elapsed > 0 ? Int(min(elapsed, 3_600_000.0)) : 0
+            schedulePlaylistBurst(delayMs: max(0, playlistGapPendingMs - elapsedMs))
         }
     }
 
@@ -1065,6 +1224,7 @@ final class TxEngine: ObservableObject {
         stopTxLoop()
         stopStarlightLoop()
         stopRandomShow()
+        stopPlaylist()
         savePrefs()
         if replayLoading { replayAbortLoad = true }
         if replaying { replayCancel = true }
@@ -1315,7 +1475,7 @@ final class TxEngine: ObservableObject {
     /// screen. Call again when the scan switch changes.
     func refreshIdleTimer() {
         let phoneLoops: Bool = !relayRunsLoops() && (txLoopEnabled || starlightLoopEnabled)
-        let wanted = phoneLoops || randomShowEnabled || replayActive || scanWanted() || screenHoldWanted()
+        let wanted = phoneLoops || randomShowEnabled || playlistEnabled || replayActive || scanWanted() || screenHoldWanted()
         if wanted == idleTimerHeld { return }
         idleTimerHeld = wanted
         if wanted {

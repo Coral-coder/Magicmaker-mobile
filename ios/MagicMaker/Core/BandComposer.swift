@@ -497,6 +497,89 @@ enum BandComposer {
         return insertingStep(hex, [byte], at: loc.bodyLength)
     }
 
+    // MARK: - Your gradients (opcode 29) and what a gradient selector shows
+
+    /// The last top-level `29` step that sets your gradient `which` (0 = A, 1 = B) with a usable
+    /// count, and that count.
+    private static func gradientStep(_ hex: String, _ which: Int) -> (step: ProgramStep, count: Int)? {
+        guard let loc = locate(hex) else { return nil }
+        let body: [UInt8] = loc.body
+        for s in steps(hex).reversed() where s.start >= 2 && s.length >= 3 {
+            if body[s.start] != 0x29 { continue }
+            let ctl: Int = Int(body[s.start + 1])
+            let n: Int = ctl & 0x0F
+            if (ctl & 0x10 != 0) == (which == 1) && n >= 1 && n <= 5 && s.length == n + 2 { return (s, n) }
+        }
+        return nil
+    }
+
+    /// Your gradient `which` (0 = A, 1 = B) as the program leaves it: its palette entries, as many
+    /// as it has colours (five when the program never sets it; an entry of 1D is "off"). [] when
+    /// the band ignores the packet.
+    static func gradient(_ hex: String, _ which: Int) -> [Int] {
+        guard which == 0 || which == 1, let loc = locate(hex), let p = BandEngine.parameters(body: loc.body) else { return [] }
+        let first: Int = which == 0 ? 0x1A : 0x1F
+        guard p.count >= first + 5 else { return [] }
+        let count: Int = gradientStep(hex, which)?.count ?? 5
+        return (0..<count).map { p[first + $0] }
+    }
+
+    /// The packet with your gradient `which` set to these palette entries (one to five, each
+    /// 00...1D): the `29` step that sets it is rewritten, or one is added after the colours. nil
+    /// when it does not fit or the engine would not read it back.
+    static func settingGradient(_ hex: String, _ which: Int, _ colours: [Int]) -> String? {
+        guard which == 0 || which == 1, colours.count >= 1, colours.count <= 5,
+              colours.allSatisfy({ $0 >= 0 && $0 <= 0x1D }) else { return nil }
+        let step: [UInt8] = [0x29, UInt8((which << 4) | colours.count)] + colours.map { UInt8($0) }
+        var candidates: [String?] = []
+        if let old = gradientStep(hex, which) {
+            candidates.append(replacingStep(hex, old.step, with: step))
+        } else {
+            if let r = motionRange(hex) { candidates.append(insertingStep(hex, step, at: r.lowerBound)) }
+            candidates.append(appendingStep(hex, step))
+        }
+        for made in candidates {
+            if let out = made, gradient(out, which) == colours { return out }
+        }
+        return nil
+    }
+
+    /// The RGB gradient (selector 7F) as the program leaves it: one to three colours, each
+    /// [red, green, blue] 0...255. It shares its bytes with your gradient B.
+    static func rgbGradient(_ hex: String) -> [[Int]] {
+        guard let loc = locate(hex), let p = BandEngine.parameters(body: loc.body), p.count >= 0x1F + 9 else { return [] }
+        let body: [UInt8] = loc.body
+        var count: Int = 3
+        for s in steps(hex).reversed() where s.start >= 2 && s.length >= 3 {
+            let op: Int = Int(body[s.start]), n: Int = Int(body[s.start + 1]) & 0x0F
+            if op == 0x28 && n >= 3 && n <= 9 { count = n / 3; break }
+            if op == 0x12 && n >= 1 && n <= 3 { count = n; break }
+        }
+        var out: [[Int]] = []
+        for k in 0..<count {
+            let at: Int = 0x1F + 3 * k
+            out.append([p[at], p[at + 1], p[at + 2]])
+        }
+        return out
+    }
+
+    /// The palette entries a gradient selector value stands for in this packet: a built-in
+    /// gradient (80 | k), the whole palette (below 80), your gradient A (FF) or B (FE). nil for the
+    /// RGB gradient (7F), which is not made of palette entries — see `rgbGradient`.
+    static func gradientColours(_ hex: String, selector: Int) -> [Int]? {
+        switch selector & 0xFF {
+        case 0x7F: return nil
+        case 0xFF: return gradient(hex, 0)
+        case 0xFE: return gradient(hex, 1)
+        default:
+            if selector & 0x80 != 0 {
+                let k: Int = selector & 0x7F
+                return BandEngine.builtInGradient(k < BandEngine.builtInGradientCount ? k : 0) ?? []
+            }
+            return Array(0..<30)
+        }
+    }
+
     // MARK: - Timing
 
     struct Timing: Equatable {
@@ -1017,6 +1100,119 @@ enum BandStored {
         var to: Int = loc.bodyLength
         if let last = BandComposer.steps(hex).last, last.start >= 2, BandComposer.isBuzz(last) { to = last.start }
         return BandComposer.replacingBody(hex, 2..<max(2, to), with: [0x48, UInt8(id & 0x7F)])
+    }
+
+    // MARK: A long effect: the first part stored, the rest in the packet that calls it
+
+    /// True for a program byte that opens a step which waits (44–47, Fx): a stored part does not
+    /// carry on after a wait the way a packet does, so such programs are not split.
+    static func isWait(_ op: UInt8) -> Bool {
+        return op & 0xF0 == 0xF0 || (op >= 0x44 && op <= 0x47)
+    }
+
+    /// True for a step that can end the program early (a test, a band match, a refused call, a
+    /// store): in a stored part it would only end that part.
+    private static func canStop(_ op: UInt8) -> Bool {
+        return op & 0xF0 == 0x80 || op == 0x32 || op == 0x33 || op == 0x14 || op == 0x49 || op == 0x4B
+    }
+
+    /// Run `work` as if `program` (17 bytes) were stored on the band as `id`; what the app really
+    /// believes is stored is put back afterwards and nothing is saved.
+    static func assuming<T>(_ id: Int, _ program: [UInt8], _ work: () -> T) -> T {
+        loadIfNeeded()
+        let before = BandEngine.storedEffects()
+        var list = before.filter { $0.id != id }
+        if program.count == size { list.append((key, id, program)) }
+        BandEngine.setStoredEffects(list)
+        defer { BandEngine.setStoredEffects(before) }
+        return work()
+    }
+
+    /// The verdict on `call` once `program` is stored on the band as `id`.
+    static func check(_ call: String, assuming id: Int, _ program: [UInt8], wakeAll: Bool = true) -> BandCheck {
+        return assuming(id, program) { BandCheck.check(call, wakeAll: wakeAll) }
+    }
+
+    /// The band keeps a received program in a 21-byte slot. It accepts up to 28 bytes, but bytes
+    /// past the 21st spill into the engine's clock, so such a program does not play as written.
+    /// (Split in two, each part fits its slot and it does.)
+    static let slotBytes: Int = 21
+
+    /// True when the packet's program is longer than the band's program slot.
+    static func overflowsSlot(_ hex: String) -> Bool {
+        guard let loc = BandComposer.locate(hex) else { return false }
+        return loc.bodyLength - 2 > slotBytes
+    }
+
+    /// Why `split` will not split this packet's program, or nil when it can.
+    static func splitRefusal(_ hex: String, id: Int = 0x60) -> String? {
+        guard let loc = BandComposer.locate(hex), loc.bodyLength > 2 else { return "There is no program to split." }
+        let body: [UInt8] = loc.body
+        let all: [ProgramStep] = BandComposer.steps(hex).filter { $0.start >= 2 }
+        if all.contains(where: { isWait(body[$0.start]) }) {
+            return "This program waits (a scene sequence or a wait step). A stored part does not carry on after a wait, so it cannot be split."
+        }
+        if body.count - 2 > 28 { return "The program is over 28 bytes: the band cannot run it even in two parts. Remove a step." }
+        if BandEngine.parameters(body: body) == nil { return "The band does not read this program, so there is nothing to compare the two parts with." }
+        if split(hex, id: id) == nil { return "No step boundary gives two parts that play the same as the whole." }
+        return nil
+    }
+
+    /// Split the packet's program in two at a step boundary: `store` is the first part (at most 17
+    /// bytes, padded) to keep on the band as `id`, `call` is the packet that runs it (`48 id`) and
+    /// then the remaining steps (header, wake record, guard and buzz stay). The boundary is the
+    /// latest one for which the band engine plays the two parts exactly as it plays the whole
+    /// program — the same parameter file afterwards and the same frames — preferring one whose
+    /// call packet fits a broadcast. A program over 21 bytes overflows the band's program slot and
+    /// has no trustworthy frames of its own: for those the parameter file must match and the call
+    /// packet must play. nil when the program waits (44–47, Fx), is not read by the band, or no
+    /// boundary works.
+    static func split(_ hex: String, id: Int = 0x60) -> (store: [UInt8], call: String)? {
+        guard let loc = BandComposer.locate(hex), loc.bodyLength > 2 else { return nil }
+        let body: [UInt8] = loc.body
+        var all: [ProgramStep] = BandComposer.steps(hex).filter { $0.start >= 2 }
+        var to: Int = body.count
+        if let last = all.last, BandComposer.isBuzz(last) { to = last.start; all.removeLast() }
+        if all.count < 2 { return nil }
+        for s in all {
+            let op: UInt8 = body[s.start]
+            if isWait(op) { return nil }
+            // A call of the id about to be overwritten would run the new part instead.
+            if (op == 0x48 || op == 0x4A) && s.length >= 2 && Int(body[s.start + 1]) == (id & 0x7F) { return nil }
+        }
+        guard let wholeFile = BandEngine.parameters(body: body) else { return nil }
+        let overflows: Bool = body.count - 2 > slotBytes
+        let whole: BandTimeline? = overflows ? nil : BandFrameGenerator.timeline(body: body)
+        if !overflows && whole == nil { return nil }
+        var fallback: (store: [UInt8], call: String)? = nil
+        for n in stride(from: all.count - 1, through: 1, by: -1) {
+            let cut: Int = all[n].start
+            if cut - 2 > size { continue }
+            if all[0..<n].contains(where: { canStop(body[$0.start]) }) { continue }
+            var store: [UInt8] = Array(body[2..<cut])
+            while store.count < size { store.append(0x00) }
+            let rest: [UInt8] = Array(body[cut..<to])
+            guard let call = BandComposer.replacingBody(hex, 2..<to, with: [0x48, UInt8(id & 0x7F)] + rest),
+                  let callLoc = BandComposer.locate(call) else { continue }
+            if callLoc.bodyLength - 2 > slotBytes { continue }
+            let same: Bool = assuming(id, store) {
+                guard let played = BandFrameGenerator.timeline(body: callLoc.body) else { return false }
+                if let reference = whole, played != reference { return false }
+                return BandEngine.parameters(body: callLoc.body) == wholeFile
+            }
+            if !same { continue }
+            if HexUtils.legacyAdvertiseRejectReason(call) == nil { return (store, call) }
+            if fallback == nil { fallback = (store, call) }
+        }
+        return fallback
+    }
+
+    /// The packet that stores a long effect's first part: as `storePacket`, with a repeat guard
+    /// different from the call packet's so a band that just took the one does not ignore the other.
+    static func storePacket(_ program: [UInt8], id: Int, before call: String) -> String? {
+        guard let plain = storePacket(program, id: id) else { return nil }
+        if BandComposer.channel(call) != 1 { return plain }
+        return BandComposer.settingChannel(plain, 2)
     }
 
     // What the app believes the band holds (what it has sent), kept across launches.

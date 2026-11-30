@@ -160,6 +160,10 @@
 		F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714463070976DB19C4C39545 /* BandBuzzPlayer.swift */; };
 		D81BA7E4B02B684AF3BDB463 /* BandShowGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */; };
 		27C1271386DC9124760B8B28 /* BandFaceRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CA25FA6A563B570D568645 /* BandFaceRender.swift */; };
+		4F65AA7AD73A1E94122AE811 /* BandVariations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00BBB0BB8A9C388DB5E8E0DC /* BandVariations.swift */; };
+		61C39885346095D39EF2ADBE /* EffectLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = C957025DCE40FAA6158E9AC4 /* EffectLink.swift */; };
+		EAC69BF9AE8D27F0857CEFD2 /* EffectPlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */; };
+		BBC6AE7143191179E759E875 /* BandShowOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -326,6 +330,10 @@
 		714463070976DB19C4C39545 /* BandBuzzPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandBuzzPlayer.swift; sourceTree = "<group>"; };
 		B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandShowGenerator.swift; sourceTree = "<group>"; };
 		E8CA25FA6A563B570D568645 /* BandFaceRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceRender.swift; sourceTree = "<group>"; };
+		00BBB0BB8A9C388DB5E8E0DC /* BandVariations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandVariations.swift; sourceTree = "<group>"; };
+		C957025DCE40FAA6158E9AC4 /* EffectLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectLink.swift; sourceTree = "<group>"; };
+		AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectPlaylist.swift; sourceTree = "<group>"; };
+		7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandShowOptions.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -447,6 +455,10 @@
 				A602E94E2D395CDB99289452 /* BandParams.swift */,
 				B33ECD82357100B0482DF8AA /* BandShowGenerator.swift */,
 				E8CA25FA6A563B570D568645 /* BandFaceRender.swift */,
+				00BBB0BB8A9C388DB5E8E0DC /* BandVariations.swift */,
+				C957025DCE40FAA6158E9AC4 /* EffectLink.swift */,
+				AE9707F28185C74FB8A207F2 /* EffectPlaylist.swift */,
+				7A8665C32FB9FC4F8A3DDF0E /* BandShowOptions.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -809,6 +821,10 @@
 				F1D452F3223CDA7501397E50 /* BandBuzzPlayer.swift in Sources */,
 				D81BA7E4B02B684AF3BDB463 /* BandShowGenerator.swift in Sources */,
 				27C1271386DC9124760B8B28 /* BandFaceRender.swift in Sources */,
+				4F65AA7AD73A1E94122AE811 /* BandVariations.swift in Sources */,
+				61C39885346095D39EF2ADBE /* EffectLink.swift in Sources */,
+				EAC69BF9AE8D27F0857CEFD2 /* EffectPlaylist.swift in Sources */,
+				BBC6AE7143191179E759E875 /* BandShowOptions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

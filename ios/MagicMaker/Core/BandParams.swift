@@ -409,6 +409,101 @@ enum BandMotion {
     }
 }
 
+// MARK: - The four sequences as pictures: two on/off bit patterns, two value lists
+
+/// The engine's sequences read their steps from the parameter file itself: a "data at" pointer
+/// (06…09) says where, a length (0A…0D) how many steps. A bit pattern reads one BIT per step, the
+/// first step being the top bit of the first byte; a value list reads one BYTE per step. This
+/// turns them into rows of cells and back (the same reading as the engine's sequence drivers
+/// 68…6F).
+enum BandPattern {
+    /// Sequence numbers: 0 and 1 are bit patterns 1 and 2, 2 and 3 are value lists 1 and 2.
+    static let names: [String] = ["Bit pattern 1", "Bit pattern 2", "Value list 1", "Value list 2"]
+    /// The free bytes patterns are meant to live in.
+    static let dataRange: ClosedRange<Int> = 0x24...0x2D
+
+    static func isBits(_ which: Int) -> Bool { return which == 0 || which == 1 }
+    static func pointerParam(_ which: Int) -> Int { return 0x06 + which }
+    static func lengthParam(_ which: Int) -> Int { return 0x0A + which }
+    static func speedParam(_ which: Int) -> Int { return 0x51 + which }
+    /// The driver a level follows to read this sequence in hard steps (68, 6A, 6C, 6E).
+    static func driver(_ which: Int) -> Int { return 0x68 + 2 * which }
+
+    /// How many steps the sequence has (0...127) in parameter file `p`.
+    static func length(_ p: [Int], _ which: Int) -> Int {
+        guard which >= 0, which < 4, p.count > lengthParam(which) else { return 0 }
+        return p[lengthParam(which)] & 0x7F
+    }
+
+    /// The parameter that holds step `step` of the sequence (for a bit pattern: the byte the
+    /// step's bit is in), or nil when it lies outside the parameter file.
+    static func dataParam(_ p: [Int], _ which: Int, _ step: Int) -> Int? {
+        guard which >= 0, which < 4, step >= 0, p.count > pointerParam(which) else { return nil }
+        let id: Int = p[pointerParam(which)] + (isBits(which) ? step >> 3 : step)
+        return id < BandParams.count && id < p.count ? id : nil
+    }
+
+    /// True when that step's byte is one of the free pattern bytes (24…2D), so changing it changes
+    /// nothing else.
+    static func editable(_ p: [Int], _ which: Int, _ step: Int) -> Bool {
+        guard let id = dataParam(p, which, step) else { return false }
+        return dataRange.contains(id)
+    }
+
+    /// The mask of step `step`'s bit inside its byte: the first step is the top bit.
+    static func bitMask(_ step: Int) -> Int { return 0x80 >> (step & 7) }
+
+    /// Bit pattern `which` (0 or 1) in parameter file `p`: one on/off per step.
+    static func bits(_ p: [Int], _ which: Int) -> [Bool] {
+        guard isBits(which) else { return [] }
+        return (0..<length(p, which)).map { (step: Int) -> Bool in
+            guard let id = dataParam(p, which, step) else { return false }
+            return p[id] & bitMask(step) != 0
+        }
+    }
+
+    /// Value list `which` (2 or 3) in parameter file `p`: one byte 0...255 per step.
+    static func values(_ p: [Int], _ which: Int) -> [Int] {
+        guard which == 2 || which == 3 else { return [] }
+        return (0..<length(p, which)).map { (step: Int) -> Int in
+            guard let id = dataParam(p, which, step) else { return 0 }
+            return p[id] & 0xFF
+        }
+    }
+
+    private static func file(_ hex: String) -> [Int]? {
+        guard let loc = BandComposer.locate(hex) else { return nil }
+        return BandEngine.parameters(body: loc.body)
+    }
+
+    /// Bit pattern `which` of the packet's program ([] when the band ignores the packet).
+    static func bits(_ hex: String, _ which: Int) -> [Bool] {
+        guard let p = file(hex) else { return [] }
+        return bits(p, which)
+    }
+
+    /// Value list `which` of the packet's program.
+    static func values(_ hex: String, _ which: Int) -> [Int] {
+        guard let p = file(hex) else { return [] }
+        return values(p, which)
+    }
+
+    /// The packet with step `step` of bit pattern `which` flipped: the byte that holds the bit is
+    /// rewritten through `BandMotion.setting`. nil when the step does not exist, its byte is not a
+    /// free pattern byte, or the packet has no room.
+    static func togglingBit(_ hex: String, _ which: Int, _ step: Int) -> String? {
+        guard isBits(which), let p = file(hex), step >= 0, step < length(p, which),
+              let id = dataParam(p, which, step), dataRange.contains(id) else { return nil }
+        return BandMotion.setting(hex, id, to: p[id] ^ bitMask(step))
+    }
+
+    /// The packet with step `step` of value list `which` set to `value` (0...255).
+    static func settingValue(_ hex: String, _ which: Int, _ step: Int, to value: Int) -> String? {
+        guard which == 2 || which == 3, let p = file(hex), step >= 0, step < length(p, which),
+              let id = dataParam(p, which, step), dataRange.contains(id) else { return nil }
+        return BandMotion.setting(hex, id, to: value & 0xFF)
+    }
+}
 
 // MARK: - The knobs of a built-in effect
 

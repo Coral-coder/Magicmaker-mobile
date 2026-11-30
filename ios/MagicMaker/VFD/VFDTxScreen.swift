@@ -1,4 +1,6 @@
+import CoreImage
 import SwiftUI
+import UIKit
 
 /// TX tab in the VFD theme: tools/vfd/screens/tx.py on the real library and TxEngine.
 ///
@@ -19,6 +21,11 @@ enum VFDTxScreen: VFDScreen {
     /// TxScreenPrefs keys (shared with the standard screen).
     static let collapsedSectionsKey: String = "tx_collapsed_sections"
     static let loopSettingsCollapsedKey: String = "tx_loop_settings_collapsed"
+    /// Folded FAVOURITES / folder groups (their VFDTxGroupKeys keys, which start with "*" so
+    /// they never match a section title); this theme's own key.
+    static let collapsedGroupsKey: String = "tx_collapsed_groups"
+    /// The line in place of the hint after a library action (added, saved, refused); "" = the hint.
+    static let libraryNoteKey: String = "libraryNote"
     /// A section header block in the list: sectionGap - gap rows of air, then the header line and
     /// its rule (tx.py HEAD_H).
     static let headH: Int = VFDW.sectionGap - VFDW.gap + VFDW.sectionH
@@ -35,6 +42,16 @@ enum VFDTxScreen: VFDScreen {
         // The controls stay put (iOS keeps them above the List): undo any page scroll.
         let scroll: Int = -fb.originY
         fb.pushClip(0, L.contentTop + scroll, fb.cols, L.contentH, dy: scroll)
+        if ui.bool(VFDTxScreen.variationsOpenKey) {
+            VFDTxScreen.drawVariations(ctx, ui)
+            fb.popClip()
+            return nil
+        }
+        if ui.bool(VFDTxScreen.playlistOpenKey) {
+            VFDTxScreen.drawPlaylist(ctx, ui)
+            fb.popClip()
+            return nil
+        }
         if ui.bool(VFDTxScreen.historyOpenKey) {
             VFDTxScreen.drawHistory(ctx, ui)
             fb.popClip()
@@ -67,6 +84,16 @@ enum VFDTxScreen: VFDScreen {
         var out = Set<String>()
         for section in LivePacketSection.allCases where wanted.contains(section.title) {
             out.insert(section.title)
+        }
+        return out
+    }
+
+    /// The folded groups of the list: the folded sections, and the folded FAVOURITES / folder
+    /// groups by their group keys.
+    fileprivate static func collapsedGroups(_ ui: VFDUIState) -> Set<String> {
+        var out: Set<String> = VFDTxScreen.collapsedSections(ui)
+        for key in ui.storedStrings(VFDTxScreen.collapsedGroupsKey) where key.hasPrefix("*") {
+            out.insert(key)
         }
         return out
     }
@@ -113,7 +140,7 @@ enum VFDTxScreen: VFDScreen {
             intervalSec: sec,
             dragging: ui.bool("dragging"),
             dragStop: ui.int("dragStop"),
-            collapsed: VFDTxScreen.collapsedSections(ui),
+            collapsed: VFDTxScreen.collapsedGroups(ui),
             visible: VFDTxScreen.visibleSections(ui),
             loopSettingsCollapsed: settingsCollapsed
         )
@@ -199,22 +226,49 @@ enum VFDTxScreen: VFDScreen {
         for section in LivePacketSection.allCases where st.visible.contains(section.title) {
             shownCount += 1
         }
-        VFDW.menuButton(fb, L, c, y, "CLASS \(shownCount)/\(total)", name: "menu:CLASS", action: {
+        let classEnd: Int = VFDW.menuButton(fb, L, c, y, "CLASS \(shownCount)/\(total)", name: "menu:CLASS", action: {
             VFDTxScreen.showFilter(ctx, ui)
         })
+        // An effect from another phone: a pasted link or hex, saved to this library.
+        let importLabel: String = "IMPORT TEXT"
+        if classEnd + 4 + VFDText.width(importLabel) + 12 <= c + w {
+            VFDW.button(fb, L, classEnd + 4, y, nil, importLabel, name: "button:IMPORT TEXT", action: {
+                VFDTxScreen.askImport(ctx, ui, noteKey: VFDTxScreen.libraryNoteKey)
+            })
+        }
         y += VFDW.ctrlH + VFDW.gap
-        // The show's effects, to send again or save to this library.
+        // The show's effects, to send again or save to this library; next to it the playlist.
         let made: Int = tx.showHistory.count
-        VFDW.menuButton(fb, L, c, y, tx.randomShowEnabled ? "SHOW HISTORY \(made) · SHOW ON" : "SHOW HISTORY \(made)",
+        let historyEnd: Int = VFDW.menuButton(fb, L, c, y, tx.randomShowEnabled ? "SHOW HISTORY \(made) · SHOW ON" : "SHOW HISTORY \(made)",
                         name: "menu:SHOWHISTORY", action: {
             ui.setBool(VFDTxScreen.historyOpenKey, true)
         })
+        let queued: Int = ctx.store.playlist().count
+        let playlistLabel: String = tx.playlistEnabled ? "PLAYLIST \(queued) · ON" : "PLAYLIST \(queued)"
+        var playlistX: Int = historyEnd + 4
+        if playlistX + VFDText.width(playlistLabel) + 11 + 12 > c + w {
+            // No room beside SHOW HISTORY: on its own row under it.
+            y += VFDW.ctrlH + VFDW.gap
+            playlistX = c
+        }
+        VFDW.menuButton(fb, L, playlistX, y, playlistLabel, name: "menu:PLAYLIST", action: {
+            ui.setString(VFDTxScreen.playlistNoteKey, "")
+            ui.setBool(VFDTxScreen.playlistOpenKey, true)
+        })
         y += VFDW.ctrlH + VFDW.gap
 
-        // Hint, then the status line set apart by the group gap.
+        // Hint (or what the last library action did), then the status line set apart by the
+        // group gap.
         y += VFDW.groupGap
+        let libraryNote: String = ui.string(VFDTxScreen.libraryNoteKey)
+        var hintLine: Int = 0
         for line in VFDW.tokenLines(VFDTxScreen.hint, w) {
-            fb.text(c, y, line, .small, VFDInk.dim)
+            if libraryNote.isEmpty {
+                fb.text(c, y, line, .small, VFDInk.dim)
+            } else if hintLine == 0 {
+                fb.textFit(c, y, VFDW.upper(libraryNote), w, .small, VFDInk.highlight)
+            }
+            hintLine += 1
             y += VFDW.line
         }
         y += VFDW.groupGap
@@ -371,11 +425,12 @@ enum VFDTxScreen: VFDScreen {
                            _ groupIndex: Int, y: Int) {
         if groupIndex < 0 || groupIndex >= st.library.groups.count { return }
         let group: VFDTxGroup = st.library.groups[groupIndex]
-        let sectionTitle: String = group.section.title
-        let folded: Bool = st.collapsed.contains(sectionTitle)
-        VFDW.section(fb, L, L.left, y, L.width, sectionTitle, count: group.rows.count, collapsed: folded,
+        let groupKey: String = group.key
+        let folded: Bool = st.collapsed.contains(groupKey)
+        VFDW.section(fb, L, L.left, y, L.width, group.title, count: group.rows.count, collapsed: folded,
+                     name: "section:" + VFDW.upper(groupKey),
                      action: {
-                         VFDTxScreen.toggleCollapsed(ui, sectionTitle)
+                         VFDTxScreen.toggleCollapsed(ui, groupKey)
                      })
     }
 
@@ -399,6 +454,7 @@ enum VFDTxScreen: VFDScreen {
         }
         let end: Int = VFDW.packetRow(fb, L, L.left, y, rowW, packet.label, packet.hex,
                        subtitle: withSwatches ? row.lead : row.subtitle,
+                       tag: row.favourite ? "FAV" : nil,
                        selected: packet.id == st.selectedId, hexColor: VFDInk.dim,
                        action: {
                            VFDTxScreen.selectPacket(ctx, ui, packet)
@@ -436,6 +492,23 @@ enum VFDTxScreen: VFDScreen {
     // MARK: - Actions (run from taps, never from draw)
 
     fileprivate static func toggleCollapsed(_ ui: VFDUIState, _ sectionTitle: String) {
+        if sectionTitle.hasPrefix("*") {
+            // FAVOURITES or a folder: kept under this theme's own key, by group key.
+            var keys: [String] = []
+            var wasFolded: Bool = false
+            for key in ui.storedStrings(VFDTxScreen.collapsedGroupsKey) {
+                if key == sectionTitle {
+                    wasFolded = true
+                } else if key.hasPrefix("*") && !keys.contains(key) {
+                    keys.append(key)
+                }
+            }
+            if !wasFolded {
+                keys.append(sectionTitle)
+            }
+            ui.setStoredStrings(VFDTxScreen.collapsedGroupsKey, keys)
+            return
+        }
         var next: Set<String> = VFDTxScreen.collapsedSections(ui)
         if next.contains(sectionTitle) {
             next.remove(sectionTitle)
@@ -485,6 +558,9 @@ enum VFDTxScreen: VFDScreen {
         if tx.txLoopEnabled {
             tx.setTxLoop(enabled: true, packetId: packet.id, intervalMs: ms)
         }
+        if !ui.string(VFDTxScreen.libraryNoteKey).isEmpty {
+            ui.setString(VFDTxScreen.libraryNoteKey, "")
+        }
         ui.setInt("selLoop", Int(tx.txLoopPacketId))
         ui.setInt("sel", Int(packet.id))
     }
@@ -515,12 +591,30 @@ enum VFDTxScreen: VFDScreen {
         }
     }
 
-    /// The packet menu (PacketActionSheet): TRANSMIT, LOAD IN LAB, RENAME, RECATEGORIZE, DELETE.
+    /// The packet menu (PacketActionSheet): TRANSMIT, the favourite / folder / playlist / share
+    /// rows, LOAD IN LAB, RENAME, RECATEGORIZE, DELETE.
     fileprivate static func showActions(_ ctx: VFDContext, _ ui: VFDUIState, _ packet: MagicPacket) {
         let vm: AppViewModel = ctx.vm
+        let store: MagicStore = ctx.store
+        let starred: Bool = store.isFavourite(hex: packet.hex)
         let items: [VFDMenuItem] = [
             VFDMenuItem("Transmit", action: {
                 VFDTxScreen.selectPacket(ctx, ui, packet)
+            }),
+            VFDMenuItem(starred ? "Remove from favourites" : "Add to favourites", action: {
+                store.setFavourite(hex: packet.hex, !starred)
+                ui.setString(VFDTxScreen.libraryNoteKey,
+                             (starred ? "NOT A FAVOURITE NOW: " : "FAVOURITE: ") + packet.label)
+            }),
+            VFDMenuItem("Move to folder…", action: {
+                VFDTxScreen.askFolder(ctx, ui, packet)
+            }),
+            VFDMenuItem("Add to playlist", action: {
+                VFDTxScreen.addToPlaylist(ctx, ui, label: packet.label, hex: packet.hex,
+                                          noteKey: VFDTxScreen.libraryNoteKey)
+            }),
+            VFDMenuItem("Share as QR", action: {
+                VFDTxScreen.share(ctx, label: packet.label, hex: packet.hex)
             }),
             VFDMenuItem("Load in Lab", action: {
                 vm.loadInLab(hex: packet.hex, label: packet.label)
@@ -536,6 +630,42 @@ enum VFDTxScreen: VFDScreen {
             }),
         ]
         ctx.menu(title: packet.label, items: items)
+    }
+
+    /// MOVE TO FOLDER…: the folders in use (the packet's own ticked), NEW FOLDER… and NO FOLDER.
+    /// A packet in a folder is listed in that folder's group instead of its section.
+    fileprivate static func askFolder(_ ctx: VFDContext, _ ui: VFDUIState, _ packet: MagicPacket) {
+        let store: MagicStore = ctx.store
+        let hex: String = packet.hex
+        let label: String = packet.label
+        let current: String? = store.folder(ofHex: hex)
+        var items: [VFDMenuItem] = []
+        var selectedIndex: Int? = nil
+        for name in store.folderNames() {
+            let folderName: String = name
+            let mine: Bool = current == folderName
+            if mine {
+                selectedIndex = items.count
+            }
+            items.append(VFDMenuItem(mine ? folderName + " ✓" : folderName, action: {
+                store.setFolder(hex: hex, folder: folderName)
+                ui.setString(VFDTxScreen.libraryNoteKey, "IN FOLDER " + folderName + ": " + label)
+            }))
+        }
+        items.append(VFDMenuItem("New folder…", action: {
+            ctx.prompt(title: "New folder", message: "A name for the folder", text: "", keyboard: .text,
+                       onDone: { (entered: String) in
+                let folderName: String = MagicStore.folderName(entered)
+                if folderName.isEmpty { return }
+                store.setFolder(hex: hex, folder: folderName)
+                ui.setString(VFDTxScreen.libraryNoteKey, "IN FOLDER " + folderName + ": " + label)
+            })
+        }))
+        items.append(VFDMenuItem("No folder", enabled: current != nil, action: {
+            store.setFolder(hex: hex, folder: nil)
+            ui.setString(VFDTxScreen.libraryNoteKey, "OUT OF ITS FOLDER: " + label)
+        }))
+        ctx.menu(title: "Folder · " + label, items: items, selected: selectedIndex)
     }
 
     /// RenameRequest: "Rename packet", the field starts with the label; a blank one is not saved.
@@ -596,9 +726,12 @@ private struct VFDTxRow {
     let colorNames: String
     /// True colours of the named palette colours, drawn between `lead` and `colorNames`.
     let swatches: [VFDRGB]
+    /// A favourite: the row shows the FAV tag (in its own group and in the FAVOURITES group).
+    let favourite: Bool
 
-    init(packet: MagicPacket) {
+    init(packet: MagicPacket, favourite: Bool) {
         self.packet = packet
+        self.favourite = favourite
         let category: String = packet.category.rawValue
         if packet.colors.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             self.subtitle = category
@@ -686,8 +819,21 @@ private struct VFDTxNamedSwatch {
     let rgb: VFDRGB
 }
 
+/// The keys of the groups that are not sections (no actor: the library snapshot builds them).
+private enum VFDTxGroupKeys {
+    static let favourites: String = "*FAV"
+    static let folderPrefix: String = "*F:"
+}
+
 private struct VFDTxGroup {
-    let section: LivePacketSection
+    /// What folding goes by: a section's title, VFDTxGroupKeys.favourites, or
+    /// VFDTxGroupKeys.folderPrefix + the folder's name.
+    let key: String
+    /// The header text.
+    let title: String
+    /// A LivePacketSection group (the CLASS filter applies); false for FAVOURITES and folders,
+    /// which always show.
+    let builtIn: Bool
     let rows: [VFDTxRow]
 }
 
@@ -700,18 +846,73 @@ private struct VFDTxLibrary {
     /// The first packet of allTransmitPackets(), or -1 for an empty library.
     let firstId: Int64
 
-    static func make(_ all: [MagicPacket]) -> VFDTxLibrary {
-        let grouped: [(LivePacketSection, [MagicPacket])] = LivePacketSort.groupedMagicPackets(all)
+    /// The canonical hex of a library row. Stored rows are canonical already (upper-case hex
+    /// digits from 8301), and the whole library is walked here: those are returned as they are.
+    static func hexKey(_ hex: String) -> String {
+        for byte in hex.utf8 {
+            let isDigit: Bool = byte >= 0x30 && byte <= 0x39
+            let isUpperHex: Bool = byte >= 0x41 && byte <= 0x46
+            if !isDigit && !isUpperHex {
+                return HexUtils.canonicalHex(hex)
+            }
+        }
+        if hex.hasPrefix("8301") {
+            return hex
+        }
+        return HexUtils.canonicalHex(hex)
+    }
+
+    /// `favourites`: canonical hexes of the starred packets; `folders`: folder name by canonical
+    /// hex. The groups: FAVOURITES (when there are any), the folders by name, then the sections
+    /// with everything that is in no folder.
+    static func make(_ all: [MagicPacket], favourites: Set<String>, folders: [String: String]) -> VFDTxLibrary {
+        var starred: [VFDTxRow] = []
+        var folderRows: [String: [VFDTxRow]] = [:]
+        var marked = Set<Int64>()
+        var loose: [MagicPacket] = all
+        if !favourites.isEmpty || !folders.isEmpty {
+            loose = []
+            loose.reserveCapacity(all.count)
+            for packet in all {
+                let hexKey: String = VFDTxLibrary.hexKey(packet.hex)
+                let isStarred: Bool = favourites.contains(hexKey)
+                if isStarred {
+                    starred.append(VFDTxRow(packet: packet, favourite: true))
+                    marked.insert(packet.id)
+                }
+                if let folderName = folders[hexKey] {
+                    var rows: [VFDTxRow] = folderRows[folderName] ?? []
+                    rows.append(VFDTxRow(packet: packet, favourite: isStarred))
+                    folderRows[folderName] = rows
+                } else {
+                    loose.append(packet)
+                }
+            }
+        }
         var groups: [VFDTxGroup] = []
+        if !starred.isEmpty {
+            groups.append(VFDTxGroup(key: VFDTxGroupKeys.favourites, title: "FAVOURITES", builtIn: false, rows: starred))
+        }
+        let folderOrder: [String] = folderRows.keys.sorted { (a: String, b: String) -> Bool in
+            let order: ComparisonResult = a.localizedCaseInsensitiveCompare(b)
+            if order != .orderedSame { return order == .orderedAscending }
+            return a < b
+        }
+        for folderName in folderOrder {
+            let rows: [VFDTxRow] = folderRows[folderName] ?? []
+            groups.append(VFDTxGroup(key: VFDTxGroupKeys.folderPrefix + folderName, title: "FOLDER · " + folderName,
+                                     builtIn: false, rows: rows))
+        }
+        let grouped: [(LivePacketSection, [MagicPacket])] = LivePacketSort.groupedMagicPackets(loose)
         for entry in grouped {
             let packets: [MagicPacket] = entry.1
             if packets.isEmpty { continue }
             var rows: [VFDTxRow] = []
             rows.reserveCapacity(packets.count)
             for packet in packets {
-                rows.append(VFDTxRow(packet: packet))
+                rows.append(VFDTxRow(packet: packet, favourite: marked.contains(packet.id)))
             }
-            groups.append(VFDTxGroup(section: entry.0, rows: rows))
+            groups.append(VFDTxGroup(key: entry.0.title, title: entry.0.title, builtIn: true, rows: rows))
         }
         var ids = Set<Int64>()
         var labels: [Int64: String] = [:]
@@ -748,7 +949,9 @@ private enum VFDTxLibraryCache {
         if let hit = cached, revision == store.revision, count == all.count {
             return hit
         }
-        let built: VFDTxLibrary = VFDTxLibrary.make(all)
+        // Favourites and folders bump the store's revision when they change.
+        let built: VFDTxLibrary = VFDTxLibrary.make(all, favourites: store.favouriteHexes(),
+                                                    folders: store.packetFolders())
         cached = built
         revision = store.revision
         count = all.count
@@ -790,7 +993,7 @@ private struct VFDTxState {
     let intervalSec: Float
     let dragging: Bool
     let dragStop: Int
-    /// Folded sections (titles).
+    /// Folded groups (VFDTxGroup.key: section titles and the FAVOURITES / folder keys).
     let collapsed: Set<String>
     /// Sections the CLASS filter shows (titles).
     let visible: Set<String>
@@ -836,8 +1039,8 @@ private struct VFDTxLayout {
         var g: Int = 0
         for group in st.library.groups {
             defer { g += 1 }
-            let sectionTitle: String = group.section.title
-            if !st.visible.contains(sectionTitle) { continue }
+            let sectionTitle: String = group.key
+            if group.builtIn && !st.visible.contains(sectionTitle) { continue }
             out.heads.append(out.lines.count)
             if st.collapsed.contains(sectionTitle) {
                 out.lines.append(VFDTxLine(y: y, h: headerBlock, group: g, row: -1))
@@ -926,7 +1129,7 @@ extension VFDTxScreen {
                             tx.setShowWhenEffectEnds(!tx.showWhenEffectEnds)
                         })
         let note: String = ui.string(VFDTxScreen.historyNoteKey)
-        let head: String = note.isEmpty ? "SHOW HISTORY · \(tx.showHistory.count) · TAP SENDS · SAVE KEEPS" : VFDW.upper(note)
+        let head: String = note.isEmpty ? "HISTORY · \(tx.showHistory.count) · TAP SENDS · MENU: MORE LIKE IT" : VFDW.upper(note)
         fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)
         y += VFDW.line + 2
         fb.hline(c, y, w, VFDInk.dim)
@@ -948,29 +1151,18 @@ extension VFDTxScreen {
         fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
         let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
         let saveW: Int = VFDText.width("SAVE") + 8
-        let spots: [(c: Int, r: Int)] = [(1, 1), (2, 0), (2, 2), (0, 2), (0, 0)]
+        // [MENU] [SAVE] at the row's right edge.
+        let menuW: Int = VFDText.width("MENU") + 8
+        let sideW: Int = saveW + 2 + menuW
         var index: Int = 0
         for item in items {
             let ry: Int = listTop + index * rowH
             let screenTop: Int = ry - s
             if screenTop + rowH > listTop && screenTop < listTop + viewH {
                 let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
-                // The same face as the Lab's, at row size.
-                if !VFDBandFace.draw(fb, c + 1, ry + 1, leds, VFDBandFace.style, size: min(19, rowH - 2)) {
-                    var z: Int = 0
-                    for spot in spots {
-                        let lx: Int = c + 1 + spot.c * 6
-                        let ly: Int = ry + 1 + spot.r * 6
-                        if z < leds.count, let rgb = leds[z] {
-                            VFDW.led(fb, lx, ly, 0, size: 5, fill: rgb)
-                        } else {
-                            VFDW.led(fb, lx, ly, nil, size: 5)
-                        }
-                        z += 1
-                    }
-                }
+                VFDTxScreen.drawFace(fb, c + 1, ry + 1, leds, size: min(19, rowH - 2))
                 let tx0: Int = c + 22
-                let room: Int = w - 22 - saveW - 4
+                let room: Int = w - 22 - sideW - 4
                 var label: String = VFDW.upper(item.label)
                 if label.hasPrefix("SHOW: ") { label = String(label.dropFirst(6)) }
                 let lw: Int = VFDText.width(label)
@@ -986,18 +1178,24 @@ extension VFDTxScreen {
                     fb.popClip()
                 }
                 let picked: ShowHistoryEntry = item
-                fb.tap(c, ry, w - saveW - 2, rowH, name: "history:\(item.id)", action: {
+                fb.tap(c, ry, w - sideW - 2, rowH, name: "history:\(item.id)", action: {
                     tx.transmit(hex: picked.hex, label: picked.label)
                     ui.setString(VFDTxScreen.historyNoteKey, "SENT: " + picked.label)
+                }, long: {
+                    VFDTxScreen.showHistoryActions(ctx, ui, picked)
+                })
+                let mx: Int = c + w - sideW
+                fb.box(mx, ry + (rowH - 11) / 2, menuW, 11, VFDInk.dim)
+                fb.text(mx + 4, ry + (rowH - 11) / 2 + 2, "MENU", .small, VFDInk.text)
+                fb.tap(mx, ry, menuW + 1, rowH, name: "history:menu:\(item.id)", action: {
+                    VFDTxScreen.showHistoryActions(ctx, ui, picked)
                 })
                 let sx: Int = c + w - saveW
                 fb.box(sx, ry + (rowH - 11) / 2, saveW, 11, VFDInk.dim)
                 fb.text(sx + 4, ry + (rowH - 11) / 2 + 2, "SAVE", .small, VFDInk.highlight)
                 fb.tap(sx, ry, saveW, rowH, name: "history:save:\(item.id)", action: {
-                    var name: String = picked.label
-                    if name.hasPrefix("Show: ") { name = String(name.dropFirst(6)) }
-                    let refusal: String? = ctx.store.saveCustomPreset(label: name, hex: picked.hex)
-                    ui.setString(VFDTxScreen.historyNoteKey, refusal ?? ("SAVED TO THE LIBRARY: " + name))
+                    VFDTxScreen.saveToLibrary(ctx, ui, label: picked.label, hex: picked.hex,
+                                              noteKey: VFDTxScreen.historyNoteKey)
                 })
                 fb.hline(c, ry + rowH - 1, w, VFDInk.dim)
             }
@@ -1006,5 +1204,517 @@ extension VFDTxScreen {
         fb.popClip()
         VFDW.listScrollbar(fb, listTop, viewH, total, s)
         fb.wantsAnimation = true
+    }
+}
+
+// MARK: - Shared row pieces and actions of the history, playlist and variation pages
+
+extension VFDTxScreen {
+    /// The band face of the history rows at (x, y): the Lab's diffused face at `size`, or five
+    /// LED discs for the dots style.
+    fileprivate static func drawFace(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], size: Int) {
+        if VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style, size: size) { return }
+        let spots: [(c: Int, r: Int)] = [(1, 1), (2, 0), (2, 2), (0, 2), (0, 0)]
+        var z: Int = 0
+        for spot in spots {
+            let lx: Int = x + spot.c * 6
+            let ly: Int = y + spot.r * 6
+            if z < leds.count, let rgb = leds[z] {
+                VFDW.led(fb, lx, ly, 0, size: 5, fill: rgb)
+            } else {
+                VFDW.led(fb, lx, ly, nil, size: 5)
+            }
+            z += 1
+        }
+    }
+
+    /// A label at (x, y) in `room` columns: as it is when it fits, else scrolling round.
+    fileprivate static func drawRunningLabel(_ ctx: VFDContext, _ x: Int, _ y: Int, _ label: String, room: Int,
+                                             _ color: UInt8) {
+        let fb: VFDFrameBuffer = ctx.fb
+        if room <= 0 { return }
+        let lw: Int = VFDText.width(label)
+        if lw <= room {
+            fb.text(x, y, label, .small, color)
+            return
+        }
+        let period: Int = lw + 14
+        let shift: Int = Int(ctx.time * 18.0) % period
+        fb.pushClip(x, y - 1, room, VFDW.line + 1)
+        fb.text(x - shift, y, label, .small, color)
+        fb.text(x - shift + period, y, label, .small, color)
+        fb.popClip()
+    }
+
+    /// A show effect's label without the show's "Show: " in front.
+    fileprivate static func plainLabel(_ label: String) -> String {
+        if label.hasPrefix("Show: ") { return String(label.dropFirst(6)) }
+        return label
+    }
+
+    /// Saves an effect as a preset of the library; the page's note line says how it went.
+    fileprivate static func saveToLibrary(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
+        let name: String = VFDTxScreen.plainLabel(label)
+        let refusal: String? = ctx.store.saveCustomPreset(label: name, hex: hex)
+        ui.setString(noteKey, refusal ?? ("SAVED TO THE LIBRARY: " + name))
+    }
+
+    /// Adds an effect at the end of the show playlist; the page's note line says how it went.
+    fileprivate static func addToPlaylist(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String, noteKey: String) {
+        let name: String = VFDTxScreen.plainLabel(label)
+        let refusal: String? = ctx.store.addToPlaylist(label: name, hex: hex)
+        let count: Int = ctx.store.playlist().count
+        ui.setString(noteKey, refusal ?? ("PLAYLIST \(count): + " + name))
+    }
+
+    /// SHARE AS QR: a sheet with the effect's link as a QR code and the system share sheet.
+    fileprivate static func share(_ ctx: VFDContext, label: String, hex: String) {
+        let name: String = VFDTxScreen.plainLabel(label)
+        let link: String = EffectLink.encode(label: name, hex: hex)
+        let image: UIImage? = VFDTxQR.image(link)
+        let sheet: VFDTxShareSheet = VFDTxShareSheet(title: name, link: link, image: image)
+        ctx.sheet(id: "tx.share") {
+            sheet
+        }
+    }
+
+    /// IMPORT TEXT: a pasted magicmaker://effect link (or bare packet hex) is read, checked on
+    /// the band engine and saved to the library. A packet the band would not play is only saved
+    /// after a confirm.
+    fileprivate static func askImport(_ ctx: VFDContext, _ ui: VFDUIState, noteKey: String) {
+        let store: MagicStore = ctx.store
+        ctx.prompt(title: "Import effect", message: "Paste a magicmaker://effect link or the packet hex",
+                   text: "", keyboard: .text, onDone: { (entered: String) in
+            guard let found = EffectLink.decode(entered) else {
+                ui.setString(noteKey, "NOT AN EFFECT LINK OR PACKET HEX")
+                return
+            }
+            let hex: String = found.hex
+            let name: String = found.label.isEmpty ? "Imported effect" : found.label
+            let save: () -> Void = {
+                let refusal: String? = store.saveCustomPreset(label: name, hex: hex)
+                ui.setString(noteKey, refusal ?? ("IMPORTED TO THE LIBRARY: " + name))
+            }
+            let verdict: BandCheck = BandCheck.check(hex)
+            if verdict.plays && verdict.lit {
+                save()
+                return
+            }
+            ctx.confirm(title: "Save it anyway?", message: verdict.headline + "\n" + hex,
+                        confirmLabel: "SAVE", destructive: false, action: save)
+        })
+    }
+
+    /// A history row's menu: SEND, MORE LIKE THIS, ADD TO PLAYLIST, SAVE, SHARE AS QR, REMOVE.
+    fileprivate static func showHistoryActions(_ ctx: VFDContext, _ ui: VFDUIState, _ entry: ShowHistoryEntry) {
+        let tx: TxEngine = ctx.tx
+        let noteKey: String = VFDTxScreen.historyNoteKey
+        let items: [VFDMenuItem] = [
+            VFDMenuItem("Send", action: {
+                tx.transmit(hex: entry.hex, label: entry.label)
+                ui.setString(noteKey, "SENT: " + entry.label)
+            }),
+            VFDMenuItem("More like this", action: {
+                VFDTxScreen.openVariations(ctx, ui, label: entry.label, hex: entry.hex)
+            }),
+            VFDMenuItem("Add to playlist", action: {
+                VFDTxScreen.addToPlaylist(ctx, ui, label: entry.label, hex: entry.hex, noteKey: noteKey)
+            }),
+            VFDMenuItem("Save to library", action: {
+                VFDTxScreen.saveToLibrary(ctx, ui, label: entry.label, hex: entry.hex, noteKey: noteKey)
+            }),
+            VFDMenuItem("Share as QR", action: {
+                VFDTxScreen.share(ctx, label: entry.label, hex: entry.hex)
+            }),
+            VFDMenuItem("Remove from history", destructive: true, action: {
+                tx.removeShowHistory(entry.id)
+            }),
+        ]
+        ctx.menu(title: VFDTxScreen.plainLabel(entry.label), items: items)
+    }
+}
+
+// MARK: - Show playlist
+
+extension VFDTxScreen {
+    static let playlistOpenKey: String = "playlistOpen"
+    static let playlistRegion: String = "playlist"
+    static let playlistNoteKey: String = "playlistNote"
+
+    /// PLAYLIST: saved effects in order, each with its own time. Each row plays its effect; a
+    /// tap opens the row's menu (play from here, its time, up, down, remove).
+    fileprivate static func drawPlaylist(_ ctx: VFDContext, _ ui: VFDUIState) {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let tx: TxEngine = ctx.tx
+        let store: MagicStore = ctx.store
+        let c: Int = L.left
+        let w: Int = L.width
+        var y: Int = L.contentTop
+        let items: [PlaylistEntry] = store.playlist()
+        let playing: Bool = tx.playlistEnabled
+        y = VFDW.buttons(fb, L, c, y, w, ["← BACK", playing ? "STOP" : "START", "CLEAR"],
+                         primary: playing ? 1 : nil, enabled: [true, playing || !items.isEmpty, !items.isEmpty], equal: false,
+                         onSelect: { (index: Int) in
+            if index == 0 {
+                ui.setBool(VFDTxScreen.playlistOpenKey, false)
+            } else if index == 1 {
+                tx.setPlaylist(enabled: !tx.playlistEnabled, startAt: nil)
+                ui.setString(VFDTxScreen.playlistNoteKey, "")
+            } else {
+                ctx.confirm(title: "CLEAR THE PLAYLIST?", message: "The effects stay in the library and the history.",
+                            confirmLabel: "CLEAR", destructive: true) {
+                    tx.setPlaylist(enabled: false, startAt: nil)
+                    store.savePlaylist([])
+                    ui.setString(VFDTxScreen.playlistNoteKey, "")
+                }
+            }
+        })
+        y = VFDW.toggle(fb, L, c, y, w, "LOOP", tx.playlistLoop, name: "toggle:PLAYLIST LOOP",
+                        labelColor: tx.playlistLoop ? VFDInk.highlight : VFDInk.dim, action: {
+                            tx.setPlaylistLoop(!tx.playlistLoop)
+                        })
+        let note: String = ui.string(VFDTxScreen.playlistNoteKey)
+        var head: String = "PLAYLIST · \(items.count) · TAP A ROW FOR ITS MENU"
+        if !note.isEmpty {
+            head = VFDW.upper(note)
+        } else if playing && tx.playlistIndex >= 0 {
+            head = "PLAYING \(tx.playlistIndex + 1)/\(items.count) · " + VFDW.upper(tx.playlistLabel)
+        }
+        fb.textFit(c, y + 1, head, w, .small, note.isEmpty && !playing ? VFDInk.dim : VFDInk.highlight)
+        y += VFDW.line + 2
+        fb.hline(c, y, w, VFDInk.dim)
+        let listTop: Int = y + 1
+        let viewH: Int = L.contentBottom - listTop
+        if viewH <= 0 { return }
+        if items.isEmpty {
+            fb.text(c, listTop + 4, "THE PLAYLIST IS EMPTY", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + VFDW.line, "HOLD A LIBRARY ROW, OR OPEN A", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + 2 * VFDW.line, "SHOW HISTORY ROW'S MENU:", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + 3 * VFDW.line, "ADD TO PLAYLIST", .small, VFDInk.highlight)
+            return
+        }
+        let rowH: Int = max(21, viewH / 10)
+        let total: Int = items.count * rowH
+        let s: Int = ctx.scroll(VFDTxScreen.playlistRegion, limit: total - viewH)
+        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
+        fb.scrollRegion(id: VFDTxScreen.playlistRegion, 0, listTop, fb.cols, viewH, contentRows: total - viewH + shownRows)
+        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
+        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
+        // The widest time text ("600 S") keeps the labels in one column.
+        let timeW: Int = VFDText.width(count: 5) + 4
+        var index: Int = 0
+        for item in items {
+            let ry: Int = listTop + index * rowH
+            let screenTop: Int = ry - s
+            if screenTop + rowH > listTop && screenTop < listTop + viewH {
+                let current: Bool = playing && tx.playlistIndex == index
+                let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
+                VFDTxScreen.drawFace(fb, c + 1, ry + 1, leds, size: min(19, rowH - 2))
+                let tx0: Int = c + 22
+                let room: Int = w - 22 - timeW - 4
+                let label: String = "\(index + 1) · " + VFDW.upper(item.label)
+                let ty: Int = ry + (rowH - 7) / 2
+                VFDTxScreen.drawRunningLabel(ctx, tx0, ty, label, room: room, current ? VFDInk.highlight : VFDInk.text)
+                let timeText: String = EffectPlaylist.timeText(item.seconds)
+                let timeX: Int = c + w - VFDText.width(timeText) - 2
+                if current {
+                    VFDW.badge(fb, timeX, ty, timeText, VFDInk.highlight)
+                } else {
+                    fb.text(timeX, ty, timeText, .small, VFDInk.dim)
+                }
+                let picked: PlaylistEntry = item
+                let position: Int = index
+                fb.tap(c, ry, w, rowH, name: "playlist:\(item.id)", action: {
+                    VFDTxScreen.showPlaylistActions(ctx, ui, picked, position: position)
+                })
+                fb.hline(c, ry + rowH - 1, w, VFDInk.dim)
+            }
+            index += 1
+        }
+        fb.popClip()
+        VFDW.listScrollbar(fb, listTop, viewH, total, s)
+        fb.wantsAnimation = true
+    }
+
+    /// A playlist row's menu: PLAY FROM HERE, SEND ONCE, SET TIME…, MOVE UP, MOVE DOWN, REMOVE.
+    fileprivate static func showPlaylistActions(_ ctx: VFDContext, _ ui: VFDUIState, _ entry: PlaylistEntry, position: Int) {
+        let tx: TxEngine = ctx.tx
+        let store: MagicStore = ctx.store
+        let entryId: Int = entry.id
+        let count: Int = store.playlist().count
+        let items: [VFDMenuItem] = [
+            VFDMenuItem("Play from here", action: {
+                // The row's place now (rows may have moved since the menu was drawn).
+                var at: Int = 0
+                var k: Int = 0
+                for row in store.playlist() {
+                    if row.id == entryId { at = k }
+                    k += 1
+                }
+                tx.setPlaylist(enabled: true, startAt: at)
+                ui.setString(VFDTxScreen.playlistNoteKey, "")
+            }),
+            VFDMenuItem("Send once", action: {
+                tx.transmit(hex: entry.hex, label: entry.label)
+            }),
+            VFDMenuItem("Set time… (" + EffectPlaylist.timeText(entry.seconds) + ")", action: {
+                VFDTxScreen.askPlaylistTime(ctx, ui, entry)
+            }),
+            VFDMenuItem("Move up", enabled: position > 0, action: {
+                store.savePlaylist(EffectPlaylist.moving(store.playlist(), id: entryId, by: -1))
+            }),
+            VFDMenuItem("Move down", enabled: position < count - 1, action: {
+                store.savePlaylist(EffectPlaylist.moving(store.playlist(), id: entryId, by: 1))
+            }),
+            VFDMenuItem("Share as QR", action: {
+                VFDTxScreen.share(ctx, label: entry.label, hex: entry.hex)
+            }),
+            VFDMenuItem("Remove", destructive: true, action: {
+                store.savePlaylist(EffectPlaylist.removing(store.playlist(), id: entryId))
+            }),
+        ]
+        ctx.menu(title: "\(position + 1) · " + entry.label, items: items)
+    }
+
+    /// SET TIME…: WHEN THE EFFECT ENDS, the usual seconds, or OTHER… for any number of seconds.
+    fileprivate static func askPlaylistTime(_ ctx: VFDContext, _ ui: VFDUIState, _ entry: PlaylistEntry) {
+        let store: MagicStore = ctx.store
+        let entryId: Int = entry.id
+        var items: [VFDMenuItem] = []
+        var selectedIndex: Int? = entry.seconds <= 0 ? 0 : nil
+        items.append(VFDMenuItem("When the effect ends", action: {
+            store.savePlaylist(EffectPlaylist.settingSeconds(store.playlist(), id: entryId, seconds: 0))
+        }))
+        for choice in EffectPlaylist.secondChoices {
+            let seconds: Int = choice
+            if seconds == entry.seconds {
+                selectedIndex = items.count
+            }
+            items.append(VFDMenuItem("\(seconds) s", action: {
+                store.savePlaylist(EffectPlaylist.settingSeconds(store.playlist(), id: entryId, seconds: seconds))
+            }))
+        }
+        items.append(VFDMenuItem("Other…", action: {
+            let startText: String = entry.seconds > 0 ? "\(entry.seconds)" : ""
+            ctx.prompt(title: "Seconds", message: "1 to \(EffectPlaylist.maxSeconds)", text: startText, keyboard: .number,
+                       onDone: { (entered: String) in
+                let trimmed: String = entered.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let typed = Int(trimmed), typed >= 1 else {
+                    ui.setString(VFDTxScreen.playlistNoteKey, "NOT A NUMBER OF SECONDS")
+                    return
+                }
+                store.savePlaylist(EffectPlaylist.settingSeconds(store.playlist(), id: entryId, seconds: typed))
+                ui.setString(VFDTxScreen.playlistNoteKey, "")
+            })
+        }))
+        ctx.menu(title: "Time · " + entry.label, items: items, selected: selectedIndex)
+    }
+}
+
+// MARK: - More like this
+
+/// The variations on show: what they are of, and the set made last.
+@MainActor
+private final class VFDTxVariations {
+    static let shared: VFDTxVariations = VFDTxVariations()
+    static let count: Int = 12
+    var sourceLabel: String = ""
+    var sourceHex: String = ""
+    var items: [(label: String, hex: String)] = []
+    init() {}
+
+    func make(label: String, hex: String) {
+        sourceLabel = label
+        sourceHex = hex
+        items = BandVariations.of(hex, count: VFDTxVariations.count)
+    }
+}
+
+extension VFDTxScreen {
+    static let variationsOpenKey: String = "variationsOpen"
+    static let variationsRegion: String = "variations"
+    static let variationsNoteKey: String = "variationsNote"
+    /// The tile sent last (its index), -1 for none.
+    static let variationsSentKey: String = "variationsSent"
+
+    /// MORE LIKE THIS: makes the variations of an effect and opens their page.
+    fileprivate static func openVariations(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String) {
+        VFDTxVariations.shared.make(label: VFDTxScreen.plainLabel(label), hex: hex)
+        ctx.setScroll(VFDTxScreen.variationsRegion, 0)
+        ui.setString(VFDTxScreen.variationsNoteKey, "")
+        ui.setInt(VFDTxScreen.variationsSentKey, -1)
+        ui.setBool(VFDTxScreen.variationsOpenKey, true)
+    }
+
+    /// The variations of one effect as animated tiles, two to a row: a tap sends one, a hold
+    /// opens its menu (save, playlist, more like it, share).
+    fileprivate static func drawVariations(_ ctx: VFDContext, _ ui: VFDUIState) {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let tx: TxEngine = ctx.tx
+        let model: VFDTxVariations = VFDTxVariations.shared
+        let c: Int = L.left
+        let w: Int = L.width
+        var y: Int = L.contentTop
+        y = VFDW.buttons(fb, L, c, y, w, ["← BACK", "NEW SET", "ORIGINAL"], equal: false,
+                         onSelect: { (index: Int) in
+            if index == 0 {
+                ui.setBool(VFDTxScreen.variationsOpenKey, false)
+            } else if index == 1 {
+                model.make(label: model.sourceLabel, hex: model.sourceHex)
+                ui.setInt(VFDTxScreen.variationsSentKey, -1)
+                ui.setString(VFDTxScreen.variationsNoteKey, "")
+            } else {
+                tx.transmit(hex: model.sourceHex, label: model.sourceLabel)
+                ui.setInt(VFDTxScreen.variationsSentKey, -1)
+                ui.setString(VFDTxScreen.variationsNoteKey, "SENT THE ORIGINAL")
+            }
+        })
+        fb.textFit(c, y + 1, "LIKE: " + VFDW.upper(model.sourceLabel), w, .small, VFDInk.text)
+        y += VFDW.line
+        let note: String = ui.string(VFDTxScreen.variationsNoteKey)
+        let head: String = note.isEmpty ? "TAP SENDS · HOLD: SAVE, PLAYLIST, MORE" : VFDW.upper(note)
+        fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)
+        y += VFDW.line + 2
+        fb.hline(c, y, w, VFDInk.dim)
+        let listTop: Int = y + 1
+        let viewH: Int = L.contentBottom - listTop
+        if viewH <= 0 { return }
+        let items: [(label: String, hex: String)] = model.items
+        if items.isEmpty {
+            fb.text(c, listTop + 4, "NO VARIATIONS OF THIS ONE", .small, VFDInk.dim)
+            fb.text(c, listTop + 4 + VFDW.line, "IT CARRIES NO LIGHT EFFECT TO CHANGE", .small, VFDInk.dim)
+            return
+        }
+        // Two tiles to a row: the face, then the label on two lines beside it.
+        let gapX: Int = 4
+        let tileW: Int = VFDMath.floorDiv(w - gapX, 2)
+        let tileH: Int = 25
+        let rowCount: Int = (items.count + 1) / 2
+        let total: Int = rowCount * tileH
+        let s: Int = ctx.scroll(VFDTxScreen.variationsRegion, limit: total - viewH)
+        let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
+        fb.scrollRegion(id: VFDTxScreen.variationsRegion, 0, listTop, fb.cols, viewH, contentRows: total - viewH + shownRows)
+        fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
+        let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
+        let sent: Int = ui.int(VFDTxScreen.variationsSentKey, default: -1)
+        var index: Int = 0
+        for item in items {
+            let tx0: Int = c + (index % 2) * (tileW + gapX)
+            let ty0: Int = listTop + (index / 2) * tileH
+            let screenTop: Int = ty0 - s
+            if screenTop + tileH > listTop && screenTop < listTop + viewH {
+                let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
+                VFDTxScreen.drawFace(fb, tx0 + 2, ty0 + 2, leds, size: 19)
+                let textX: Int = tx0 + 24
+                let lines: [String] = VFDText.wrap(VFDW.upper(item.label), tileW - 26)
+                var lineY: Int = ty0 + 3
+                for line in lines.prefix(2) {
+                    fb.text(textX, lineY, line, .small, index == sent ? VFDInk.highlight : VFDInk.text)
+                    lineY += VFDW.line - 1
+                }
+                fb.box(tx0, ty0, tileW, tileH - 2, index == sent ? VFDInk.highlight : VFDInk.dim)
+                let pickedLabel: String = item.label
+                let pickedHex: String = item.hex
+                let pickedIndex: Int = index
+                // Sent and saved under a name that says what it is a variation of.
+                let fullLabel: String = model.sourceLabel + " · " + pickedLabel
+                fb.tap(tx0, ty0, tileW, tileH - 2, name: "variation:\(index)", action: {
+                    tx.transmit(hex: pickedHex, label: fullLabel)
+                    ui.setInt(VFDTxScreen.variationsSentKey, pickedIndex)
+                    ui.setString(VFDTxScreen.variationsNoteKey, "SENT: " + pickedLabel)
+                }, long: {
+                    VFDTxScreen.showVariationActions(ctx, ui, label: fullLabel, hex: pickedHex)
+                })
+            }
+            index += 1
+        }
+        fb.popClip()
+        VFDW.listScrollbar(fb, listTop, viewH, total, s)
+        fb.wantsAnimation = true
+    }
+
+    /// A variation tile's menu: SAVE TO LIBRARY, ADD TO PLAYLIST, MORE LIKE THIS, SHARE AS QR.
+    fileprivate static func showVariationActions(_ ctx: VFDContext, _ ui: VFDUIState, label: String, hex: String) {
+        let noteKey: String = VFDTxScreen.variationsNoteKey
+        let items: [VFDMenuItem] = [
+            VFDMenuItem("Save to library", action: {
+                VFDTxScreen.saveToLibrary(ctx, ui, label: label, hex: hex, noteKey: noteKey)
+            }),
+            VFDMenuItem("Add to playlist", action: {
+                VFDTxScreen.addToPlaylist(ctx, ui, label: label, hex: hex, noteKey: noteKey)
+            }),
+            VFDMenuItem("More like this", action: {
+                VFDTxScreen.openVariations(ctx, ui, label: label, hex: hex)
+            }),
+            VFDMenuItem("Share as QR", action: {
+                VFDTxScreen.share(ctx, label: label, hex: hex)
+            }),
+        ]
+        ctx.menu(title: label, items: items)
+    }
+}
+
+// MARK: - Share as QR
+
+/// The QR code of a text as an image (CoreImage's generator), black on white.
+private enum VFDTxQR {
+    static func image(_ text: String) -> UIImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        // One module becomes 12 x 12 pixels; the view scales it without smoothing.
+        let scaled: CIImage = output.transformed(by: CGAffineTransform(scaleX: 12.0, y: 12.0))
+        let context: CIContext = CIContext()
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+}
+
+/// SHARE AS QR: the effect's link as a QR code another phone can scan, the link itself (it can
+/// be selected and copied) and the system share sheet for it.
+private struct VFDTxShareSheet: View {
+    let title: String
+    let link: String
+    let image: UIImage?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Text(title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                if let qr = image {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 280, maxHeight: 280)
+                        .padding(14)
+                        .background(Color.white)
+                        .accessibilityLabel(Text("QR code of the effect link"))
+                } else {
+                    Text("The QR code could not be made. The link below still works.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                }
+                Text(link)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.center)
+                ShareLink(item: link) {
+                    Label("Share link", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.borderedProminent)
+                Text("On the other phone: TX → IMPORT TEXT, paste the link.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
     }
 }
