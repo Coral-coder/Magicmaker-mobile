@@ -298,6 +298,8 @@ data class BandMotionFact(
     val value: Int,
     val text: String,
     val group: BandParam.Group,
+    /** Set when this is a KNOB of the built-in effect the program calls: its argument slot. */
+    val arg: Int? = null,
 )
 
 object BandMotion {
@@ -320,10 +322,21 @@ object BandMotion {
         val now = BandEngine.parameters(loc.body) ?: return emptyList()
         val idle = BandEngine.defaultParameters
         val out = ArrayList<BandMotionFact>()
+        val knobbed = HashSet<Int>()
+        val site = BandCall.site(hex)
+        if (site != null) {
+            for (k in BandCall.arguments(site.id)) {
+                val first = k.params.firstOrNull() ?: continue
+                if (first >= now.size) continue
+                knobbed.addAll(k.params)
+                out.add(BandMotionFact(first, k.name, now[first], BandParams.valueText(first, now[first]),
+                    BandParams.param(first)?.group ?: BandParam.Group.internalState, k.index))
+            }
+        }
         for (g in BandParam.Group.values()) {
             if (g == BandParam.Group.internalState) continue
             for (p in BandParams.inGroup(g)) {
-                if (p.id >= now.size || now[p.id] == idle[p.id]) continue
+                if (p.id >= now.size || now[p.id] == idle[p.id] || p.id in knobbed) continue
                 if (!includeColours && isColourPlumbing(p.id, now[p.id])) continue
                 out.add(BandMotionFact(p.id, p.name, now[p.id], BandParams.valueText(p.id, now[p.id]), g))
             }
@@ -365,6 +378,13 @@ object BandMotion {
                 break
             }
         }
+        if (edited == null) {
+            // A knob of the built-in the program calls: hand it over as an argument (one byte less).
+            val site = BandCall.site(hex)
+            val knob = if (site == null) null else BandCall.arguments(site.id).firstOrNull { it.params == listOf(id) }
+            val viaArg = if (knob == null) null else BandCall.setting(hex, knob.index, to)
+            if (viaArg != null && value(viaArg, id) == want) return viaArg
+        }
         if (!found || edited == null) {
             edited = BandComposer.appendingStep(hex, write)
         }
@@ -375,11 +395,140 @@ object BandMotion {
         return null
     }
 
+    /** Set a motion fact: a knob goes in as the built-in's argument, anything else as a parameter. */
+    fun setting(hex: String, id: Int, arg: Int?, to: Int): String? {
+        if (arg != null) BandCall.setting(hex, arg, to)?.let { return it }
+        return setting(hex, id, to)
+    }
+
     /** One line for a motion nobody named: its facts joined, or "" when it sets nothing up. */
     fun summary(hex: String): String {
         val f = facts(hex)
         if (f.isEmpty()) return ""
         return f.take(4).joinToString(" · ") { it.name + " " + it.text } +
             (if (f.size > 4) " · +${f.size - 4} more" else "")
+    }
+}
+
+// MARK: - The knobs of a built-in effect
+
+/** One argument of a built-in effect: the engine parameter(s) it ends up in. */
+data class BandCallArg(
+    /** Argument slot, 0...7 (the position after a 58–5F "hand over" step). */
+    val index: Int,
+    val params: List<Int>,
+    val name: String,
+)
+
+/**
+ * Built-in effects are small programs that TAKE ARGUMENTS: a `58–5F` step in front of the call
+ * hands over up to eight values and the built-in copies them into engine parameters. This works
+ * out, by running the engine, which parameter each argument of each built-in lands in — so every
+ * built-in's knobs can be named and set.
+ */
+object BandCall {
+    /** The value an argument has when the program never hands one over. */
+    const val idleArgument: Int = 0x0C
+
+    private val cache = HashMap<Int, List<BandCallArg>>()
+
+    private fun file(id: Int, args: ByteArray): IntArray? =
+        BandEngine.parameters(byteArrayOf(0x00, 0x00, 0x5F) + args + byteArrayOf(0x48, (id and 0xFF).toByte()))
+
+    /** The arguments built-in `id` reads, in slot order. Empty when it takes none. */
+    fun arguments(id: Int): List<BandCallArg> {
+        synchronized(cache) { cache[id] }?.let { return it }
+        val out = ArrayList<BandCallArg>()
+        if (BandEngine.builtInProgram(id) != null) {
+            val probes = intArrayOf(0x04, 0x22, 0x55)
+            for (k in 0 until 8) {
+                val files = ArrayList<IntArray>()
+                for (v in probes) {
+                    val args = ByteArray(8) { 0x10 }
+                    args[k] = v.toByte()
+                    file(id, args)?.let { files.add(it) }
+                }
+                if (files.size != probes.size) continue
+                // The parameter carries the argument itself, whatever it is.
+                val fed = files[0].indices.filter { i -> probes.indices.all { files[it][i] == probes[it] } }
+                if (fed.isEmpty()) continue
+                out.add(BandCallArg(k, fed, knobName(fed)))
+            }
+        }
+        synchronized(cache) { cache[id] = out }
+        return out
+    }
+
+    private fun knobName(params: List<Int>): String {
+        if (params == listOf(0x10, 0x11, 0x12, 0x13, 0x14)) return "Every LED shows"
+        if (params == listOf(0x3D, 0x41, 0x46)) return "All three oscillators: shape"
+        if (params == listOf(0x3E, 0x42, 0x47)) return "All three oscillators: period"
+        if (params.size == 1) return BandParams.name(params[0])
+        return BandParams.name(params[0]) + " (+${params.size - 1} more)"
+    }
+
+    /**
+     * Where a program calls a built-in: the call step, the built-in, and the hand-over step
+     * directly in front of it (if any).
+     */
+    data class Site(
+        val call: ProgramStep,
+        val id: Int,
+        val handOver: ProgramStep?,
+        /** The values handed over, slot 0 first. */
+        val given: List<Int>,
+    )
+
+    /** The first built-in call of the packet's program. */
+    fun site(hex: String): Site? {
+        val loc = BandComposer.locate(hex) ?: return null
+        val body = loc.body
+        fun at(k: Int): Int = body[k].toInt() and 0xFF
+        val all = BandComposer.steps(hex)
+        for ((n, s) in all.withIndex()) {
+            if (s.start < 2 || s.length < 2) continue
+            val op = at(s.start)
+            if (op != 0x48 && op != 0x4A) continue
+            val id = at(s.start + 1)
+            if (op == 0x4A) {
+                return Site(s, id, null, if (s.length >= 3) listOf(at(s.start + 2)) else emptyList())
+            }
+            if (n > 0) {
+                val prev = all[n - 1]
+                if (prev.start >= 2 && at(prev.start) and 0xF8 == 0x58 && prev.length >= 2) {
+                    return Site(s, id, prev, (1 until prev.length).map { at(prev.start + it) })
+                }
+            }
+            return Site(s, id, null, emptyList())
+        }
+        return null
+    }
+
+    /** Argument `index` of the program's built-in call as it stands (the idle value when not given). */
+    fun value(hex: String, index: Int): Int? {
+        val s = site(hex) ?: return null
+        return if (index < s.given.size) s.given[index] else idleArgument
+    }
+
+    /**
+     * The packet with argument `index` of its built-in call set to `value`: the hand-over step is
+     * changed, widened or added. null when there is no call or it does not fit.
+     */
+    fun setting(hex: String, index: Int, to: Int): String? {
+        if (index < 0 || index >= 8) return null
+        val s = site(hex) ?: return null
+        val loc = BandComposer.locate(hex) ?: return null
+        val v = (to and 0xFF).toByte()
+        if ((loc.body[s.call.start].toInt() and 0xFF) == 0x4A) {
+            if (index != 0 || s.call.length < 3) return null
+            return BandComposer.replacingBody(hex, s.call.start + 2, s.call.start + 3, byteArrayOf(v))
+        }
+        val given = ArrayList<Byte>(s.given.map { (it and 0xFF).toByte() })
+        while (given.size <= index) given.add(idleArgument.toByte())
+        given[index] = v
+        val step = byteArrayOf((0x58 + given.size - 1).toByte()) + given.toByteArray()
+        val old = s.handOver
+        if (old != null) return BandComposer.replacingStep(hex, old, step)
+        return BandComposer.insertingStep(hex, step, s.call.start)
     }
 }

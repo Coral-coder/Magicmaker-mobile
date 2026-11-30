@@ -276,6 +276,55 @@ class BandBlocksTest {
         assertEquals("forTransmit leaves a sent packet alone", s1, PacketFilters.forTransmit(s1, stripCC03 = false, wakeAll = true))
     }
 
+    // 8. Knobs: every argument of every built-in can be set, reads back, and lands in its parameter.
+    @Test
+    fun knobsOfEveryBuiltInSetReadBackAndLandInTheirParameters() {
+        var withKnobs = 0
+        for (id in 0x80..0xB9) {
+            val knobs = BandCall.arguments(id)
+            if (knobs.isEmpty()) continue
+            withKnobs++
+            val body = byteArrayOf(0x00, 0x25, 0x0F, 0xB5.toByte(), 0xB2.toByte(), 0xB9.toByte(), 0xB6.toByte(),
+                0xA4.toByte(), 0x48, id.toByte(), 0xB0.toByte())
+            val base = "8301E9" + "%02X".format(body.size) + HexUtils.bytesToHex(body).uppercase()
+            assertEquals("site of $base", id, BandCall.site(base)?.id)
+            for (k in knobs) {
+                for (v in listOf(0x00, 0x07, 0x40, 0x7F)) {
+                    val e = BandCall.setting(base, k.index, v)
+                    assertNotNull("knob nil", e)
+                    e!!
+                    assertEquals("knob ${k.name} of $id reads back", v, BandCall.value(e, k.index))
+                    for (q in k.params) {
+                        assertEquals("knob ${k.name} of ${id.toString(16)} -> P${q.toString(16)} in $e", v, BandMotion.value(e, q))
+                    }
+                    // Setting it again edits in place; the other knobs keep their values.
+                    val again = BandCall.setting(e, k.index, 0x11)
+                    if (again != null) {
+                        assertEquals("second knob set grew the packet", e.length, again.length)
+                        for (other in knobs) {
+                            if (other.index == k.index) continue
+                            assertEquals("other knob moved", BandCall.value(e, other.index), BandCall.value(again, other.index))
+                        }
+                    }
+                    // The decoder names the value after the knob.
+                    assertTrue("arguments step names ${k.name}: $e",
+                        BandComposer.steps(e).any { it.title == "Arguments" && it.detail.contains(k.name) })
+                }
+                // A single-parameter knob set through BandMotion goes in as an argument.
+                if (k.params.size == 1) {
+                    val e = BandMotion.setting(base, k.params[0], 0x33)
+                    if (e != null) assertEquals("BandMotion.setting used the knob for ${k.name}", 0x33, BandCall.value(e, k.index))
+                }
+                assertTrue("facts list knob ${k.name}", BandMotion.facts(base).any { it.arg == k.index })
+            }
+        }
+        assertTrue("only $withKnobs built-ins with knobs", withKnobs >= 25)
+        assertEquals("82 takes the blend position", listOf(listOf(0x64)), BandCall.arguments(0x82).map { it.params })
+        assertEquals("AD sets what every LED shows", "Every LED shows", BandCall.arguments(0xAD).firstOrNull()?.name)
+        assertTrue("adjusted built-in is named",
+            BandBlocks.motionName(BandComposer.motion("8301E90C00250FB5B2B9B6A458F44882B0")).contains("adjusted"))
+    }
+
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =
         if (this == null || other == null) this === other else this.contentEquals(other)
 }

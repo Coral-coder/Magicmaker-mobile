@@ -145,15 +145,33 @@ object BandProgramDecoder {
             0x33 -> Ins(3, "Band match", "Only continue on a specific band (ignored by generic bands).")
             0x44, 0x45 -> Ins(2, "Wait", "Pause for ${b(1)} motion steps, then carry on.")
             0x46, 0x47 -> Ins(1, "Wait until", "Pause until a condition holds, then carry on.")
-            0x48 -> Ins(2, "Call effect",
-                "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + ".")
+            0x48 -> {
+                val knobs = BandCall.arguments(b(1))
+                val takes = if (knobs.isEmpty()) "" else " Knobs: " + knobs.joinToString(", ") { it.name } + "."
+                Ins(2, "Call effect",
+                    "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + "." + takes)
+            }
             0x4A -> Ins(3, "Call effect",
                 "Run built-in effect ${hx(b(1))}" + (BandBlocks.builtIn(b(1))?.let { ": " + it.name } ?: "") + ", with one argument.")
             in 0x50..0x5F -> {
                 val n = op and 0x07
                 if (op and 0x08 != 0) {
                     val vals = (0..n).joinToString(" ") { hx(b(1 + it)) }
-                    Ins(n + 2, "Arguments", "Hand ${n + 1} value(s) to the built-in effect called next: $vals.")
+                    // Followed directly by a call: say what each value becomes inside that built-in.
+                    val after = i + n + 2
+                    if (after + 1 < p.size && (p[after].toInt() and 0xFF) == 0x48) {
+                        val id = p[after + 1].toInt() and 0xFF
+                        val knobs = BandCall.arguments(id)
+                        val parts = (0..n).map { k ->
+                            val v = b(1 + k)
+                            val knob = knobs.firstOrNull { it.index == k }
+                            val first = knob?.params?.firstOrNull()
+                            if (knob != null && first != null) knob.name + " = " + BandParams.valueText(first, v)
+                            else "slot ${k + 1} = " + hx(v) + " (not used)"
+                        }
+                        val who = BandBlocks.builtIn(id)?.name ?: ("built-in " + hx(id))
+                        Ins(n + 2, "Arguments", "For $who: " + parts.joinToString("; ") + ".")
+                    } else Ins(n + 2, "Arguments", "Hand ${n + 1} value(s) to the built-in effect called next: $vals.")
                 } else {
                     val names = (0..n).joinToString(", ") { BandParams.name(b(1 + it)) }
                     Ins(n + 2, "Take arguments", "Put the handed-over value(s) into: $names.")
@@ -242,8 +260,15 @@ object BandProgramDecoder {
                 out
             }
             in 0x58..0x5F -> {
-                if (length <= 1) emptyList()
-                else (1 until length).map { StepField(it, StepField.Kind.value, "Argument $it") }
+                // Hand-over values: named after what the built-in called next does with each.
+                val after = i + length
+                val knobs = if (after + 1 < p.size && (p[after].toInt() and 0xFF) == 0x48)
+                    BandCall.arguments(p[after + 1].toInt() and 0xFF) else emptyList()
+                (1 until length).map { k ->
+                    val knob = knobs.firstOrNull { it.index == k - 1 }
+                    if (knob != null) StepField(k, StepField.Kind.value, knob.name, knob.params.firstOrNull())
+                    else StepField(k, StepField.Kind.value, "Argument $k")
+                }
             }
             in 0x50..0x57 -> {
                 if (length <= 1) emptyList()

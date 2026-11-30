@@ -208,7 +208,14 @@ object BandBlocks {
         is BandComposer.Motion.rotate -> "Rotate"
         is BandComposer.Motion.shuffle -> "Shuffle"
         is BandComposer.Motion.builtIn -> builtIn(m.id)?.name ?: ("Built-in " + "%02X".format(m.id))
-        is BandComposer.Motion.custom -> recipes.firstOrNull { it.bytes.contentEquals(m.raw) }?.name ?: "Custom"
+        is BandComposer.Motion.custom -> recipes.firstOrNull { it.bytes.contentEquals(m.raw) }?.name ?: run {
+            // A built-in with its knobs turned: name the built-in.
+            val b = m.raw
+            var at = 0
+            if (b.isNotEmpty() && (b[0].toInt() and 0xF8) == 0x58) at = (b[0].toInt() and 0x07) + 2
+            val known = if (at + 1 < b.size && (b[at].toInt() and 0xFF) == 0x48) builtIn(b[at + 1].toInt() and 0xFF) else null
+            if (known != null) known.name + ", adjusted" else "Custom"
+        }
     }
 
     // MARK: - Steps a person can add

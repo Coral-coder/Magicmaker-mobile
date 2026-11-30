@@ -78,9 +78,9 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         onChange(clean)
     }
 
-    fun setParam(id: Int, value: Int) {
-        val next = BandMotion.setting(packet, id, value)
-        if (next != null) apply(next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+    fun setParam(id: Int, value: Int, slot: Int? = null, knob: String = "") {
+        val next = BandMotion.setting(packet, id, slot, value)
+        if (next != null) apply(next, (if (knob.isEmpty()) BandParams.name(id) else knob) + " = " + BandParams.valueText(id, value))
         else message = "No room left in the packet for that — remove a step first"
     }
 
@@ -91,12 +91,12 @@ fun LabComposerUi(hex: String, extended: Boolean, onChange: (String) -> Unit) {
         StartSection(packet, extended, help, { help = it }, openGallery = { gallery = it }, apply = ::apply)
         if (hasEffect) {
             ColoursSection(packet, help, { help = it }, ::apply)
-            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, setParam = ::setParam)
+            MotionSection(packet, help, { help = it }, openGallery = { gallery = it }, setParam = { id, v, slot, knob -> setParam(id, v, slot, knob) })
             TimingSection(packet, help, { help = it }, ::apply)
             BuzzSection(packet, help, { help = it }, ::apply)
             ReachSection(packet, help, { help = it }, ::apply)
             StepsSection(packet, help, { help = it }, onTap = { editStep = it })
-            ParametersSection(packet, help, { help = it }, paramGroup, { paramGroup = it }, ::setParam)
+            ParametersSection(packet, help, { help = it }, paramGroup, { paramGroup = it }, { id, v -> setParam(id, v) })
         } else if (packet.isNotBlank()) {
             PacketAnatomy(packet, onEdit = { edited -> apply(edited, "Edited a block") })
         }
@@ -248,7 +248,7 @@ private fun ColoursSection(packet: String, help: String, setHelp: (String) -> Un
 
 @Composable
 private fun MotionSection(packet: String, help: String, setHelp: (String) -> Unit, openGallery: (GalleryRequest) -> Unit,
-                          setParam: (Int, Int) -> Unit) {
+                          setParam: (Int, Int, Int?, String) -> Unit) {
     val motion = remember(packet) { BandComposer.motion(packet) }
     val facts = remember(packet) { BandMotion.facts(packet) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -276,7 +276,11 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
         // What the motion sets up, in words: one row per parameter it changed.
         if (facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                facts.forEach { f -> ParamRow(f.param, f.value, set = true, setParam = setParam) }
+                facts.forEach { f ->
+                    val knob = if (f.arg == null) "" else f.name
+                    ParamRow(f.param, f.value, set = true, slot = f.arg, knob = knob,
+                        setParam = { id, v -> setParam(id, v, f.arg, knob) })
+                }
             }
         }
     }
@@ -286,7 +290,7 @@ private fun MotionSection(packet: String, help: String, setHelp: (String) -> Uni
 
 /** One engine parameter as a menu of its choices: "NAME  value". */
 @Composable
-private fun ParamRow(id: Int, value: Int, set: Boolean, setParam: (Int, Int) -> Unit) {
+private fun ParamRow(id: Int, value: Int, set: Boolean, slot: Int? = null, knob: String = "", setParam: (Int, Int) -> Unit) {
     val options = remember(id) { BandParams.options(id) }
     var open by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
@@ -297,7 +301,7 @@ private fun ParamRow(id: Int, value: Int, set: Boolean, setParam: (Int, Int) -> 
                 .clickable { open = true }.padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(BandParams.name(id).uppercase(), style = techLabel(), color = if (set) AppColors.Cyan else AppColors.TextDim, modifier = Modifier.weight(1f))
+            Text((if (slot == null) BandParams.name(id) else "KNOB · $knob").uppercase(), style = techLabel(), color = if (set) AppColors.Cyan else AppColors.TextDim, modifier = Modifier.weight(1f))
             Text(BandParams.valueText(id, value), style = techLabel(), color = AppColors.TextPrimary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(AppColors.Panel)) {
