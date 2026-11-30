@@ -209,7 +209,7 @@ enum BandBlocks {
         let t = BandComposer.Timing(startDelay: 0, hold: 0, speed: 0, fade: 2, repeats: 5)
         func make(_ name: String, _ layout: BandComposer.Layout, _ colours: [Int], _ motion: BandComposer.Motion) -> Look {
             return Look(name: name, hex: BandComposer.compose(layout: layout, colours: colours, motion: motion, buzz: 0,
-                                                              timing: t, reach: .plain, channel: 0))
+                                                              timing: t, reach: .plain, channel: 1))
         }
         var out: [Look] = [
             make("One colour", .all, [0x16], .still),
@@ -221,7 +221,7 @@ enum BandBlocks {
             make("Sparkle", .five, [0x1B, 0x16, 0x1B, 0x16, 0x1B], .builtIn(0xAE)),
             make("Twinkle sparks", .all, [0x19], .builtIn(0xA8)),
             make("Your gradient, travelling", .none, [],
-                 .custom([0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1, 0xD0, 0x0E, 0xFF, 0xD0, 0x4D, 0xF4, 0xD0, 0x4E, 0x19, 0xD1, 0x46, 0x06, 0x0F])),
+                 .custom([0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1, 0xD0, 0x0E, 0xFF, 0xD1, 0x4D, 0xF4, 0x19, 0xD1, 0x46, 0x06, 0x0F])),
             make("Rainbow", .none, [], .builtIn(0x97)),
             make("Rainbow chase", .none, [], .builtIn(0xA6)),
             make("Rainbow wheel", .none, [], .builtIn(0xB0)),

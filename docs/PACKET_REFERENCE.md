@@ -93,8 +93,29 @@ The app does this for you: **Settings → Transmission → WAKE ALL BANDS** (def
 entirely (the effect then plays at the band's own default range). Either way the effect reaches
 any band that hears it.
 
-A `CC` record's other value bytes pick a duration, a hold/afterglow, a channel and a repeat/
-priority from fixed tables, used by the interaction path; they don't change an effect's frames.
+**The whole wake record** (`CC <len> v0 v1 v2 [v3]`, checked on the firmware):
+
+| Byte | Bits | Meaning |
+|---|---|---|
+| v0 | high nibble | wake length: 0 → 1.6 s, 1 → 80 ms, 2 → 160 ms, 4 → 8 s, 5 → 320 ms, 6 → 800 ms |
+| v0 | low 3 bits | how long the band stays engaged: 1 → 30 s, 2 → 1 min, 3 → 5 min, 4 → 10 min, 5 → 15 min, 6 → 20 min, 0/7 → 30 min (bit 3 set → 30 min) |
+| v1 | high nibble | repeat gap: 0 none, 1 → 5 min, 2 → 10 min, 3 → 15 min, 4 → 30 min |
+| v1 | low nibble | wake channel 0–2 |
+| v3 | whole byte | **signal strength needed, as a signed dBm value from −89 to −11**; anything else means −90 (every band) |
+
+So the range is a dial, not just on/off: `CC 04 00 01 00 CE` needs −50 dBm (about arm's length). The
+Lab's WHO GETS IT → RANGE sets it. The record lights nothing and does not vibrate by itself.
+
+**Repeat guard (`E0`–`E3`, zero length).** A band that takes a packet carrying one of these markers
+ignores every packet with the *same* marker for 5 seconds (the whole advertisement is dropped,
+effect included); a different marker, or none, plays at once. It does not select a group of
+bands. Without a marker an effect can restart on every repeat of the broadcast, so the Lab's
+looks carry one, and Settings → RE-FIRE EVERY SEND rotates the marker on each send so sending
+the same packet again always plays.
+
+**What a broadcast cannot do:** vibrate on its own record, form lasting groups, or address one
+band. The addressed record types (C1, C5–CA) and the program's party match (`32`/`33`) need an
+id the band was given over a connection.
 
 ---
 

@@ -178,6 +178,23 @@ extension VFDSettingsScreen {
                         action: {
                             ctx.vm.setKeepAwake(!ctx.vm.keepAwakeActive)
                         })
+        // What goes on air (PacketFilters): the same switches as the standard Settings screen.
+        let defaults: UserDefaults = UserDefaults.standard
+        let wakeAll: Bool = PacketFilters.wakeAllEnabled
+        y = VFDW.toggle(fb, L, c, y, w, "WAKE ALL BANDS", wakeAll, name: "toggle:WAKE ALL BANDS",
+                        labelColor: wakeAll ? VFDInk.highlight : VFDInk.dim, action: {
+                            defaults.set(!PacketFilters.wakeAllEnabled, forKey: PacketFilters.wakeAllKey)
+                        })
+        let strip: Bool = PacketFilters.stripCC03Enabled
+        y = VFDW.toggle(fb, L, c, y, w, "STRIP CC03", strip, name: "toggle:STRIP CC03",
+                        labelColor: strip ? VFDInk.highlight : VFDInk.dim, action: {
+                            defaults.set(!PacketFilters.stripCC03Enabled, forKey: PacketFilters.stripCC03Key)
+                        })
+        let refire: Bool = PacketFilters.refireEnabled
+        y = VFDW.toggle(fb, L, c, y, w, "RE-FIRE EVERY SEND", refire, name: "toggle:RE-FIRE",
+                        labelColor: refire ? VFDInk.highlight : VFDInk.dim, action: {
+                            defaults.set(!PacketFilters.refireEnabled, forKey: PacketFilters.refireKey)
+                        })
 
         let power: Int? = store.getTxPowerLevel()
         let names: [String] = VFDSettingsCopy.powerNames

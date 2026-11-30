@@ -137,6 +137,36 @@ do {
     }
     expect(BandMotion.facts("8301E91100480F555958F44882D146040FD0650AB3").contains { $0.param == 0x64 && $0.text.contains("Oscillator 3") }, "crossfade facts")
 }
+// 7. The wake record and the repeat guard.
+do {
+    let base = "8301E90900250FB5B2B9B6A4B0"
+    expect(BandComposer.rangeDbm(base) == nil, "no wake record: no range")
+    for o in BandComposer.rangeOptions {
+        guard let e = BandComposer.settingRange(base, o.dbm) else { expect(false, "range nil"); continue }
+        expect(BandComposer.rangeDbm(e) == o.dbm, "range \(o.dbm) reads \(String(describing: BandComposer.rangeDbm(e))) in \(e)")
+        expect(BandComposer.locate(e)?.body == BandComposer.locate(base)?.body, "range changed the effect")
+        for f in BandComposer.WakeField.allCases {
+            for opt in f.options {
+                guard let w = BandComposer.settingWake(e, f, opt.value) else { expect(false, "wake nil"); continue }
+                expect(BandComposer.wakeValue(w, f) == opt.value && BandComposer.rangeDbm(w) == o.dbm, "wake \(f.rawValue)=\(opt.value) in \(w)")
+            }
+        }
+        expect(BandComposer.settingRange(e, nil) == base, "removing the wake record restores the packet")
+    }
+    expect(BandComposer.rangeDbm("8301CC03000100E100E90500250EFBB0") == -31, "CC03 before E1 reads -31")
+    expect(BandComposer.rangeDbm("8301CC03000100E90500250EFBB0") == -23, "CC03 before E9 reads -23")
+    expect(BandComposer.rangeDbm("8301CC0400010080E90500250EFBB0") == -90, "CC04 80 reads -90")
+    for ch in 0...4 {
+        let e = BandComposer.settingChannel(base, ch) ?? ""
+        expect(BandComposer.channel(e) == ch, "guard \(ch) reads \(BandComposer.channel(e))")
+    }
+    let g = "8301E100E90500250EFBB0"
+    var seen = Set<String>()
+    for turn in 0..<4 { seen.insert(PacketFilters.rotatingGuard(g, turn: turn)) }
+    expect(seen.count == 4, "the guard rotates through four markers")
+    expect(PacketFilters.rotatingGuard(base, turn: 1) == base, "no guard: unchanged")
+    expect(PacketFilters.rotatingGuard("8301CC03000100", turn: 1) == "8301CC03000100", "no effect: unchanged")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

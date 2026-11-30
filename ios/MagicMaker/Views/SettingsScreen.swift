@@ -48,6 +48,7 @@ struct SettingsScreen: View {
     @State private var collapsed: Bool = SettingsScreenPrefs.loadTransmissionCollapsed()
     /// WAKE ALL BANDS (PacketFilters): widen CC03 so effects reach every band in range. Default on.
     @AppStorage(PacketFilters.wakeAllKey) private var wakeAll: Bool = true
+    @AppStorage(PacketFilters.refireKey) private var refire: Bool = true
     /// STRIP CC03 (PacketFilters): drop CC03 records from every packet before it is transmitted.
     @AppStorage(PacketFilters.stripCC03Key) private var stripCC03: Bool = false
     @State private var preambleMs: Double = Double(TransmitTiming.defaultWakeupPreludeMs)
@@ -143,6 +144,8 @@ struct SettingsScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             keepAwakeRow
                 .padding(.top, 4)
+            refireRow
+                .padding(.top, 4)
             wakeAllRow
                 .padding(.top, 4)
             Text("Our wake and any park effect reach every band in Bluetooth range, not only one held against the phone. A CC03 ahead of an effect would otherwise limit it to a few centimetres; this widens it so the band reacts at any distance.")
@@ -208,6 +211,20 @@ struct SettingsScreen: View {
                 .tint(MMTheme.cyan)
                 .disabled(!vm.remoteLinkReady && !vm.keepAwakeActive)
                 .accessibilityLabel("Keep band awake")
+        }
+    }
+
+    /// RE-FIRE EVERY SEND (PacketFilters): rotate the repeat guard so a re-sent packet still plays.
+    private var refireRow: some View {
+        HStack(spacing: 6) {
+            Text(refire ? "RE-FIRE EVERY SEND: ON" : "RE-FIRE EVERY SEND: OFF")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(refire ? MMTheme.cyan : MMTheme.textDim)
+            Spacer(minLength: 4)
+            Toggle("", isOn: $refire)
+                .labelsHidden()
+                .tint(MMTheme.cyan)
+                .accessibilityLabel("Re-fire every send")
         }
     }
 

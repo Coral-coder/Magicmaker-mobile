@@ -439,19 +439,26 @@ struct LabComposerPanel: View {
     }
 
     private func reachSection(_ p: String) -> some View {
-        let reaches: [BandComposer.Reach] = BandComposer.Reach.allCases
-        let reach: BandComposer.Reach = BandComposer.reach(p)
-        let reachOptions: [(value: Int, label: String)] = reaches.indices.map { (value: $0, label: reaches[$0].label) }
+        let dbm: Int? = BandComposer.rangeDbm(p)
+        var ranges: [(value: Int, label: String)] = [(0, "No wake record")]
+        for o in BandComposer.rangeOptions { ranges.append((o.dbm, o.label)) }
+        let rangeName: String = dbm.map { now in BandComposer.rangeOptions.first(where: { $0.dbm == now })?.label ?? "\(now) dBm" } ?? "No wake record"
         let channel: Int = BandComposer.channel(p)
-        let channelOptions: [(value: Int, label: String)] = [(0, "No channel"), (1, "Channel 1"), (2, "Channel 2"), (3, "Channel 3")]
+        let guards: [(value: Int, label: String)] = [(0, "None"), (1, "Marker E1"), (2, "Marker E2"), (3, "Marker E3"), (4, "Marker E0")]
+        let fields: [BandComposer.WakeField] = dbm == nil ? [] : BandComposer.WakeField.allCases
         return VStack(alignment: .leading, spacing: 6) {
-            header("6 · WHO GETS IT", "reach", "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. A channel marker makes bands on that channel take it once every 5 s.")
-            choiceRow("Range", reach.label, reachOptions, reaches.firstIndex(of: reach) ?? -1) { picked in
-                guard picked >= 0, picked < reaches.count else { return }
-                apply(BandComposer.settingReach(p, reaches[picked]), "Range: " + reaches[picked].label)
+            header("6 · WHO GETS IT", "reach", "RANGE is how strong the signal must be for a band to react: every band, or only ones close to the transmitter. STAYS ENGAGED is how long the band keeps listening afterwards. REPEAT GUARD: bands ignore a packet whose marker they took in the last 5 s, so one broadcast plays once instead of restarting; RE-FIRE EVERY SEND (Settings) changes the marker on each send so sending again always plays.")
+            choiceRow("Range", rangeName, ranges, dbm ?? 0) { picked in
+                apply(BandComposer.settingRange(p, picked == 0 ? nil : picked), "Range changed")
             }
-            choiceRow("Channel", channelOptions.first(where: { $0.value == channel })?.label ?? "?", channelOptions, channel) { picked in
-                apply(BandComposer.settingChannel(p, picked), picked == 0 ? "No channel" : "Channel \(picked)")
+            ForEach(fields, id: \.self) { f in
+                let now: Int = BandComposer.wakeValue(p, f) ?? 0
+                choiceRow(f.label, f.options.first(where: { $0.value == now })?.label ?? "\(now)", f.options, now) { picked in
+                    apply(BandComposer.settingWake(p, f, picked), f.label + " changed")
+                }
+            }
+            choiceRow("Repeat guard", guards.first(where: { $0.value == channel })?.label ?? "?", guards, channel) { picked in
+                apply(BandComposer.settingChannel(p, picked), picked == 0 ? "No repeat guard" : "Repeat guard set")
             }
         }
     }

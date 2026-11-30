@@ -2622,7 +2622,7 @@ private enum VFDLabHelp {
     static let motion: String = "What the colours do over time. Rotate and Shuffle move your colours; the built-ins are effects stored in the band. (Own colours) ignores the colours above."
     static let timing: String = "The band draws 30 frames a pass. Speed is how long each frame lasts, Plays is how many passes, Fade is the fade-out at the end."
     static let buzz: String = "The vibration pattern at the end of the program."
-    static let reach: String = "Every band in range: any band that hears it reacts. Held close: the band must be right at the transmitter. Channel: bands on that channel only see it once every 5 s."
+    static let reach: String = "RANGE is how strong the signal must be for a band to react: every band, or only ones close to the transmitter. STAYS ENGAGED is how long the band keeps listening afterwards. REPEAT GUARD: bands ignore a packet whose marker they took in the last 5 s, so one broadcast plays once instead of restarting; RE-FIRE EVERY SEND (Settings) changes the marker on each send so sending again always plays."
     static let steps: String = "The program exactly as the band reads it, one row per instruction. Tap a row to change it, type its bytes, or remove it. The first two rows are the timing bytes."
 }
 
@@ -2920,20 +2920,37 @@ extension VFDLabScreen {
     fileprivate static func reachSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                          _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
         var y: Int = helpLabel(fb, L, m, c, top, w, "6 · WHO GETS IT", "reach", VFDLabHelp.reach)
-        let reaches: [BandComposer.Reach] = BandComposer.Reach.allCases
-        let reach: BandComposer.Reach = BandComposer.reach(hex)
-        let reachIndex: Int = reaches.firstIndex(of: reach) ?? -1
-        y = pickerRow(fb, c, y, w, "RANGE", reach.label, action: {
-            let options: [(Int, String)] = VFDLabOptions.indexed(reaches.map { (r: BandComposer.Reach) -> String in r.label })
-            VFDLabScreen.openPicker(ctx, "RANGE", options, reachIndex, { (picked: Int) -> Void in
-                if picked < 0 || picked >= reaches.count { return }
-                VFDLabScreen.setPacket(ctx, BandComposer.settingReach(hex, reaches[picked]))
+        // RANGE: how strong the signal must be (the wake record's strength byte).
+        let dbm: Int? = BandComposer.rangeDbm(hex)
+        var ranges: [(Int, String)] = [(0, "No wake record")]
+        for o in BandComposer.rangeOptions { ranges.append((o.dbm, o.label)) }
+        var rangeName: String = "No wake record"
+        if let now = dbm {
+            rangeName = "\(now) dBm"
+            for o in BandComposer.rangeOptions where o.dbm == now { rangeName = o.label }
+        }
+        y = pickerRow(fb, c, y, w, "RANGE", rangeName, action: {
+            VFDLabScreen.openPicker(ctx, "RANGE", ranges, dbm ?? 0, { (picked: Int) -> Void in
+                VFDLabScreen.setPacket(ctx, BandComposer.settingRange(hex, picked == 0 ? nil : picked))
             })
         })
+        if dbm != nil {
+            for field in BandComposer.WakeField.allCases {
+                let f: BandComposer.WakeField = field
+                let now: Int = BandComposer.wakeValue(hex, f) ?? 0
+                let options: [(Int, String)] = f.options.map { (o: (value: Int, label: String)) -> (Int, String) in (o.value, o.label) }
+                y = pickerRow(fb, c, y, w, f.label, VFDLabOptions.name(options, now), action: {
+                    VFDLabScreen.openPicker(ctx, f.label, options, now, { (picked: Int) -> Void in
+                        VFDLabScreen.setPacket(ctx, BandComposer.settingWake(hex, f, picked))
+                    })
+                })
+            }
+        }
+        // REPEAT GUARD: the zero-length E0…E3 marker.
         let channel: Int = BandComposer.channel(hex)
-        let channels: [(Int, String)] = [(0, "No channel"), (1, "Channel 1"), (2, "Channel 2"), (3, "Channel 3")]
-        y = pickerRow(fb, c, y, w, "CHANNEL", VFDLabOptions.name(channels, channel), action: {
-            VFDLabScreen.openPicker(ctx, "CHANNEL", channels, channel, { (picked: Int) -> Void in
+        let channels: [(Int, String)] = [(0, "None"), (1, "Marker E1"), (2, "Marker E2"), (3, "Marker E3"), (4, "Marker E0")]
+        y = pickerRow(fb, c, y, w, "REPEAT GUARD", VFDLabOptions.name(channels, channel), action: {
+            VFDLabScreen.openPicker(ctx, "REPEAT GUARD", channels, channel, { (picked: Int) -> Void in
                 VFDLabScreen.setPacket(ctx, BandComposer.settingChannel(hex, picked))
             })
         })

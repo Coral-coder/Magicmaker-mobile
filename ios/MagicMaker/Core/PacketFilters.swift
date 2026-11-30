@@ -81,11 +81,52 @@ enum PacketFilters {
         return HexUtils.legacyAdvertiseRejectReason(wide) == nil ? wide : canonical
     }
 
+    static let refireKey: String = "tx_refire_every_send"
+    /// RE-FIRE EVERY SEND (default on): rotate the repeat guard so a packet sent again within 5 s
+    /// still plays.
+    static var refireEnabled: Bool {
+        UserDefaults.standard.object(forKey: refireKey) == nil ? true : UserDefaults.standard.bool(forKey: refireKey)
+    }
+    private static var sendCount: Int = 0
+
+    /// `canonical` with the repeat guard in front of its effect (a zero-length E0…E3 record)
+    /// changed to marker `turn & 3`. Bands ignore a packet whose marker they took in the last 5 s,
+    /// so a different marker on each send makes every send play. Packets without a guard or without
+    /// an effect are returned unchanged.
+    static func rotatingGuard(_ canonical: String, turn: Int) -> String {
+        var b: [UInt8] = HexUtils.hexToBytes(canonical)
+        guard b.count >= 4, b[0] == 0x83, b[1] == 0x01 else { return canonical }
+        var i: Int = 2
+        var marker: Int? = nil
+        while i + 1 < b.count {
+            let n: Int = Int(b[i + 1] & 0x1F)
+            if b[i] == 0xE9 {
+                guard let at = marker else { return canonical }
+                b[at] = UInt8(0xE0 + (turn & 3))
+                return HexUtils.bytesToHex(b).uppercased()
+            }
+            if b[i] >= 0xE0 && b[i] <= 0xE3 && n == 0 && marker == nil { marker = i }
+            i += 2 + n
+        }
+        return canonical
+    }
+
     /// Every enabled transmit rewrite, applied to a canonical packet: strip CC03 (if on), then widen
     /// any remaining CC03 so the band reacts at any range (if WAKE ALL BANDS is on).
     static func forTransmit(_ canonical: String) -> String {
         var hex: String = stripCC03Enabled ? stripCC03(canonical) : canonical
         if wakeAllEnabled { hex = widenCC03(hex) }
+        return hex
+    }
+
+    /// `forTransmit`, plus the repeat-guard rotation (if on). Call it once per send, not to preview:
+    /// every call takes the next marker.
+    static func forSending(_ canonical: String) -> String {
+        var hex: String = forTransmit(canonical)
+        if refireEnabled {
+            sendCount &+= 1
+            hex = rotatingGuard(hex, turn: sendCount)
+        }
         return hex
     }
 }

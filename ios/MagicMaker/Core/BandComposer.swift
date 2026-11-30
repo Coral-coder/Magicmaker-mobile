@@ -421,8 +421,7 @@ enum BandComposer {
         for r in recs {
             if r.type == 0xE9 { break }
             if r.type == 0xCC {
-                if r.value.count >= 4 && r.value[3] >= 0x80 { return .everyone }
-                return .close
+                return (rangeDbm(hex) ?? -90) <= -90 ? .everyone : .close
             }
         }
         return .plain
@@ -439,12 +438,124 @@ enum BandComposer {
         return join(recs)
     }
 
-    /// The channel marker in front of the effect: 1...3 (E1/E2/E3 00) or 0 for none.
+    // MARK: - The wake record in full (checked on the band firmware)
+
+    /// The fields of the CC wake record in front of the effect. The record lights nothing: it sets
+    /// how strong the signal must be for the effects that follow, and how long the band stays
+    /// engaged afterwards.
+    enum WakeField: String, CaseIterable {
+        case hold       // value 0 low 3 bits (bit 3 forces 30 min)
+        case duration   // value 0 high nibble
+        case repeatGap  // value 1 high nibble
+        case wakeChannel // value 1 low nibble
+
+        var label: String {
+            switch self {
+            case .hold: return "Stays engaged"
+            case .duration: return "Wake length"
+            case .repeatGap: return "Repeat gap"
+            case .wakeChannel: return "Wake channel"
+            }
+        }
+
+        var options: [(value: Int, label: String)] {
+            switch self {
+            case .hold:
+                return [(1, "30 s"), (2, "1 min"), (3, "5 min"), (4, "10 min"), (5, "15 min"), (6, "20 min"), (0, "30 min")]
+            case .duration:
+                return [(1, "80 ms"), (2, "160 ms"), (5, "320 ms"), (6, "800 ms"), (0, "1.6 s"), (4, "8 s")]
+            case .repeatGap:
+                return [(0, "None"), (1, "5 min"), (2, "10 min"), (3, "15 min"), (4, "30 min")]
+            case .wakeChannel:
+                return [(0, "0"), (1, "1"), (2, "2")]
+            }
+        }
+    }
+
+    /// Signal strengths offered for RANGE, strongest requirement last. −90 accepts every band.
+    static let rangeOptions: [(dbm: Int, label: String)] = [
+        (-90, "Every band in range"), (-80, "Most of a room (−80 dBm)"), (-70, "A few metres (−70 dBm)"),
+        (-60, "About a metre (−60 dBm)"), (-50, "Arm's length (−50 dBm)"), (-40, "A hand away (−40 dBm)"),
+        (-30, "Almost touching (−30 dBm)"), (-20, "Touching (−20 dBm)"),
+    ]
+
+    private static func wakeIndex(_ recs: [RawRecord]) -> Int? {
+        for (i, r) in recs.enumerated() {
+            if r.type == 0xE9 { return nil }
+            if r.type == 0xCC { return i }
+        }
+        return nil
+    }
+
+    /// The weakest signal (dBm) at which a band still plays the effect, or nil when the packet has
+    /// no wake record (the band then uses its own setting, normally −90: every band). A 3-byte
+    /// wake record has no strength byte, so the band reads the next record's type byte instead
+    /// (E1 → −31, E9 → −23): that is why scanned park packets only work up close.
+    static func rangeDbm(_ hex: String) -> Int? {
+        guard let recs = records(hex), let i = wakeIndex(recs) else { return nil }
+        let r: RawRecord = recs[i]
+        var byte: Int = 0
+        if r.value.count >= 4 {
+            byte = Int(r.value[3])
+        } else if i + 1 < recs.count {
+            byte = Int(recs[i + 1].type)
+        }
+        let signed: Int = byte >= 0x80 ? byte - 256 : byte
+        return (signed >= -89 && signed <= -11) ? signed : -90
+    }
+
+    /// Set the signal strength the effect needs (−90 … −11 dBm), adding a wake record when there
+    /// is none; nil removes the wake record. The record's other fields are kept.
+    static func settingRange(_ hex: String, _ dbm: Int?) -> String? {
+        guard var recs = records(hex) else { return nil }
+        guard let level = dbm else { return settingReach(hex, .plain) }
+        let byte: UInt8 = (level <= -90 || level > -11) ? 0x80 : UInt8(truncatingIfNeeded: level)
+        if let i = wakeIndex(recs) {
+            var v: [UInt8] = Array(recs[i].value.prefix(3))
+            while v.count < 3 { v.append(v.count == 1 ? 0x01 : 0x00) }
+            v.append(byte)
+            recs[i] = RawRecord(type: 0xCC, lengthByte: 0x04, value: v)
+        } else {
+            recs.insert(RawRecord(type: 0xCC, lengthByte: 0x04, value: [0x00, 0x01, 0x00, byte]), at: 0)
+        }
+        return join(recs)
+    }
+
+    static func wakeValue(_ hex: String, _ field: WakeField) -> Int? {
+        guard let recs = records(hex), let i = wakeIndex(recs), recs[i].value.count >= 2 else { return nil }
+        let v0: Int = Int(recs[i].value[0])
+        let v1: Int = Int(recs[i].value[1])
+        switch field {
+        case .hold: return v0 & 0x08 != 0 ? 0 : v0 & 0x07
+        case .duration: return v0 >> 4
+        case .repeatGap: return v1 >> 4
+        case .wakeChannel: return v1 & 0x0F
+        }
+    }
+
+    static func settingWake(_ hex: String, _ field: WakeField, _ value: Int) -> String? {
+        guard var recs = records(hex), let i = wakeIndex(recs), recs[i].value.count >= 2 else { return nil }
+        var v: [UInt8] = recs[i].value
+        switch field {
+        case .hold: v[0] = (v[0] & 0xF0) | UInt8(value & 0x07)
+        case .duration: v[0] = (v[0] & 0x0F) | UInt8((value & 0x0F) << 4)
+        case .repeatGap: v[1] = (v[1] & 0x0F) | UInt8((value & 0x0F) << 4)
+        case .wakeChannel: v[1] = (v[1] & 0xF0) | UInt8(value & 0x0F)
+        }
+        recs[i] = RawRecord(type: 0xCC, lengthByte: recs[i].lengthByte, value: v)
+        return join(recs)
+    }
+
+    /// The repeat guard in front of the effect: 0 none, 1...3 = E1/E2/E3, 4 = E0. Bands that just
+    /// took a packet with a marker ignore every packet with the SAME marker for 5 s; a different
+    /// marker (or none) plays at once.
+    /// (Older name: the channel marker.)
     static func channel(_ hex: String) -> Int {
         guard let recs = records(hex) else { return 0 }
         for r in recs {
             if r.type == 0xE9 { break }
             if r.type >= 0xE1 && r.type <= 0xE3 && r.value.isEmpty { return Int(r.type) - 0xE0 }
+            if r.type == 0xE0 && r.value.isEmpty { return 4 }
         }
         return 0
     }
@@ -453,11 +564,11 @@ enum BandComposer {
         guard var recs = records(hex) else { return nil }
         let effectAt: Int = recs.firstIndex(where: { $0.type == 0xE9 }) ?? recs.count
         var kept: [RawRecord] = []
-        for (i, r) in recs.enumerated() where !(r.type >= 0xE1 && r.type <= 0xE3 && r.value.isEmpty && i < effectAt) { kept.append(r) }
+        for (i, r) in recs.enumerated() where !(r.type >= 0xE0 && r.type <= 0xE3 && r.value.isEmpty && i < effectAt) { kept.append(r) }
         recs = kept
-        if channel >= 1 && channel <= 3 {
+        if channel >= 1 && channel <= 4 {
             let at: Int = recs.firstIndex(where: { $0.type == 0xE9 }) ?? recs.count
-            recs.insert(RawRecord(type: UInt8(0xE0 + channel), lengthByte: 0, value: []), at: at)
+            recs.insert(RawRecord(type: UInt8(0xE0 + (channel & 3)), lengthByte: 0, value: []), at: at)
         }
         return join(recs)
     }
@@ -532,9 +643,17 @@ struct BandCheck: Equatable {
         let steps: [ProgramStep] = BandProgramDecoder.explain(body: body)
         let buzzes: Bool = steps.contains { $0.title == "Vibration" }
         let reach: BandComposer.Reach = BandComposer.reach(hex)
-        if reach == .close {
-            notes.append(wakeAll ? "Close-range wake record: WAKE ALL BANDS (Settings) widens it when sending."
-                                 : "Close-range wake record: only a band held right at the transmitter reacts.")
+        if reach == .close, let dbm = BandComposer.rangeDbm(hex) {
+            let short: Bool = (BandComposer.records(hex) ?? []).contains { $0.type == 0xCC && $0.value.count < 4 }
+            if short {
+                notes.append(wakeAll ? "Close-range wake record (\(dbm) dBm): WAKE ALL BANDS (Settings) widens it when sending."
+                                     : "Close-range wake record: only a band within \(dbm) dBm (a few cm) reacts.")
+            } else {
+                notes.append("Only bands that hear this at \(dbm) dBm or stronger react.")
+            }
+        }
+        if BandComposer.channel(hex) == 0 {
+            notes.append("No repeat guard: the effect may restart on every repeat of the broadcast. Add one in WHO GETS IT.")
         }
         if steps.contains(where: { $0.title == "Band match" }) {
             notes.append("Has a band-match step: only specific bands continue past it.")
