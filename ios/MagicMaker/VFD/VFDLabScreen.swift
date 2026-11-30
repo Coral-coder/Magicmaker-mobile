@@ -3614,16 +3614,17 @@ extension VFDLabScreen {
         var y: Int = top
         for fact in facts {
             let id: Int = fact.param
-            let lines: [String] = VFDLabText.wrapLines(VFDW.upper(fact.name + ": " + fact.text), w - 8, maxLines: 2)
+            let slot: Int? = fact.arg
+            let lines: [String] = VFDLabText.wrapLines(VFDW.upper((slot == nil ? "" : "KNOB · ") + fact.name + ": " + fact.text), w - 8, maxLines: 2)
             let h: Int = 2 + lines.count * VFDW.line + 1
             var r: Int = y + 2
             for ln in lines {
-                fb.text(c + 4, r, ln, .small, VFDInk.text)
+                fb.text(c + 4, r, ln, .small, slot == nil ? VFDInk.text : VFDInk.highlight)
                 r += VFDW.line
             }
             fb.vline(c, y + 1, h - 2, VFDInk.dim)
-            VFDW.tap(fb, c, y, w, h, "fact:\(id)", action: {
-                VFDLabScreen.paramMenu(ctx, hex, id)
+            VFDW.tap(fb, c, y, w, h, "fact:\(id):\(slot ?? -1)", action: {
+                VFDLabScreen.paramMenu(ctx, hex, id, slot, fact.name)
             })
             y += h
         }
@@ -3667,37 +3668,40 @@ extension VFDLabScreen {
     }
 
     /// One parameter's menu: what it is, its value now, the choices, TYPE A BYTE.
-    fileprivate static func paramMenu(_ ctx: VFDContext, _ hex: String, _ id: Int) {
+    fileprivate static func paramMenu(_ ctx: VFDContext, _ hex: String, _ id: Int, _ slot: Int? = nil, _ knob: String = "") {
         guard let p = BandParams.param(id) else { return }
+        let title: String = slot == nil ? p.name : knob
         let now: Int = BandMotion.value(hex, id) ?? -1
         var items: [VFDMenuItem] = []
         var selected: Int? = nil
         items.append(VFDMenuItem(menuLabel(ctx, "NOW " + String(format: "%02X", max(0, now)) + " · " + BandParams.valueText(id, max(0, now)), ""),
                                  enabled: false, action: {}))
-        for ln in VFDLabText.wrap(p.doc, ctx.L.width - 8) {
+        let doc: String = slot == nil ? p.doc : "A knob of the built-in effect this packet calls (argument \((slot ?? 0) + 1)). " + p.doc
+        for ln in VFDLabText.wrap(doc, ctx.L.width - 8) {
             items.append(VFDMenuItem(ln, enabled: false, action: {}))
         }
         for o in BandParams.options(id) {
             let value: Int = o.value
             if value == now && selected == nil { selected = items.count }
             items.append(VFDMenuItem(menuLabel(ctx, o.label, value == now ? " ✓" : ""), action: {
-                VFDLabScreen.setParam(ctx, hex, id, value)
+                VFDLabScreen.setParam(ctx, hex, id, value, slot, title)
             }))
         }
         items.append(VFDMenuItem(menuLabel(ctx, "TYPE A BYTE…", ""), action: {
-            ctx.prompt(title: VFDW.upper(p.name), message: "One byte, two hex digits. 00–7F fixed, 80+ follows a driver.",
+            ctx.prompt(title: VFDW.upper(title), message: "One byte, two hex digits. 00–7F fixed, 80+ follows a driver.",
                        text: String(format: "%02X", max(0, now)), keyboard: .hex) { (typed: String) -> Void in
                 let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
                 guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
-                VFDLabScreen.setParam(ctx, hex, id, value)
+                VFDLabScreen.setParam(ctx, hex, id, value, slot, title)
             }
         }))
-        ctx.menu(title: VFDW.upper(p.name) + " · " + p.code, items: items, selected: selected)
+        ctx.menu(title: VFDW.upper(title) + " · " + (slot == nil ? p.code : "KNOB \((slot ?? 0) + 1)"), items: items, selected: selected)
     }
 
-    fileprivate static func setParam(_ ctx: VFDContext, _ hex: String, _ id: Int, _ value: Int) {
-        if let next = BandMotion.setting(hex, id, to: value) {
-            setPacket(ctx, next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+    fileprivate static func setParam(_ ctx: VFDContext, _ hex: String, _ id: Int, _ value: Int, _ slot: Int? = nil,
+                                     _ knob: String = "") {
+        if let next = BandMotion.setting(hex, id, arg: slot, to: value) {
+            setPacket(ctx, next, (slot == nil ? BandParams.name(id) : knob) + " = " + BandParams.valueText(id, value))
         } else {
             setPacketMessage(ctx, "No room left in the packet for that (31 bytes at most) — remove a step first")
         }

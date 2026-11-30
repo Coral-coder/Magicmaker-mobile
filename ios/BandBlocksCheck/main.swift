@@ -167,6 +167,43 @@ do {
     expect(PacketFilters.rotatingGuard(base, turn: 1) == base, "no guard: unchanged")
     expect(PacketFilters.rotatingGuard("8301CC03000100", turn: 1) == "8301CC03000100", "no effect: unchanged")
 }
+// 8. Knobs: every argument of every built-in can be set, reads back, and lands in its parameter.
+do {
+    var withKnobs = 0
+    for id in 0x80...0xB9 {
+        let knobs = BandCall.arguments(id)
+        if knobs.isEmpty { continue }
+        withKnobs += 1
+        let body: [UInt8] = [0x00, 0x25, 0x0F, 0xB5, 0xB2, 0xB9, 0xB6, 0xA4, 0x48, UInt8(id), 0xB0]
+        let base = "8301E9" + String(format: "%02X", body.count) + HexUtils.bytesToHex(body).uppercased()
+        expect(BandCall.site(base)?.id == id, "site of \(base)")
+        for k in knobs {
+            for v in [0x00, 0x07, 0x40, 0x7F] {
+                guard let e = BandCall.setting(base, k.index, to: v) else { expect(false, "knob nil"); continue }
+                expect(BandCall.value(e, k.index) == v, "knob \(k.name) of \(id) reads back")
+                for q in k.params { expect(BandMotion.value(e, q) == v, "knob \(k.name) of \(String(id, radix: 16)) -> P\(String(q, radix: 16)) in \(e)") }
+                // Setting it again edits in place; the other knobs keep their values.
+                if let again = BandCall.setting(e, k.index, to: 0x11) {
+                    expect(again.count == e.count, "second knob set grew the packet")
+                    for other in knobs where other.index != k.index {
+                        expect(BandCall.value(again, other.index) == BandCall.value(e, other.index), "other knob moved")
+                    }
+                }
+                // The decoder names the value after the knob.
+                expect(BandComposer.steps(e).contains { $0.title == "Arguments" && $0.detail.contains(k.name) }, "arguments step names \(k.name): \(e)")
+            }
+            // A single-parameter knob set through BandMotion goes in as an argument.
+            if k.params.count == 1, let e = BandMotion.setting(base, k.params[0], to: 0x33) {
+                expect(BandCall.value(e, k.index) == 0x33, "BandMotion.setting used the knob for \(k.name)")
+            }
+            expect(BandMotion.facts(base).contains { $0.arg == k.index }, "facts list knob \(k.name)")
+        }
+    }
+    expect(withKnobs >= 25, "only \(withKnobs) built-ins with knobs")
+    expect(BandCall.arguments(0x82).map { $0.params } == [[0x64]], "82 takes the blend position")
+    expect(BandCall.arguments(0xAD).first?.name == "Every LED shows", "AD sets what every LED shows")
+    expect(BandBlocks.motionName(BandComposer.motion("8301E90C00250FB5B2B9B6A458F44882B0")).contains("adjusted"), "adjusted built-in is named")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 
@@ -247,6 +284,22 @@ func parametersDoc() {
     print("## Ready-made motions (recipes)")
     print("")
     for r in BandBlocks.recipes { print("- **\(r.name)** `\(HexUtils.bytesToHex(r.bytes).uppercased())` — \(r.note)") }
+    print("")
+    print("## Knobs of the built-in effects")
+    print("")
+    print("A built-in (`48 <id>`) takes arguments: a `58`–`5F` step in front of the call hands over 1–8")
+    print("values (`58 v1`, `59 v1 v2`, …) and the built-in copies them into the parameters below. A slot")
+    print("that is not handed over is `0C`. The Lab lists these as KNOB rows under MOTION.")
+    print("")
+    print("| Built-in | Name | Knobs (argument slot → parameter) |")
+    print("|---|---|---|")
+    for id in 0x80...0xB9 {
+        let knobs = BandCall.arguments(id)
+        if knobs.isEmpty { continue }
+        let name = BandBlocks.builtIn(id)?.name ?? "(part used by other built-ins)"
+        let cols = knobs.map { k in "\(k.index + 1) → " + k.params.map { "`" + String(format: "%02X", $0) + "` " + BandParams.name($0) }.joined(separator: ", ") }
+        print("| `\(String(format: "%02X", id))` | \(name) | " + cols.joined(separator: "<br>") + " |")
+    }
 }
 
 func controlsDoc() {

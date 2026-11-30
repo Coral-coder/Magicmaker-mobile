@@ -190,6 +190,10 @@ enum BandBlocks {
         case .builtIn(let id): return builtIn(id)?.name ?? ("Built-in " + String(format: "%02X", id))
         case .custom(let b):
             for r in recipes where r.bytes == b { return r.name }
+            // A built-in with its knobs turned: name the built-in.
+            var at: Int = 0
+            if let first = b.first, first & 0xF8 == 0x58 { at = Int(first & 0x07) + 2 }
+            if at + 1 < b.count, b[at] == 0x48, let known = builtIn(Int(b[at + 1])) { return known.name + ", adjusted" }
             return "Custom"
         }
     }

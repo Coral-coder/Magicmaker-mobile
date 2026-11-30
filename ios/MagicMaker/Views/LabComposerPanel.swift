@@ -23,6 +23,7 @@ struct LabComposerPanel: View {
     @State private var message: String? = nil
     @State private var paramGroup: BandParam.Group? = nil
     @State private var typingParam: Int? = nil
+    @State private var typingSlot: Int? = nil
     @State private var typedByte: String = ""
 
     private var packet: String { HexUtils.canonicalHex(hex).uppercased() }
@@ -69,7 +70,7 @@ struct LabComposerPanel: View {
                 .autocorrectionDisabled()
             Button("SET") {
                 let digits: String = String(typedByte.uppercased().filter { "0123456789ABCDEF".contains($0) }.prefix(2))
-                if let id = typingParam, digits.count == 2, let v = Int(digits, radix: 16) { setParam(packet, id, v) }
+                if let id = typingParam, digits.count == 2, let v = Int(digits, radix: 16) { setParam(packet, id, v, slot: typingSlot) }
                 typingParam = nil
             }
             Button("CANCEL", role: .cancel) { typingParam = nil }
@@ -305,21 +306,21 @@ struct LabComposerPanel: View {
 
     // MARK: - Parameters
 
-    private func setParam(_ p: String, _ id: Int, _ value: Int) {
-        if let next = BandMotion.setting(p, id, to: value) {
-            apply(next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+    private func setParam(_ p: String, _ id: Int, _ value: Int, slot: Int? = nil, knob: String = "") {
+        if let next = BandMotion.setting(p, id, arg: slot, to: value) {
+            apply(next, (knob.isEmpty ? BandParams.name(id) : knob) + " = " + BandParams.valueText(id, value))
         } else {
             message = "No room left in the packet for that — remove a step first"
         }
     }
 
     /// One engine parameter as a menu of its choices: "NAME  value".
-    private func paramRow(_ p: String, _ id: Int, _ value: Int, set: Bool) -> some View {
+    private func paramRow(_ p: String, _ id: Int, _ value: Int, set: Bool, slot: Int? = nil, knob: String = "") -> some View {
         let options = BandParams.options(id)
         return Menu {
             ForEach(options.indices, id: \.self) { i in
                 Button {
-                    setParam(p, id, options[i].value)
+                    setParam(p, id, options[i].value, slot: slot, knob: knob)
                 } label: {
                     if options[i].value == value {
                         Label(options[i].label, systemImage: "checkmark")
@@ -330,11 +331,12 @@ struct LabComposerPanel: View {
             }
             Button("Type a byte…") {
                 typedByte = String(format: "%02X", value)
+                typingSlot = slot
                 typingParam = id
             }
         } label: {
             HStack(alignment: .top, spacing: 6) {
-                Text(BandParams.name(id).uppercased())
+                Text((slot == nil ? BandParams.name(id) : "KNOB · " + knob).uppercased())
                     .font(MMTheme.techLabel(9)).foregroundStyle(set ? MMTheme.cyan : MMTheme.textDim)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
@@ -353,7 +355,7 @@ struct LabComposerPanel: View {
         let facts: [BandMotionFact] = BandMotion.facts(p)
         return VStack(alignment: .leading, spacing: 3) {
             ForEach(facts.indices, id: \.self) { i in
-                paramRow(p, facts[i].param, facts[i].value, set: true)
+                paramRow(p, facts[i].param, facts[i].value, set: true, slot: facts[i].arg, knob: facts[i].arg == nil ? "" : facts[i].name)
             }
         }
     }

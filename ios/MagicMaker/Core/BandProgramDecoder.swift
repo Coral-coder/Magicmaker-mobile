@@ -186,13 +186,32 @@ enum BandProgramDecoder {
         case 0x46, 0x47:
             return (1, "Wait until", "Pause until a condition holds, then carry on.")
         case 0x48:
-            return (2, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + ".")
+            let knobs: [BandCallArg] = BandCall.arguments(b(1))
+            let takes: String = knobs.isEmpty ? "" : " Knobs: " + knobs.map { $0.name }.joined(separator: ", ") + "."
+            return (2, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + "." + takes)
         case 0x4A:
             return (3, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + ", with one argument.")
         case 0x50...0x5F:
             let n = Int(op) & 0x07
             if Int(op) & 0x08 != 0 {
                 let vals = (0...n).map { hexb(b(1 + $0)) }.joined(separator: " ")
+                // Followed directly by a call: say what each value becomes inside that built-in.
+                let after: Int = i + n + 2
+                if after + 1 < p.count, p[after] == 0x48 {
+                    let id: Int = Int(p[after + 1])
+                    let knobs: [BandCallArg] = BandCall.arguments(id)
+                    var parts: [String] = []
+                    for k in 0...n {
+                        let v: Int = b(1 + k)
+                        if let knob = knobs.first(where: { $0.index == k }), let first = knob.params.first {
+                            parts.append(knob.name + " = " + BandParams.valueText(first, v))
+                        } else {
+                            parts.append("slot \(k + 1) = " + hexb(v) + " (not used)")
+                        }
+                    }
+                    let who: String = BandBlocks.builtIn(id)?.name ?? ("built-in " + hexb(id))
+                    return (n + 2, "Arguments", "For \(who): " + parts.joined(separator: "; ") + ".")
+                }
                 return (n + 2, "Arguments", "Hand \(n + 1) value(s) to the built-in effect called next: \(vals).")
             }
             let names = (0...n).map { BandParams.name(b(1 + $0)) }.joined(separator: ", ")
@@ -265,6 +284,21 @@ enum BandProgramDecoder {
             var out: [StepField] = []
             if length >= 2 { out.append(StepField(offset: 1, kind: .subEffect, label: "Built-in effect")) }
             if length >= 3 { out.append(StepField(offset: 2, kind: .value, label: "Argument")) }
+            return out
+        case 0x58...0x5F:
+            // Hand-over values: named after what the built-in called next does with each.
+            var out: [StepField] = []
+            let after: Int = i + length
+            let knobs: [BandCallArg] = (after + 1 < p.count && p[after] == 0x48) ? BandCall.arguments(Int(p[after + 1])) : []
+            if length >= 2 {
+                for k in 1..<length {
+                    if let knob = knobs.first(where: { $0.index == k - 1 }) {
+                        out.append(StepField(offset: k, kind: .value, label: knob.name, param: knob.params.first))
+                    } else {
+                        out.append(StepField(offset: k, kind: .value, label: "Argument \(k)"))
+                    }
+                }
+            }
             return out
         case 0xD0...0xDF:
             // Direct writes: value k goes to parameter (first + k).

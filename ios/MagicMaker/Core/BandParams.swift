@@ -293,6 +293,8 @@ struct BandMotionFact: Equatable {
     var value: Int
     var text: String
     var group: BandParam.Group
+    /// Set when this is a KNOB of the built-in effect the program calls: its argument slot.
+    var arg: Int? = nil
 }
 
 enum BandMotion {
@@ -310,9 +312,19 @@ enum BandMotion {
         guard let loc = BandComposer.locate(hex), let now = BandEngine.parameters(body: loc.body) else { return [] }
         let idle: [Int] = BandEngine.defaultParameters
         var out: [BandMotionFact] = []
+        var knobbed: Set<Int> = []
+        if let site = BandCall.site(hex) {
+            for k in BandCall.arguments(site.id) {
+                guard let first = k.params.first, first < now.count else { continue }
+                for q in k.params { knobbed.insert(q) }
+                out.append(BandMotionFact(param: first, name: k.name, value: now[first],
+                                          text: BandParams.valueText(first, now[first]),
+                                          group: BandParams.param(first)?.group ?? .internalState, arg: k.index))
+            }
+        }
         for g in BandParam.Group.allCases where g != .internalState {
             for p in BandParams.inGroup(g) {
-                if p.id >= now.count || now[p.id] == idle[p.id] { continue }
+                if p.id >= now.count || now[p.id] == idle[p.id] || knobbed.contains(p.id) { continue }
                 if !includeColours && isColourPlumbing(p.id, now[p.id]) { continue }
                 out.append(BandMotionFact(param: p.id, name: p.name, value: now[p.id],
                                           text: BandParams.valueText(p.id, now[p.id]), group: g))
@@ -346,6 +358,12 @@ enum BandMotion {
                 break
             }
         }
+        if edited == nil, let site = BandCall.site(hex),
+           let knob = BandCall.arguments(site.id).first(where: { $0.params == [id] }),
+           let viaArg = BandCall.setting(hex, knob.index, to: value), BandMotion.value(viaArg, id) == (value & 0xFF) {
+            // A knob of the built-in the program calls: hand it over as an argument (one byte less).
+            return viaArg
+        }
         if edited == nil {
             edited = BandComposer.appendingStep(hex, [0xD0, UInt8(id & 0xFF), UInt8(value & 0xFF)])
         }
@@ -361,9 +379,138 @@ enum BandMotion {
     }
 
     /// One line for a motion nobody named: its facts joined, or "" when it sets nothing up.
+    /// Set a motion fact: a knob goes in as the built-in's argument, anything else as a parameter.
+    static func setting(_ hex: String, _ id: Int, arg: Int?, to value: Int) -> String? {
+        if let slot = arg, let out = BandCall.setting(hex, slot, to: value) { return out }
+        return setting(hex, id, to: value)
+    }
+
     static func summary(_ hex: String) -> String {
         let f: [BandMotionFact] = facts(hex)
         if f.isEmpty { return "" }
         return f.prefix(4).map { $0.name + " " + $0.text }.joined(separator: " · ") + (f.count > 4 ? " · +\(f.count - 4) more" : "")
+    }
+}
+
+
+// MARK: - The knobs of a built-in effect
+
+/// One argument of a built-in effect: the engine parameter(s) it ends up in.
+struct BandCallArg: Equatable {
+    /// Argument slot, 0...7 (the position after a 58–5F "hand over" step).
+    var index: Int
+    var params: [Int]
+    var name: String
+}
+
+/// Built-in effects are small programs that TAKE ARGUMENTS: a `58–5F` step in front of the call
+/// hands over up to eight values and the built-in copies them into engine parameters. This works
+/// out, by running the engine, which parameter each argument of each built-in lands in — so every
+/// built-in's knobs can be named and set.
+enum BandCall {
+    /// The value an argument has when the program never hands one over.
+    static let idleArgument: Int = 0x0C
+
+    private static let lock: NSLock = NSLock()
+    private static var cache: [Int: [BandCallArg]] = [:]
+
+    private static func file(_ id: Int, _ args: [UInt8]) -> [Int]? {
+        return BandEngine.parameters(body: [0x00, 0x00, 0x5F] + args + [0x48, UInt8(id & 0xFF)])
+    }
+
+    /// The arguments built-in `id` reads, in slot order. Empty when it takes none.
+    static func arguments(_ id: Int) -> [BandCallArg] {
+        lock.lock()
+        if let hit = cache[id] { lock.unlock(); return hit }
+        lock.unlock()
+        var out: [BandCallArg] = []
+        if BandEngine.builtInProgram(id) != nil {
+            let probes: [UInt8] = [0x04, 0x22, 0x55]
+            for k in 0..<8 {
+                var files: [[Int]] = []
+                for v in probes {
+                    var args: [UInt8] = [UInt8](repeating: 0x10, count: 8)
+                    args[k] = v
+                    if let f = file(id, args) { files.append(f) }
+                }
+                if files.count != probes.count { continue }
+                var fed: [Int] = []
+                for i in 0..<files[0].count {
+                    // The parameter carries the argument itself, whatever it is.
+                    if (0..<probes.count).allSatisfy({ files[$0][i] == Int(probes[$0]) }) { fed.append(i) }
+                }
+                if fed.isEmpty { continue }
+                out.append(BandCallArg(index: k, params: fed, name: knobName(fed)))
+            }
+        }
+        lock.lock(); cache[id] = out; lock.unlock()
+        return out
+    }
+
+    private static func knobName(_ params: [Int]) -> String {
+        if params == [0x10, 0x11, 0x12, 0x13, 0x14] { return "Every LED shows" }
+        if params == [0x3D, 0x41, 0x46] { return "All three oscillators: shape" }
+        if params == [0x3E, 0x42, 0x47] { return "All three oscillators: period" }
+        if params.count == 1 { return BandParams.name(params[0]) }
+        return BandParams.name(params[0]) + " (+\(params.count - 1) more)"
+    }
+
+    /// Where a program calls a built-in: the call step, the built-in, and the hand-over step
+    /// directly in front of it (if any).
+    struct Site: Equatable {
+        var call: ProgramStep
+        var id: Int
+        var handOver: ProgramStep?
+        /// The values handed over, slot 0 first.
+        var given: [Int]
+    }
+
+    /// The first built-in call of the packet's program.
+    static func site(_ hex: String) -> Site? {
+        guard let loc = BandComposer.locate(hex) else { return nil }
+        let body: [UInt8] = loc.body
+        let all: [ProgramStep] = BandComposer.steps(hex)
+        for (n, s) in all.enumerated() where s.start >= 2 && s.length >= 2 {
+            let op: Int = Int(body[s.start])
+            if op != 0x48 && op != 0x4A { continue }
+            let id: Int = Int(body[s.start + 1])
+            if op == 0x4A {
+                return Site(call: s, id: id, handOver: nil, given: s.length >= 3 ? [Int(body[s.start + 2])] : [])
+            }
+            if n > 0 {
+                let prev: ProgramStep = all[n - 1]
+                if prev.start >= 2, Int(body[prev.start]) & 0xF8 == 0x58, prev.length >= 2 {
+                    let vals: [Int] = (1..<prev.length).map { Int(body[prev.start + $0]) }
+                    return Site(call: s, id: id, handOver: prev, given: vals)
+                }
+            }
+            return Site(call: s, id: id, handOver: nil, given: [])
+        }
+        return nil
+    }
+
+    /// Argument `index` of the program's built-in call as it stands (the idle value when not given).
+    static func value(_ hex: String, _ index: Int) -> Int? {
+        guard let s = site(hex) else { return nil }
+        return index < s.given.count ? s.given[index] : idleArgument
+    }
+
+    /// The packet with argument `index` of its built-in call set to `value`: the hand-over step is
+    /// changed, widened or added. nil when there is no call or it does not fit.
+    static func setting(_ hex: String, _ index: Int, to value: Int) -> String? {
+        guard index >= 0, index < 8, let s = site(hex), let loc = BandComposer.locate(hex) else { return nil }
+        let v: UInt8 = UInt8(value & 0xFF)
+        if Int(loc.body[s.call.start]) == 0x4A {
+            if index != 0 || s.call.length < 3 { return nil }
+            return BandComposer.replacingBody(hex, (s.call.start + 2)..<(s.call.start + 3), with: [v])
+        }
+        var given: [UInt8] = s.given.map { UInt8($0 & 0xFF) }
+        while given.count <= index { given.append(UInt8(idleArgument)) }
+        given[index] = v
+        let step: [UInt8] = [UInt8(0x58 + given.count - 1)] + given
+        if let old = s.handOver {
+            return BandComposer.replacingStep(hex, old, with: step)
+        }
+        return BandComposer.insertingStep(hex, step, at: s.call.start)
     }
 }

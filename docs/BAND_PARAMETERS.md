@@ -314,3 +314,41 @@ Counters and scratch values the engine keeps; rarely written directly.
 - **Twinkle** `59206048AE` — Sparks start at random and fade.
 - **Twinkle, busy** `59704048AE` — More sparks, quicker fade.
 - **Flash pattern** `5B0408AA00489D` — Brightness follows an on/off bit pattern.
+
+## Knobs of the built-in effects
+
+A built-in (`48 <id>`) takes arguments: a `58`–`5F` step in front of the call hands over 1–8
+values (`58 v1`, `59 v1 v2`, …) and the built-in copies them into the parameters below. A slot
+that is not handed over is `0C`. The Lab lists these as KNOB rows under MOTION.
+
+| Built-in | Name | Knobs (argument slot → parameter) |
+|---|---|---|
+| `80` | Blue blip, one corner | 1 → `02` Step counter ÷ 10<br>3 → `52` Bit pattern 2 speed |
+| `81` | Fade in, again and again | 1 → `02` Step counter ÷ 10<br>3 → `52` Bit pattern 2 speed |
+| `82` | Steady, corners dimmed | 1 → `64` Blend position |
+| `83` | Steady, centre dimmed | 1 → `38` Centre level |
+| `8A` | Steady (needs parameters to move) | 1 → `3D` Oscillator 1 shape<br>2 → `3E` Oscillator 1 period<br>3 → `41` Oscillator 2 shape<br>4 → `42` Oscillator 2 period<br>5 → `46` Oscillator 3 shape<br>6 → `47` Oscillator 3 period |
+| `8B` | (part used by other built-ins) | 1 → `3D` Oscillator 1 shape<br>2 → `3E` Oscillator 1 period<br>3 → `4B` Oscillator duty |
+| `8C` | Blink | 1 → `42` Oscillator 2 period |
+| `8D` | Centre and corners, then centre | 1 → `47` Oscillator 3 period |
+| `8E` | (part used by other built-ins) | 1 → `3D` Oscillator 1 shape<br>2 → `3E` Oscillator 1 period |
+| `90` | Yellow chase | 1 → `65` Per-LED offset / chance<br>2 → `66` Chase groups / decay |
+| `91` | Yellow / red flash | 1 → `47` Oscillator 3 period |
+| `94` | Steady (94, needs parameters) | 1 → `32` Distance: position<br>2 → `34` Distance: target<br>3 → `35` Distance: width<br>4 → `2E` Tap counter |
+| `95` | Steady (95, needs parameters) | 1 → `32` Distance: position<br>2 → `34` Distance: target<br>3 → `35` Distance: width<br>4 → `2E` Tap counter |
+| `98` | Quick flashes | 1 → `42` Oscillator 2 period |
+| `9D` | Quick flashes (variant) | 1 → `51` Bit pattern 1 speed<br>2 → `0A` Bit pattern 1 length<br>3 → `28` Pattern data 5<br>4 → `29` Pattern data 6 |
+| `9E` | Centre and corners, then corners | 1 → `51` Bit pattern 1 speed<br>2 → `0A` Bit pattern 1 length<br>3 → `28` Pattern data 5<br>4 → `29` Pattern data 6 |
+| `A2` | Breathe | 1 → `0B` Bit pattern 2 length<br>2 → `2A` Pattern data 7<br>3 → `52` Bit pattern 2 speed |
+| `A3` | Steady (A3, needs parameters) | 1 → `3D` Oscillator 1 shape, `41` Oscillator 2 shape, `46` Oscillator 3 shape<br>2 → `3E` Oscillator 1 period, `42` Oscillator 2 period, `47` Oscillator 3 period |
+| `A4` | Steady (A4, needs parameters) | 1 → `51` Bit pattern 1 speed<br>2 → `0A` Bit pattern 1 length<br>3 → `28` Pattern data 5<br>4 → `29` Pattern data 6 |
+| `A6` | Rainbow chase | 1 → `4E` Gradient 1 spread<br>2 → `0E` Gradient 1 colours |
+| `A7` | Rainbow chase (variant) | 1 → `4E` Gradient 1 spread<br>2 → `0E` Gradient 1 colours |
+| `A8` | Twinkle sparks | 1 → `0E` Gradient 1 colours |
+| `A9` | Twinkle sparks (variant) | 1 → `0E` Gradient 1 colours |
+| `AA` | Blue-purple-red drift | 1 → `0E` Gradient 1 colours<br>2 → `0F` Gradient 2 colours |
+| `AB` | Steady (AB, needs parameters) | 1 → `53` Value list 1 speed<br>2 → `24` Pattern data 1<br>3 → `25` Pattern data 2<br>4 → `26` Pattern data 3<br>5 → `27` Pattern data 4 |
+| `AC` | Green-aqua-blue, steady | 1 → `4E` Gradient 1 spread |
+| `AD` | Rainbow steps (variant 2) | 1 → `10` Centre LED shows, `11` Top-right LED shows, `12` Bottom-right LED shows, `13` Bottom-left LED shows, `14` Top-left LED shows |
+| `AE` | Sparkle | 1 → `65` Per-LED offset / chance<br>2 → `66` Chase groups / decay |
+| `AF` | Slow build-up | 1 → `65` Per-LED offset / chance<br>2 → `66` Chase groups / decay |
