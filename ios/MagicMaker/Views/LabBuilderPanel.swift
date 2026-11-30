@@ -843,7 +843,7 @@ private struct LabPacketAnatomyView: View {
             if let index = selected, index >= 0, index < segments.count {
                 segmentDetail(segments[index])
             }
-            BandProgramInspectorView(hex: hex)
+            BandProgramInspectorView(hex: hex, onEdit: onEdit)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: hex) { _, _ in

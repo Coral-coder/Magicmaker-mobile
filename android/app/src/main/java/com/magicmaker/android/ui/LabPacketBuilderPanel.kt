@@ -819,7 +819,12 @@ private fun LabPacketBuilderPanel(
         }
 
         // ---- The bytes, explained ------------------------------------------------------------
-        if (currentHex.isNotBlank()) PacketAnatomy(currentHex)
+        if (currentHex.isNotBlank()) PacketAnatomy(currentHex, onEdit = { edited ->
+            // Editing a decoded step rewrites the whole packet — drop into RAW so the exact bytes stick.
+            selectedType = LabPacketBuilder.LabPacketType.RAW
+            rawHex = edited
+            loadMsg = "Edited a step — now in RAW mode"
+        })
 
         // ---- Actions -------------------------------------------------------------------------
         Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.gap)) {
