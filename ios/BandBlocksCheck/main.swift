@@ -405,6 +405,24 @@ do {
         let dark = BandFaceRender.render([nil, nil, nil, nil, nil], style)
         expect((dark.max() ?? 0) < 20, "\(kind): all off is dark")
     }
+    // Small faces: the same style at tile and row size.
+    style.kind = .glow; style.silhouette = .classic
+    for small in [17, 19, 29] {
+        let img = BandFaceRender.render([red, blue, nil, nil, nil], style, size: small)
+        expect(img.count == small * small * 3, "face at \(small)")
+        let i = ((small / 2) * small + small / 2) * 3
+        expect(img[i] > 30 && img[i] > img[i + 2], "small face \(small): centre red")
+    }
+    // Stencil: light only through the cut; invert swaps it.
+    style.kind = .frosted; style.stencil = true; style.silhouetteOpacity = 1; style.hardness = 1
+    let white: (r: Double, g: Double, b: Double)? = (1, 1, 1)
+    let carved = BandFaceRender.render([white, white, white, white, white], style)
+    func lum(_ img: [UInt8], _ x: Int, _ y: Int) -> Int { let i = (y * n + x) * 3; return Int(img[i]) + Int(img[i + 1]) + Int(img[i + 2]) }
+    expect(lum(carved, n / 2, n / 2 + 3) > 300 && lum(carved, n / 2, n - 12) < 60, "stencil: lit in the cut, dark beside it")
+    style.invert = true
+    let inverted = BandFaceRender.render([white, white, white, white, white], style)
+    expect(lum(inverted, n / 2, n / 2 + 3) < 60 && lum(inverted, n / 2, n - 12) > 300, "inverted stencil swaps")
+    style = BandFaceStyle()
     // A picture with a dark shape on a light ground becomes a mask of the shape.
     var pix = [UInt8](repeating: 240, count: 100 * 100)
     for y in 30..<70 { for x in 30..<70 { pix[y * 100 + x] = 10 } }

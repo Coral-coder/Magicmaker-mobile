@@ -955,16 +955,19 @@ extension VFDTxScreen {
             let screenTop: Int = ry - s
             if screenTop + rowH > listTop && screenTop < listTop + viewH {
                 let leds: [VFDRGB?] = faces.leds(item.hex, ctx.time)
-                var z: Int = 0
-                for spot in spots {
-                    let lx: Int = c + 1 + spot.c * 6
-                    let ly: Int = ry + 1 + spot.r * 6
-                    if z < leds.count, let rgb = leds[z] {
-                        VFDW.led(fb, lx, ly, 0, size: 5, fill: rgb)
-                    } else {
-                        VFDW.led(fb, lx, ly, nil, size: 5)
+                // The same face as the Lab's, at row size.
+                if !VFDBandFace.draw(fb, c + 1, ry + 1, leds, VFDBandFace.style, size: min(19, rowH - 2)) {
+                    var z: Int = 0
+                    for spot in spots {
+                        let lx: Int = c + 1 + spot.c * 6
+                        let ly: Int = ry + 1 + spot.r * 6
+                        if z < leds.count, let rgb = leds[z] {
+                            VFDW.led(fb, lx, ly, 0, size: 5, fill: rgb)
+                        } else {
+                            VFDW.led(fb, lx, ly, nil, size: 5)
+                        }
+                        z += 1
                     }
-                    z += 1
                 }
                 let tx0: Int = c + 22
                 let room: Int = w - 22 - saveW - 4

@@ -696,7 +696,8 @@ enum VFDBandFace {
 
     /// Draw the diffused face (BandFaceRender.size cells square) at (x, y) for five LED colours.
     /// Returns false for the dots style, which the caller draws as discs.
-    static func draw(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], _ style: BandFaceStyle) -> Bool {
+    static func draw(_ fb: VFDFrameBuffer, _ x: Int, _ y: Int, _ leds: [VFDRGB?], _ style: BandFaceStyle,
+                     size n: Int = BandFaceRender.size) -> Bool {
         if style.kind == .dots { return false }
         var unit: [(r: Double, g: Double, b: Double)?] = []
         for led in leds.prefix(5) {
@@ -707,8 +708,7 @@ enum VFDBandFace {
             }
         }
         while unit.count < 5 { unit.append(nil) }
-        let img: [UInt8] = BandFaceRender.render(unit, style)
-        let n: Int = BandFaceRender.size
+        let img: [UInt8] = BandFaceRender.render(unit, style, size: n)
         if img.count != n * n * 3 { return false }
         // Six levels a channel: the frame has a limited table of true colours.
         func q(_ v: UInt8) -> UInt8 { return UInt8((Int(v) * 5 + 127) / 255 * 51) }

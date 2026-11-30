@@ -3596,16 +3596,19 @@ extension VFDLabScreen {
                 let fx: Int = x + (tileW - face) / 2
                 let fy: Int = ty + 4
                 let leds: [VFDRGB?] = cache.leds(tile.hex, ctx.time)
-                var z: Int = 0
-                for spot in VFDLabGeo.zoneSpot {
-                    let lx: Int = fx + 2 + spot.c * 9
-                    let ly: Int = fy + 2 + spot.r * 9
-                    if z < leds.count, let rgb = leds[z] {
-                        VFDW.led(fb, lx, ly, 0, size: 7, fill: rgb)
-                    } else {
-                        VFDW.led(fb, lx, ly, nil, size: 7)
+                // The same face as the big one at the top, at tile size.
+                if !VFDBandFace.draw(fb, fx, fy, leds, VFDBandFace.style, size: face) {
+                    var z: Int = 0
+                    for spot in VFDLabGeo.zoneSpot {
+                        let lx: Int = fx + 2 + spot.c * 9
+                        let ly: Int = fy + 2 + spot.r * 9
+                        if z < leds.count, let rgb = leds[z] {
+                            VFDW.led(fb, lx, ly, 0, size: 7, fill: rgb)
+                        } else {
+                            VFDW.led(fb, lx, ly, nil, size: 7)
+                        }
+                        z += 1
                     }
-                    z += 1
                 }
                 // The name on one line; a name wider than the tile runs past as a ticker.
                 let label: String = VFDW.upper(tile.name)

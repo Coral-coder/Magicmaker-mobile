@@ -40,6 +40,15 @@ struct BandFaceStyle: Equatable {
     var silhouetteSize: Double = 0.5
     /// The user's own silhouette: size x size coverage values (0 = clear, 255 = shape), or empty.
     var customMask: [UInt8] = []
+    /// false: the shape is a lit emblem on the face. true: a STENCIL, like a carved pumpkin - light
+    /// only comes through where the stencil is cut.
+    var stencil: Bool = false
+    /// Swap what is shape and what is not (which part is cut out / lit).
+    var invert: Bool = false
+    /// Turns a soft picture into a hard-edged stencil: where the cut falls, 0...1 (0.5 = middle).
+    var cut: Double = 0.5
+    /// 0 = the picture as it is (soft edges), 1 = a hard two-tone stencil.
+    var hardness: Double = 0.0
 
     private static let key: String = "band.face.style.v1"
 
@@ -53,13 +62,18 @@ struct BandFaceStyle: Equatable {
         if let v = d["sil"] as? Int, let k = Silhouette(rawValue: v) { s.silhouette = k }
         if let v = d["silOpacity"] as? Double { s.silhouetteOpacity = v }
         if let v = d["silSize"] as? Double { s.silhouetteSize = v }
+        if let v = d["stencil"] as? Bool { s.stencil = v }
+        if let v = d["invert"] as? Bool { s.invert = v }
+        if let v = d["cut"] as? Double { s.cut = v }
+        if let v = d["hardness"] as? Double { s.hardness = v }
         if let v = d["mask"] as? Data, v.count == BandFaceRender.size * BandFaceRender.size { s.customMask = [UInt8](v) }
         return s
     }
 
     func save() {
         var d: [String: Any] = ["kind": kind.rawValue, "spread": spread, "ring": ring, "gain": gain,
-                                "sil": silhouette.rawValue, "silOpacity": silhouetteOpacity, "silSize": silhouetteSize]
+                                "sil": silhouette.rawValue, "silOpacity": silhouetteOpacity, "silSize": silhouetteSize,
+                                "stencil": stencil, "invert": invert, "cut": cut, "hardness": hardness]
         if customMask.count == BandFaceRender.size * BandFaceRender.size { d["mask"] = Data(customMask) }
         UserDefaults.standard.set(d, forKey: BandFaceStyle.key)
     }
@@ -68,10 +82,12 @@ struct BandFaceStyle: Equatable {
 /// Draws the band's face as a grid of colours for a style. Pure maths: the weights of the five
 /// LEDs on every cell are worked out once per style and reused for every frame.
 enum BandFaceRender {
-    /// The face is size x size cells (the VFD preview's own size).
+    /// The full face is size x size cells (the VFD preview's own size); a silhouette picture is
+    /// kept at this size. Smaller faces (tiles, list rows) are rendered at their own size.
     static let size: Int = 55
 
     private struct Plan {
+        var n: Int
         var style: BandFaceStyle
         /// size*size*5 weights: how much of LED k reaches each cell.
         var weights: [Float]
@@ -82,17 +98,17 @@ enum BandFaceRender {
     }
 
     private static let lock: NSLock = NSLock()
-    private static var plan: Plan? = nil
+    private static var plans: [Int: Plan] = [:]
 
     /// LED centres in cells: centre, top-right, bottom-right, bottom-left, top-left.
-    private static func ledCentres() -> [(x: Double, y: Double)] {
+    private static func ledCentres(_ size: Int) -> [(x: Double, y: Double)] {
         let c: Double = Double(size - 1) / 2.0
         let off: Double = Double(size) * 0.264
         return [(c, c), (c + off, c - off), (c + off, c + off), (c - off, c + off), (c - off, c - off)]
     }
 
     /// Signed distance to the puck's rounded square (negative inside), in cells.
-    private static func puckDistance(_ x: Double, _ y: Double, half: Double, radius: Double) -> Double {
+    private static func puckDistance(_ size: Int, _ x: Double, _ y: Double, half: Double, radius: Double) -> Double {
         let c: Double = Double(size - 1) / 2.0
         let dx: Double = max(abs(x - c) - (half - radius), 0)
         let dy: Double = max(abs(y - c) - (half - radius), 0)
@@ -100,7 +116,7 @@ enum BandFaceRender {
     }
 
     /// The three-circle silhouette: coverage 0...1 at a cell, for a scale (1 = default size).
-    private static func classic(_ x: Double, _ y: Double, _ scale: Double) -> Double {
+    private static func classic(_ size: Int, _ x: Double, _ y: Double, _ scale: Double) -> Double {
         let c: Double = Double(size - 1) / 2.0
         let u: Double = Double(size) / 360.0 * scale
         func disc(_ px: Double, _ py: Double, _ r: Double) -> Double {
@@ -110,21 +126,23 @@ enum BandFaceRender {
         return max(disc(c, c + 10 * u, 34 * u), max(disc(c - 32 * u, c - 28 * u, 21 * u), disc(c + 32 * u, c - 28 * u, 21 * u)))
     }
 
-    /// The user's mask sampled at a cell for a scale about the centre.
-    private static func custom(_ mask: [UInt8], _ x: Double, _ y: Double, _ scale: Double) -> Double {
+    /// The user's mask (kept at the full size) sampled at a cell of an n-cell face, for a scale
+    /// about the centre.
+    private static func custom(_ n: Int, _ mask: [UInt8], _ x: Double, _ y: Double, _ scale: Double) -> Double {
         if mask.count != size * size { return 0 }
-        let c: Double = Double(size - 1) / 2.0
-        let sx: Int = Int(((x - c) / scale + c).rounded()), sy: Int = Int(((y - c) / scale + c).rounded())
+        let c: Double = Double(n - 1) / 2.0, full: Double = Double(size - 1) / 2.0
+        let k: Double = Double(size) / Double(n)
+        let sx: Int = Int(((x - c) / scale * k + full).rounded()), sy: Int = Int(((y - c) / scale * k + full).rounded())
         if sx < 0 || sy < 0 || sx >= size || sy >= size { return 0 }
         return Double(mask[sy * size + sx]) / 255.0
     }
 
-    private static func build(_ style: BandFaceStyle) -> Plan {
-        let n: Int = size
+    private static func build(_ style: BandFaceStyle, _ n: Int) -> Plan {
+        let size: Int = n
         var weights = [Float](repeating: 0, count: n * n * 5)
         var mask = [Float](repeating: 0, count: n * n)
         var body = [Float](repeating: 0, count: n * n)
-        let centres = ledCentres()
+        let centres = ledCentres(n)
         let half: Double = Double(n) * 0.417, radius: Double = Double(n) * 0.16
         let unit: Double = Double(n) / 360.0
         let spread: Double = 0.45 + 1.1 * min(1, max(0, style.spread))
@@ -138,13 +156,22 @@ enum BandFaceRender {
             for xx in 0..<n {
                 let x: Double = Double(xx), y: Double = Double(yy)
                 let cell: Int = yy * n + xx
-                let d: Double = puckDistance(x, y, half: half, radius: radius)
+                let d: Double = puckDistance(n, x, y, half: half, radius: radius)
                 let inside: Double = min(1, max(0, 0.5 - d))
                 var m: Double = 0
                 switch style.silhouette {
                 case .none: m = 0
-                case .classic: m = classic(x, y, silScale)
-                case .custom: m = custom(style.customMask, x, y, silScale * 0.9)
+                case .classic: m = classic(n, x, y, silScale)
+                case .custom: m = custom(n, style.customMask, x, y, silScale * 0.9)
+                }
+                if style.silhouette != .none {
+                    // Stencil cut: push the coverage towards two tones around the cut level.
+                    let h: Double = min(1, max(0, style.hardness))
+                    if h > 0 {
+                        let steep: Double = 1 + 40 * h * h
+                        m = min(1, max(0, (m - min(0.98, max(0.02, 1 - style.cut))) * steep + 0.5))
+                    }
+                    if style.invert { m = 1 - m }
                 }
                 mask[cell] = Float(m * inside)
                 body[cell] = Float(inside * 0.035)
@@ -172,18 +199,21 @@ enum BandFaceRender {
                 }
             }
         }
-        return Plan(style: style, weights: weights, mask: mask, body: body)
+        _ = size
+        return Plan(n: n, style: style, weights: weights, mask: mask, body: body)
     }
 
     /// The face as size*size*3 bytes (red, green, blue per cell, row by row) for five LED colours
     /// (display colours 0...1, nil = off). Empty for the dots style, which is drawn as discs.
-    static func render(_ leds: [(r: Double, g: Double, b: Double)?], _ style: BandFaceStyle) -> [UInt8] {
-        if style.kind == .dots || leds.count < 5 { return [] }
+    static func render(_ leds: [(r: Double, g: Double, b: Double)?], _ style: BandFaceStyle, size n: Int = BandFaceRender.size) -> [UInt8] {
+        if style.kind == .dots || leds.count < 5 || n < 8 || n > 160 { return [] }
         lock.lock()
-        if plan == nil || plan!.style != style { plan = build(style) }
-        let p: Plan = plan!
+        if plans[n] == nil || plans[n]!.style != style {
+            if plans.count > 8 { plans.removeAll() }
+            plans[n] = build(style, n)
+        }
+        let p: Plan = plans[n]!
         lock.unlock()
-        let n: Int = size
         var out = [UInt8](repeating: 0, count: n * n * 3)
         var lr = [Float](repeating: 0, count: 5), lg = [Float](repeating: 0, count: 5), lb = [Float](repeating: 0, count: 5)
         for k in 0..<5 {
@@ -199,12 +229,20 @@ enum BandFaceRender {
                 if w == 0 { continue }
                 r += w * lr[k]; g += w * lg[k]; b += w * lb[k]
             }
-            // The silhouette sits on the face and is lit by the centre LED.
-            let m: Float = p.mask[cell] * t
-            if m > 0 {
-                r = r * (1 - m) + m * lr[0] * 1.1
-                g = g * (1 - m) + m * lg[0] * 1.1
-                b = b * (1 - m) + m * lb[0] * 1.1
+            if style.silhouette != .none {
+                if style.stencil {
+                    // A carving: the uncut part holds the light back, the cut lets it through.
+                    let pass: Float = 1 - t * (1 - p.mask[cell])
+                    r *= pass; g *= pass; b *= pass
+                } else {
+                    // An emblem on the face, lit by the centre LED.
+                    let m: Float = p.mask[cell] * t
+                    if m > 0 {
+                        r = r * (1 - m) + m * lr[0] * 1.1
+                        g = g * (1 - m) + m * lg[0] * 1.1
+                        b = b * (1 - m) + m * lb[0] * 1.1
+                    }
+                }
             }
             func tone(_ v: Float) -> UInt8 {
                 let x: Float = 1 - Float(exp(Double(-v * gain)))

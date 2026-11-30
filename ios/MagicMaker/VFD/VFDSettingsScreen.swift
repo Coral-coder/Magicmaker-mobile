@@ -349,7 +349,29 @@ extension VFDSettingsScreen {
                             onInc: { change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = step(s.silhouetteSize, 0.05) } },
                             onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.silhouetteSize = v } })
         }
-        return hint(fb, c, y, w, "0 % STRENGTH = SEE-THROUGH, 100 % = SOLID. THE SILHOUETTE IS LIT BY THE CENTRE LED. MY IMAGE: A DARK SHAPE ON A PLAIN LIGHT GROUND, OR A PICTURE WITH A CLEAR BACKGROUND.")
+        if style.silhouette != .none {
+            // STENCIL: like a carved pumpkin - the light only comes through the cut.
+            y = VFDW.toggle(fb, L, c, y, w, "STENCIL (CARVING)", style.stencil, name: "toggle:FACE STENCIL",
+                            labelColor: style.stencil ? VFDInk.highlight : VFDInk.dim, action: {
+                                change { (s: inout BandFaceStyle) -> Void in s.stencil = !s.stencil }
+                            })
+            y = VFDW.toggle(fb, L, c, y, w, "INVERT (SWAP CUT AND SOLID)", style.invert, name: "toggle:FACE INVERT",
+                            labelColor: style.invert ? VFDInk.highlight : VFDInk.dim, action: {
+                                change { (s: inout BandFaceStyle) -> Void in s.invert = !s.invert }
+                            })
+            y = VFDW.slider(fb, L, c, y, w, "STENCIL EDGE", style.hardness <= 0 ? "SOFT" : pct(style.hardness), style.hardness,
+                            name: "slider:FACE HARDNESS",
+                            onDec: { change { (s: inout BandFaceStyle) -> Void in s.hardness = step(s.hardness, -0.05) } },
+                            onInc: { change { (s: inout BandFaceStyle) -> Void in s.hardness = step(s.hardness, 0.05) } },
+                            onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.hardness = v } })
+            if style.hardness > 0 {
+                y = VFDW.slider(fb, L, c, y, w, "STENCIL CUT", pct(style.cut), style.cut, name: "slider:FACE CUT",
+                                onDec: { change { (s: inout BandFaceStyle) -> Void in s.cut = step(s.cut, -0.05) } },
+                                onInc: { change { (s: inout BandFaceStyle) -> Void in s.cut = step(s.cut, 0.05) } },
+                                onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.cut = v } })
+            }
+        }
+        return hint(fb, c, y, w, "STRENGTH: 0 % SEE-THROUGH, 100 % SOLID. STENCIL OFF: THE SHAPE IS LIT BY THE CENTRE LED. STENCIL ON: LIGHT ONLY COMES THROUGH THE CUT, LIKE A CARVED PUMPKIN; INVERT SWAPS WHICH PART IS CUT. STENCIL EDGE TURNS A SOFT PICTURE INTO A HARD TWO-TONE STENCIL AND CUT MOVES WHERE THE LINE FALLS. MY IMAGE: ANY PICTURE - HIGH CONTRAST WORKS BEST.")
     }
 
     /// The photo picker for the user's own silhouette, in a sheet.
