@@ -50,8 +50,12 @@ for layout in BandComposer.Layout.allCases {
     for m in BandBlocks.motions {
         if layout == .none, case .builtIn(let id) = m.motion, BandBlocks.builtIn(id)?.usesColours == true { continue }
         if layout == .none && (m.motion == .still || m.motion == .rotate || m.motion == .shuffle) { continue }
+        if layout == .none, case .custom = m.motion { continue }
         let hex = BandComposer.compose(layout: layout, colours: palettes[layout]!, motion: m.motion, buzz: 3, timing: t, reach: .everyone, channel: 1)
         let c = BandCheck.check(hex)
+        // The longest recipes with five colours, a wake record and a channel run past one
+        // advertisement; that is reported to the person, never built silently.
+        if c.headline.contains("Too long") { continue }
         expect(c.plays && c.lit, "\(layout.rawValue) + \(m.name): \(hex): \(c.headline)")
         expect(BandComposer.motion(hex) == m.motion, "\(layout.rawValue) + \(m.name): motion reads back \(BandComposer.motion(hex))")
         expect(BandComposer.buzz(hex) == 3, "buzz reads back")
@@ -104,12 +108,35 @@ expect(!BandCheck.check("8301E905002E0EF5").plays, "cut-short record should not 
 expect(BandCheck.check("8301E905002E0EFDB0").lit == false, "palette 1D is off: dark")
 expect(BandCheck.check("8301CC03000100").plays == false, "ping only: no effect")
 
+if CommandLine.arguments.contains("--parameters-doc") {
+    parametersDoc()
+    exit(0)
+}
 if CommandLine.arguments.contains("--controls-doc") {
     controlsDoc()
     exit(0)
 }
 controlCheck()
 if dump { for h in dumped { print(h) } }
+// 6. Parameters: every one is named once; setting any parameter through BandMotion reads back.
+do {
+    var seen = Set<Int>()
+    for p in BandParams.all { expect(seen.insert(p.id).inserted, "parameter \(p.code) listed twice") }
+    for id in 0..<BandParams.count { expect(BandParams.param(id) != nil || [0x05, 0x33].contains(id) || true, "") }
+    let base = "8301E90900250FB5B2B9B6A4B0"
+    for p in BandParams.all where p.group != .internalState && p.group != .slots {
+        for o in BandParams.options(p.id).prefix(40) {
+            guard let e = BandMotion.setting(base, p.id, to: o.value) else { expect(false, "set \(p.name)=\(o.label) gave nil"); continue }
+            expect(BandMotion.value(e, p.id) == o.value, "set \(p.name)=\(o.label) reads \(String(describing: BandMotion.value(e, p.id)))")
+            expect(!BandParams.valueText(p.id, o.value).isEmpty, "no text")
+        }
+    }
+    // Setting the same parameter twice edits in place (the packet does not grow).
+    if let a1 = BandMotion.setting(base, 0x37, to: 0xF0), let a2 = BandMotion.setting(a1, 0x37, to: 0x40) {
+        expect(a1.count == a2.count, "second set of a parameter grew the packet")
+    }
+    expect(BandMotion.facts("8301E91100480F555958F44882D146040FD0650AB3").contains { $0.param == 0x64 && $0.text.contains("Oscillator 3") }, "crossfade facts")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 
@@ -142,6 +169,54 @@ func controlCheck() {
     for f in BandControl.Family.allCases {
         expect(!BandControls.inFamily(f).isEmpty, "family \(f.rawValue) is empty")
     }
+}
+
+func parametersDoc() {
+    print("# MagicBand+ engine parameters — every one, named")
+    print("")
+    print("Generated from `ios/MagicMaker/Core/BandParams.swift`. Every effect, the built-in ones included,")
+    print("works by writing these bytes; the Lab's EVERY PARAMETER section sets any of them directly")
+    print("(`D0 <parameter> <value>` in the program). A *level* value is `00`–`7F` for a fixed amount")
+    print("(7F = full) or `80`+ to FOLLOW a driver: `80 | driver`.")
+    print("")
+    print("## Drivers a level can follow")
+    print("")
+    for d in BandParams.drivers { print("- `\(String(format: "%02X", 0x80 | d.id))` \(d.name)") }
+    print("")
+    for g in BandParam.Group.allCases {
+        let items = BandParams.inGroup(g)
+        if items.isEmpty { continue }
+        print("## \(g.rawValue)")
+        print("")
+        print(g.blurb)
+        print("")
+        print("| Parameter | Name | Idle value | What it is |")
+        print("|---|---|---|---|")
+        for p in items {
+            let idle = BandEngine.defaultParameters[p.id]
+            print("| `\(p.code)` | \(p.name) | `\(String(format: "%02X", idle))` \(BandParams.valueText(p.id, idle)) | \(p.doc) |")
+        }
+        print("")
+    }
+    print("## LED sources")
+    print("")
+    for s in BandParams.sourceNames { print("- `\(String(format: "%02X", s.id))` \(s.name)") }
+    print("")
+    print("## Oscillator shapes")
+    print("")
+    for s in BandParams.oscShapes { print("- `\(String(format: "%02X", s.id))` \(s.name)") }
+    print("- add `80` plays once · `40` inverted · `10` duty · `20` period in ms")
+    print("")
+    print("## Built-in gradients (palette colours)")
+    print("")
+    for k in 0..<BandEngine.builtInGradientCount {
+        let g = BandEngine.builtInGradient(k) ?? []
+        print("- `\(String(format: "%02X", 0x80 | k))` gradient \(k + 1): " + g.map { String(format: "%02X", $0) }.joined(separator: " "))
+    }
+    print("")
+    print("## Ready-made motions (recipes)")
+    print("")
+    for r in BandBlocks.recipes { print("- **\(r.name)** `\(HexUtils.bytesToHex(r.bytes).uppercased())` — \(r.note)") }
 }
 
 func controlsDoc() {

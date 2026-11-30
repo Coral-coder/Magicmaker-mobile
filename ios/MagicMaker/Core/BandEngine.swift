@@ -44,6 +44,41 @@ enum BandEngine {
         return BandRGB(r: Tables.palette[index * 3], g: Tables.palette[index * 3 + 1], b: Tables.palette[index * 3 + 2])
     }
 
+    /// The engine's parameter file P[0…0x66] (raw bytes) right after the program of an E9 body has
+    /// run, or nil when the band ignores the body. Compared with `defaultParameters` it says exactly
+    /// what the program set up.
+    static func parameters(body: [UInt8]) -> [Int]? {
+        guard body.count >= 3, body.count - 2 <= 28 else { return nil }
+        let m = BandMachine()
+        guard m.load(Array(body[2...])) else { return nil }
+        return m.parameterFile()
+    }
+
+    /// The parameter file of an engine that has run nothing (a program of one no-op).
+    static let defaultParameters: [Int] = {
+        let m = BandMachine()
+        _ = m.load([0x70])
+        return m.parameterFile()
+    }()
+
+    /// The bytes of built-in effect `id` (0x80…0xB9), or nil.
+    static func builtInProgram(_ id: Int) -> [UInt8]? {
+        for m in Tables.macros.split(separator: " ") {
+            let b = Tables.hex(String(m))
+            if b.count >= 2 && Int(b[0]) == id { return Array(b[2...]) }
+        }
+        return nil
+    }
+
+    /// Built-in gradient `k` (selector 0x80 | k) as palette indices, or nil.
+    static func builtInGradient(_ k: Int) -> [Int]? {
+        let list = Tables.gradients.split(separator: " ")
+        guard k >= 0 && k < list.count else { return nil }
+        return Tables.hex(String(list[k])).map { Int($0) }
+    }
+
+    static var builtInGradientCount: Int { Tables.gradients.split(separator: " ").count }
+
     /// The frames the band plays for an E9 body, or nil when the band ignores it.
     static func render(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame])? {
         guard body.count >= 2 else { return nil }
@@ -1330,6 +1365,11 @@ private final class BandMachine {
     // MARK: Program load
 
     /// Write the program into its slot and run it once; false when the band ignores it.
+    /// P[0…0x66] as stored.
+    func parameterFile() -> [Int] {
+        return (0...0x66).map { rd(L.p &+ UInt32($0)) }
+    }
+
     func load(_ prog: [UInt8]) -> Bool {
         let n = prog.count
         wr32(L.loadTime, 0)

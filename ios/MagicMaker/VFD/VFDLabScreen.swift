@@ -87,6 +87,7 @@ private enum VFDLabKeys {
     /// Which gallery covers the body: "" (none), "looks" or "motions".
     static let gallery: String = "gallery"
     static let controlsOpen: String = "controlsOpen"
+    static let paramGroup: String = "paramGroup"
     static let controlsFamily: String = "controlsFamily"
     static let interval: String = "intervalMs"
     static let intervalDrag: String = "intervalDrag"
@@ -2699,6 +2700,7 @@ extension VFDLabScreen {
             y = buzzSection(ctx, fb, L, m, hex, c, y, w)
             y = reachSection(ctx, fb, L, m, hex, c, y, w)
             y = stepsSection(ctx, fb, L, m, facts, hex, c, y, w)
+            y = parametersSection(ctx, fb, L, m, hex, c, y, w)
         } else if !m.built.isEmpty {
             y = anatomy(ctx, fb, L, m, c, y, w)
         }
@@ -2846,7 +2848,7 @@ extension VFDLabScreen {
         let motion: BandComposer.Motion = BandComposer.motion(hex)
         let choices: [BandBlocks.MotionChoice] = BandBlocks.motions
         let selected: Int = choices.firstIndex(where: { (ch: BandBlocks.MotionChoice) -> Bool in ch.motion == motion }) ?? -1
-        return pickerRow(fb, c, y, w, "MOTION", BandBlocks.motionName(motion), action: {
+        y = pickerRow(fb, c, y, w, "MOTION", BandBlocks.motionName(motion), action: {
             var names: [String] = []
             for ch in choices {
                 var own: Bool = false
@@ -2860,6 +2862,7 @@ extension VFDLabScreen {
                 VFDLabScreen.setPacket(ctx, BandComposer.settingMotion(hex, choices[picked].motion))
             })
         })
+        return motionFacts(ctx, fb, hex, c, y, w)
     }
 
     /// One timing picker: `kind`'s options, the current one named, applied through `change`.
@@ -3038,6 +3041,7 @@ extension VFDLabScreen {
                 var caption: String = String(format: "%02X", v)
                 var swatch: VFDRGB? = nil
                 for o in BandComposer.options(f) where o.value == v { caption = o.label }
+                if let pid = f.param { caption = BandParams.valueText(pid, v) }
                 if f.kind == StepField.Kind.palette { swatch = VFDColors.starlightGlow(v) }
                 let label: String = menuLabel(ctx, f.label + ": " + caption, " →", swatch: swatch != nil)
                 items.append(VFDMenuItem(label, rgb: swatch, action: {
@@ -3075,6 +3079,24 @@ extension VFDLabScreen {
         guard let step = stepAt(hex, index) else { return }
         if field.kind == StepField.Kind.palette {
             openGallery(ctx, "colour:\(step.start):\(field.offset)")
+            return
+        }
+        if field.kind == StepField.Kind.value, field.param != nil, !BandComposer.options(field).isEmpty {
+            let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, field)
+            var items: [VFDMenuItem] = rows.items
+            items.append(VFDMenuItem(menuLabel(ctx, "TYPE A BYTE…", ""), action: {
+                let v: Int = BandComposer.value(hex, step, field) ?? 0
+                ctx.prompt(title: VFDW.upper(field.label), message: "One byte, two hex digits (00–FF).",
+                           text: String(format: "%02X", v), keyboard: .hex) { (typed: String) -> Void in
+                    let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
+                    guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
+                    VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, field, to: value))
+                }
+            }))
+            items.append(VFDMenuItem("← BACK", action: {
+                VFDLabScreen.stepMenu(ctx, hex, index)
+            }))
+            ctx.menu(title: VFDW.upper(field.label), items: items, selected: rows.current)
             return
         }
         if field.kind == StepField.Kind.value {
@@ -3562,6 +3584,131 @@ extension VFDLabScreen {
         }))
         ctx.menu(title: VFDW.upper(control.name), items: items, selected: nil)
     }
+}
+
+extension VFDLabScreen {
+    // MARK: - Motion in words, and every engine parameter
+
+    /// What the motion sets up, one tappable row per engine parameter it changed.
+    fileprivate static func motionFacts(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ c: Int, _ top: Int,
+                                        _ w: Int) -> Int {
+        let facts: [BandMotionFact] = VFDLabParamCache.facts(hex)
+        if facts.isEmpty { return top }
+        var y: Int = top
+        for fact in facts {
+            let id: Int = fact.param
+            let lines: [String] = VFDLabText.wrapLines(VFDW.upper(fact.name + ": " + fact.text), w - 8, maxLines: 2)
+            let h: Int = 2 + lines.count * VFDW.line + 1
+            var r: Int = y + 2
+            for ln in lines {
+                fb.text(c + 4, r, ln, .small, VFDInk.text)
+                r += VFDW.line
+            }
+            fb.vline(c, y + 1, h - 2, VFDInk.dim)
+            VFDW.tap(fb, c, y, w, h, "fact:\(id)", action: {
+                VFDLabScreen.paramMenu(ctx, hex, id)
+            })
+            y += h
+        }
+        return y + VFDW.gap
+    }
+
+    /// EVERY PARAMETER: the engine's whole parameter file by group; a row per parameter with its
+    /// value in words. A tap opens its choices.
+    fileprivate static func parametersSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                              _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let ui: VFDUIState = m.ui
+        var y: Int = helpLabel(fb, L, m, c, top, w, "8 · EVERY PARAMETER", "params",
+                               "The engine's own settings. Every effect works by setting these: what each LED shows, brightness, three oscillators, gradients, patterns. Set any of them here; a value can be fixed or FOLLOW an oscillator, a pattern or random.")
+        guard let now = VFDLabParamCache.values(hex) else { return y }
+        let idle: [Int] = BandEngine.defaultParameters
+        let openGroup: String = ui.string(VFDLabKeys.paramGroup)
+        for group in BandParam.Group.allCases where group != BandParam.Group.internalState {
+            let params: [BandParam] = BandParams.inGroup(group)
+            var changed: Int = 0
+            for p in params where p.id < now.count && now[p.id] != idle[p.id] { changed += 1 }
+            let expanded: Bool = openGroup == group.rawValue
+            let name: String = group.rawValue
+            let tail: String = changed > 0 ? "\(changed) SET" : "\(params.count)"
+            y = pickerRow(fb, c, y, w, (expanded ? "▾ " : "▸ ") + name, tail, action: {
+                ui.setString(VFDLabKeys.paramGroup, expanded ? "" : name)
+            })
+            if !expanded { continue }
+            for p in params where p.id < now.count {
+                let id: Int = p.id
+                let set: Bool = now[id] != idle[id]
+                let label: String = VFDText.fit(VFDW.upper(p.name + ": " + BandParams.valueText(id, now[id])), w - 18)
+                fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
+                fb.text(c + 12, y + VFDW.ctrlText, label, .small, set ? VFDInk.highlight : VFDInk.text)
+                VFDW.tap(fb, c + 6, y, w - 6, VFDW.ctrlH, "param:\(id)", action: {
+                    VFDLabScreen.paramMenu(ctx, hex, id)
+                })
+                y += VFDW.ctrlH + VFDW.gap
+            }
+        }
+        return y + VFDW.gap
+    }
+
+    /// One parameter's menu: what it is, its value now, the choices, TYPE A BYTE.
+    fileprivate static func paramMenu(_ ctx: VFDContext, _ hex: String, _ id: Int) {
+        guard let p = BandParams.param(id) else { return }
+        let now: Int = BandMotion.value(hex, id) ?? -1
+        var items: [VFDMenuItem] = []
+        var selected: Int? = nil
+        items.append(VFDMenuItem(menuLabel(ctx, "NOW " + String(format: "%02X", max(0, now)) + " · " + BandParams.valueText(id, max(0, now)), ""),
+                                 enabled: false, action: {}))
+        for ln in VFDLabText.wrap(p.doc, ctx.L.width - 8) {
+            items.append(VFDMenuItem(ln, enabled: false, action: {}))
+        }
+        for o in BandParams.options(id) {
+            let value: Int = o.value
+            if value == now && selected == nil { selected = items.count }
+            items.append(VFDMenuItem(menuLabel(ctx, o.label, value == now ? " ✓" : ""), action: {
+                VFDLabScreen.setParam(ctx, hex, id, value)
+            }))
+        }
+        items.append(VFDMenuItem(menuLabel(ctx, "TYPE A BYTE…", ""), action: {
+            ctx.prompt(title: VFDW.upper(p.name), message: "One byte, two hex digits. 00–7F fixed, 80+ follows a driver.",
+                       text: String(format: "%02X", max(0, now)), keyboard: .hex) { (typed: String) -> Void in
+                let digits: String = String(typed.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }.prefix(2))
+                guard digits.count == 2, let value = Int(digits, radix: 16) else { return }
+                VFDLabScreen.setParam(ctx, hex, id, value)
+            }
+        }))
+        ctx.menu(title: VFDW.upper(p.name) + " · " + p.code, items: items, selected: selected)
+    }
+
+    fileprivate static func setParam(_ ctx: VFDContext, _ hex: String, _ id: Int, _ value: Int) {
+        if let next = BandMotion.setting(hex, id, to: value) {
+            setPacket(ctx, next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+        } else {
+            setPacketMessage(ctx, "No room left in the packet for that (31 bytes at most) — remove a step first")
+        }
+    }
+}
+
+/// The parameter file and motion facts of the Lab's packet, worked out once per packet.
+@MainActor
+private final class VFDLabParamCache {
+    static let shared: VFDLabParamCache = VFDLabParamCache()
+    var hex: String = "-"
+    var now: [Int]? = nil
+    var list: [BandMotionFact] = []
+
+    init() {}
+
+    private static func load(_ hex: String) -> VFDLabParamCache {
+        let c: VFDLabParamCache = VFDLabParamCache.shared
+        if c.hex != hex {
+            c.hex = hex
+            c.now = BandComposer.locate(hex).flatMap { BandEngine.parameters(body: $0.body) }
+            c.list = BandMotion.facts(hex)
+        }
+        return c
+    }
+
+    static func values(_ hex: String) -> [Int]? { return load(hex).now }
+    static func facts(_ hex: String) -> [BandMotionFact] { return load(hex).list }
 }
 
 // MARK: - Extras group

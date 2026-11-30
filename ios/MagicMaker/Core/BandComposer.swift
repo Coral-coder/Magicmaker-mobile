@@ -194,6 +194,7 @@ enum BandComposer {
         case .subEffect:
             return BandBlocks.builtIns.map { (value: $0.id, label: $0.label) }
         case .value:
+            if let id = field.param { return BandParams.options(id) }
             return []
         }
     }

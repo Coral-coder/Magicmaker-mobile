@@ -41,6 +41,9 @@ struct StepField: Equatable {
     var offset: Int
     var kind: Kind
     var label: String
+    /// For a plain value that is written to an engine parameter: which one (so the right choices
+    /// can be offered and the value read in words).
+    var param: Int? = nil
 }
 
 enum BandProgramDecoder {
@@ -87,7 +90,7 @@ enum BandProgramDecoder {
             let len = max(1, min(s.length, prog.count - i))
             out.append(ProgramStep(start: 2 + i, length: len, hex: hex(Array(prog[i..<i + len])),
                                    title: s.title, detail: s.detail,
-                                   fields: fields(Int(prog[i]), len, s.title)))
+                                   fields: fields(prog, i, len)))
             i += len
         }
         return out
@@ -128,7 +131,7 @@ enum BandProgramDecoder {
         case 0x01, 0x36, 0x37:
             return (2, "Reseed random", "Reseed the random generator (changes random colours).")
         case 0x02:
-            return (3, "Set parameter", "Set engine parameter \(hexb(b(1))) from parameter \(hexb(b(2))).")
+            return (3, "Set parameter", "\(BandParams.name(b(1))) = the value of \(BandParams.driverName(b(2))).")
         case 0x06:
             return (3, "Blend parameter", "Blend parameter \(hexb(b(1))) toward \(b(2)).")
         case 0x2E, 0x2F:
@@ -137,7 +140,7 @@ enum BandProgramDecoder {
             let n = min(b(2) & 0x0F, 8)
             return (n + 3, "Pick from list", "Set parameter \(hexb(b(1))) to one of \(n) values (chosen by random/sequence).")
         case 0x22:
-            return (4, "Random parameter", "Set parameter \(hexb(b(1))) to a random value in a range.")
+            return (4, "Random parameter", "\(BandParams.name(b(1))) = a random value from \(b(2)) to \(b(3)).")
         case 0x23:
             return (5, "Random parameter", "Set parameter \(hexb(b(1))) to a random, quantised value.")
         case 0x10:
@@ -180,12 +183,17 @@ enum BandProgramDecoder {
         case 0x46, 0x47:
             return (1, "Wait until", "Pause until a condition holds, then carry on.")
         case 0x48:
-            return (2, "Call effect", "Run a built-in sub-effect (#\(hexb(b(1)))).")
+            return (2, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + ".")
         case 0x4A:
-            return (3, "Call effect", "Run a built-in sub-effect (#\(hexb(b(1)))).")
+            return (3, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + ", with one argument.")
         case 0x50...0x5F:
             let n = Int(op) & 0x07
-            return (n + 2, "Parameters", "Copy \(n + 1) parameter/argument byte(s).")
+            if Int(op) & 0x08 != 0 {
+                let vals = (0...n).map { hexb(b(1 + $0)) }.joined(separator: " ")
+                return (n + 2, "Arguments", "Hand \(n + 1) value(s) to the built-in effect called next: \(vals).")
+            }
+            let names = (0...n).map { BandParams.name(b(1 + $0)) }.joined(separator: ", ")
+            return (n + 2, "Take arguments", "Put the handed-over value(s) into: \(names).")
         case 0x60...0x6F:
             return (1, "Quick colour", "Light one zone from the opcode's bits.")
         case 0x70, 0x00, 0x34, 0x7D, 0x7E, 0x7F:
@@ -193,7 +201,7 @@ enum BandProgramDecoder {
         case 0x71...0x79:
             return (1, "Preset", "Set a brightness / colour-source preset.")
         case 0x7A:
-            return (2, "Set mask", "Set which LEDs are lit (mask \(hexb(b(1)))).")
+            return (2, "Set mask", "LED mask = \(BandParams.valueText(0x31, b(1))).")
         case 0x7B:
             return (2, "Set hold", "Set the arrangement hold time.")
         case 0x80...0x87:
@@ -204,7 +212,12 @@ enum BandProgramDecoder {
             return (n + 3, "Set parameters", "Write \(n + 1) parameter(s) indirectly.")
         case 0xD0...0xDF:
             let n = Int(op) & 0x0F
-            return (n + 3, "Set parameters", "Write \(n + 1) engine parameter(s) (motion curve/timing).")
+            var parts: [String] = []
+            for k in 0...n where i + 2 + k < p.count {
+                let id: Int = b(1) + k
+                parts.append(BandParams.name(id) + " = " + BandParams.valueText(id, b(2 + k)))
+            }
+            return (n + 3, "Set parameters", parts.isEmpty ? "Write \(n + 1) engine parameter(s)." : parts.joined(separator: "; "))
         case 0xF0...0xFF:
             return (1, "Wait", "Pause for a number of motion steps.")
         default:
@@ -226,8 +239,10 @@ enum BandProgramDecoder {
         }
     }
 
-    /// The editable parts of a step with opcode `op` and `length` bytes.
-    private static func fields(_ op: Int, _ length: Int, _ title: String) -> [StepField] {
+    /// The editable parts of the step at `i` of program `p`, `length` bytes long.
+    private static func fields(_ p: [UInt8], _ i: Int, _ length: Int) -> [StepField] {
+        let op: Int = Int(p[i])
+        func b(_ k: Int) -> Int { i + k < p.count ? Int(p[i + k]) : 0 }
         switch op {
         case 0x0E:
             guard length >= 2 else { return [] }
@@ -236,6 +251,9 @@ enum BandProgramDecoder {
             let count = min(length - 1, 5)
             if count <= 0 { return [] }
             return (0..<count).map { StepField(offset: 1 + $0, kind: .palette, label: ledLabel($0, of: count)) }
+        case 0x12, 0x29:
+            if length <= 2 { return [] }
+            return (2..<length).map { StepField(offset: $0, kind: .palette, label: "Gradient colour \($0 - 1)") }
         case 0x30, 0x31:
             return [StepField(offset: 0, kind: .arrange, label: "Movement")]
         case 0xB0...0xBF:
@@ -245,9 +263,30 @@ enum BandProgramDecoder {
             if length >= 2 { out.append(StepField(offset: 1, kind: .subEffect, label: "Built-in effect")) }
             if length >= 3 { out.append(StepField(offset: 2, kind: .value, label: "Argument")) }
             return out
-        case 0xC0...0xDF:
+        case 0xD0...0xDF:
+            // Direct writes: value k goes to parameter (first + k).
             var out: [StepField] = []
-            if length >= 2 { out.append(StepField(offset: 1, kind: .value, label: "First parameter number")) }
+            if length >= 3 {
+                let first: Int = b(1)
+                for k in 2..<length {
+                    let id: Int = first + (k - 2)
+                    out.append(StepField(offset: k, kind: .value, label: BandParams.name(id), param: id))
+                }
+            }
+            return out
+        case 0xC0...0xCF:
+            var out: [StepField] = []
+            if length >= 2 { out.append(StepField(offset: 1, kind: .value, label: "First pointer parameter")) }
+            if length >= 3 { for k in 2..<length { out.append(StepField(offset: k, kind: .value, label: "Value \(k - 1)")) } }
+            return out
+        case 0x58...0x5F:
+            if length <= 1 { return [] }
+            return (1..<length).map { StepField(offset: $0, kind: .value, label: "Argument \($0)") }
+        case 0x50...0x57:
+            if length <= 1 { return [] }
+            return (1..<length).map { StepField(offset: $0, kind: .value, label: "Argument \($0) goes to parameter") }
+        case 0x02, 0x06, 0x2E, 0x2F, 0x22, 0x23, 0x0A:
+            var out: [StepField] = [StepField(offset: 1, kind: .value, label: "Parameter number")]
             if length >= 3 { for k in 2..<length { out.append(StepField(offset: k, kind: .value, label: "Value \(k - 1)")) } }
             return out
         default:

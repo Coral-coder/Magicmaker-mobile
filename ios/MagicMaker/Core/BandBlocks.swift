@@ -122,6 +122,9 @@ enum BandBlocks {
             MotionChoice(motion: .rotate, name: "Rotate", note: "Your colours circle the band."),
             MotionChoice(motion: .shuffle, name: "Shuffle", note: "Your colours swap places."),
         ]
+        for r in BandBlocks.recipes {
+            out.append(MotionChoice(motion: .custom(r.bytes), name: r.name, note: r.note))
+        }
         for b in BandBlocks.builtIns where b.featured {
             out.append(MotionChoice(motion: .builtIn(b.id), name: b.name,
                                     note: b.usesColours ? "Moves your colours." : "Brings its own colours."))
@@ -133,13 +136,42 @@ enum BandBlocks {
         return out
     }()
 
+    /// Motions built straight from engine parameters (each checked on the band engine and
+    /// firmware). They are ordinary steps: every value in them can be changed afterwards.
+    struct Recipe: Equatable {
+        var name: String
+        var note: String
+        var bytes: [UInt8]
+    }
+
+    static let recipes: [Recipe] = [
+        Recipe(name: "Pulse", note: "Brightness follows a 2 s sine.", bytes: [0xD1, 0x3D, 0x02, 0x0A, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Pulse, fast", note: "Brightness follows a 0.6 s sine.", bytes: [0xD1, 0x3D, 0x02, 0x03, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Heartbeat", note: "Brightness follows half-sine bumps.", bytes: [0xD1, 0x3D, 0x04, 0x06, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Strobe", note: "On / off every 0.2 s.", bytes: [0xD1, 0x3D, 0x07, 0x01, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Slow blink", note: "On / off every 2 s.", bytes: [0xD1, 0x3D, 0x07, 0x0A, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Fade in, once", note: "Brightness ramps up over 4 s and stays.", bytes: [0xD1, 0x3D, 0x86, 0x14, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Fade out, once", note: "Brightness ramps down over 4 s.", bytes: [0xD1, 0x3D, 0xC6, 0x14, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Flicker", note: "Brightness follows smooth noise.", bytes: [0xD1, 0x3D, 0x0A, 0x02, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Random flashes", note: "Brightness follows random pulses.", bytes: [0xD1, 0x3D, 0x08, 0x03, 0xD0, 0x37, 0xF0]),
+        Recipe(name: "Random brightness", note: "A new brightness every step.", bytes: [0xD0, 0x37, 0x84]),
+        Recipe(name: "Crossfade", note: "Centre and corners swap colours smoothly.", bytes: [0x58, 0xF4, 0x48, 0x82, 0xD1, 0x46, 0x02, 0x0F]),
+        Recipe(name: "Crossfade wave", note: "The swap ripples from LED to LED.", bytes: [0x58, 0xF4, 0x48, 0x82, 0xD1, 0x46, 0x02, 0x0F, 0xD0, 0x65, 0x0A]),
+        Recipe(name: "LEDs take turns", note: "The LED mask follows a ramp.", bytes: [0xD0, 0x31, 0xF0]),
+        Recipe(name: "Twinkle", note: "Sparks start at random and fade.", bytes: [0x59, 0x20, 0x60, 0x48, 0xAE]),
+        Recipe(name: "Twinkle, busy", note: "More sparks, quicker fade.", bytes: [0x59, 0x70, 0x40, 0x48, 0xAE]),
+        Recipe(name: "Flash pattern", note: "Brightness follows an on/off bit pattern.", bytes: [0x5B, 0x04, 0x08, 0xAA, 0x00, 0x48, 0x9D]),
+    ]
+
     static func motionName(_ m: BandComposer.Motion) -> String {
         switch m {
         case .still: return "Steady"
         case .rotate: return "Rotate"
         case .shuffle: return "Shuffle"
         case .builtIn(let id): return builtIn(id)?.name ?? ("Built-in " + String(format: "%02X", id))
-        case .custom(let b): return "Custom (" + HexUtils.bytesToHex(b).uppercased() + ")"
+        case .custom(let b):
+            for r in recipes where r.bytes == b { return r.name }
+            return "Custom"
         }
     }
 
@@ -188,6 +220,8 @@ enum BandBlocks {
             make("Breathe", .all, [0x08], .builtIn(0xA2)),
             make("Sparkle", .five, [0x1B, 0x16, 0x1B, 0x16, 0x1B], .builtIn(0xAE)),
             make("Twinkle sparks", .all, [0x19], .builtIn(0xA8)),
+            make("Your gradient, travelling", .none, [],
+                 .custom([0x29, 0x05, 0x15, 0x12, 0x19, 0x16, 0x04, 0x48, 0xA1, 0xD0, 0x0E, 0xFF, 0xD0, 0x4D, 0xF4, 0xD0, 0x4E, 0x19, 0xD1, 0x46, 0x06, 0x0F])),
             make("Rainbow", .none, [], .builtIn(0x97)),
             make("Rainbow chase", .none, [], .builtIn(0xA6)),
             make("Rainbow wheel", .none, [], .builtIn(0xB0)),

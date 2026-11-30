@@ -33,6 +33,7 @@ on:
       - "ios/BandFrameCheck/**"
       - "ios/BandBlocksCheck/**"
       - "docs/BAND_CONTROLS.md"
+      - "docs/BAND_PARAMETERS.md"
       - "android/app/src/main/java/com/magicmaker/android/core/**"
       - "tools/parity/**"
       # The generator also reads these two: the E905 zone-mask list and the packets in the notes.
@@ -167,6 +168,11 @@ jobs:
       # docs/BAND_CONTROLS.md is generated from BandControls.swift; keep it current.
       - name: Band controls doc is up to date
         run: |
+          /tmp/blocks --parameters-doc > /tmp/BAND_PARAMETERS.md
+          if ! diff -q /tmp/BAND_PARAMETERS.md docs/BAND_PARAMETERS.md; then
+            echo "docs/BAND_PARAMETERS.md is stale — regenerate with ios/BandBlocksCheck --parameters-doc" >&2
+            exit 1
+          fi
           /tmp/blocks --controls-doc > /tmp/BAND_CONTROLS.md
           if ! diff -q /tmp/BAND_CONTROLS.md docs/BAND_CONTROLS.md; then
             echo "docs/BAND_CONTROLS.md is stale — regenerate with ios/BandBlocksCheck --controls-doc" >&2

@@ -21,6 +21,9 @@ struct LabComposerPanel: View {
     @State private var editing: LabStepTarget? = nil
     @State private var adding: Bool = false
     @State private var message: String? = nil
+    @State private var paramGroup: BandParam.Group? = nil
+    @State private var typingParam: Int? = nil
+    @State private var typedByte: String = ""
 
     private var packet: String { HexUtils.canonicalHex(hex).uppercased() }
 
@@ -41,6 +44,7 @@ struct LabComposerPanel: View {
                 buzzSection(p)
                 reachSection(p)
                 stepsSection(p)
+                parametersSection(p)
             } else if !p.isEmpty {
                 LabPacketAnatomyView(hex: p, extended: extended, savedSerial: savedSerial, builderType: .raw,
                                      onEdit: { edited, title in apply(edited, "Edited " + title) })
@@ -58,6 +62,19 @@ struct LabComposerPanel: View {
                 editing = nil
                 apply(edited, what)
             }, onCancel: { editing = nil })
+        }
+        .alert("TYPE A BYTE", isPresented: Binding(get: { typingParam != nil }, set: { on in if !on { typingParam = nil } })) {
+            TextField("00–FF", text: $typedByte)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("SET") {
+                let digits: String = String(typedByte.uppercased().filter { "0123456789ABCDEF".contains($0) }.prefix(2))
+                if let id = typingParam, digits.count == 2, let v = Int(digits, radix: 16) { setParam(packet, id, v) }
+                typingParam = nil
+            }
+            Button("CANCEL", role: .cancel) { typingParam = nil }
+        } message: {
+            Text("Two hex digits. 00–7F is a fixed amount, 80 and up follows a driver.")
         }
         .confirmationDialog("ADD A STEP", isPresented: $adding, titleVisibility: .visible) {
             ForEach(BandBlocks.addableSteps.indices, id: \.self) { i in
@@ -282,6 +299,99 @@ struct LabComposerPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            motionFacts(p)
+        }
+    }
+
+    // MARK: - Parameters
+
+    private func setParam(_ p: String, _ id: Int, _ value: Int) {
+        if let next = BandMotion.setting(p, id, to: value) {
+            apply(next, BandParams.name(id) + " = " + BandParams.valueText(id, value))
+        } else {
+            message = "No room left in the packet for that — remove a step first"
+        }
+    }
+
+    /// One engine parameter as a menu of its choices: "NAME  value".
+    private func paramRow(_ p: String, _ id: Int, _ value: Int, set: Bool) -> some View {
+        let options = BandParams.options(id)
+        return Menu {
+            ForEach(options.indices, id: \.self) { i in
+                Button {
+                    setParam(p, id, options[i].value)
+                } label: {
+                    if options[i].value == value {
+                        Label(options[i].label, systemImage: "checkmark")
+                    } else {
+                        Text(options[i].label)
+                    }
+                }
+            }
+            Button("Type a byte…") {
+                typedByte = String(format: "%02X", value)
+                typingParam = id
+            }
+        } label: {
+            HStack(alignment: .top, spacing: 6) {
+                Text(BandParams.name(id).uppercased())
+                    .font(MMTheme.techLabel(9)).foregroundStyle(set ? MMTheme.cyan : MMTheme.textDim)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Text(BandParams.valueText(id, value))
+                    .font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textPrimary)
+                    .multilineTextAlignment(.trailing)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MMTheme.panel.opacity(set ? 1 : 0.5), in: RoundedRectangle(cornerRadius: 4))
+        }
+    }
+
+    /// What the motion sets up, in words: one row per parameter it changed.
+    private func motionFacts(_ p: String) -> some View {
+        let facts: [BandMotionFact] = BandMotion.facts(p)
+        return VStack(alignment: .leading, spacing: 3) {
+            ForEach(facts.indices, id: \.self) { i in
+                paramRow(p, facts[i].param, facts[i].value, set: true)
+            }
+        }
+    }
+
+    private func parametersSection(_ p: String) -> some View {
+        let loc = BandComposer.locate(p)
+        let now: [Int] = loc.flatMap { BandEngine.parameters(body: $0.body) } ?? []
+        let idle: [Int] = BandEngine.defaultParameters
+        let groups: [BandParam.Group] = BandParam.Group.allCases.filter { $0 != .internalState }
+        return VStack(alignment: .leading, spacing: 4) {
+            header("8 · EVERY PARAMETER", "params", "The engine's own settings. Every effect works by setting these: what each LED shows, brightness, three oscillators, gradients, patterns. Set any of them here; a value can be fixed or FOLLOW an oscillator, a pattern or random.")
+            if !now.isEmpty {
+                ForEach(groups, id: \.self) { g in
+                    let params: [BandParam] = BandParams.inGroup(g).filter { $0.id < now.count }
+                    let changed: Int = params.filter { now[$0.id] != idle[$0.id] }.count
+                    Button {
+                        paramGroup = paramGroup == g ? nil : g
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: paramGroup == g ? "minus" : "plus")
+                                .font(.system(size: 9, weight: .bold)).foregroundStyle(MMTheme.cyanDim).frame(width: 14)
+                            Text(g.rawValue.uppercased()).font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textPrimary)
+                            Spacer(minLength: 0)
+                            Text(changed > 0 ? "\(changed) SET" : "\(params.count)")
+                                .font(MMTheme.techLabel(9)).foregroundStyle(changed > 0 ? MMTheme.cyan : MMTheme.textDim)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if paramGroup == g {
+                        ForEach(params.indices, id: \.self) { i in
+                            paramRow(p, params[i].id, now[params[i].id], set: now[params[i].id] != idle[params[i].id])
+                        }
+                    }
+                }
+            }
         }
     }
 
