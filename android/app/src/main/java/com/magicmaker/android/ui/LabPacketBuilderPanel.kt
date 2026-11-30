@@ -58,7 +58,16 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
 
     Column(Modifier.fillMaxSize()) {
         // Pinned: always visible, never scrolls with the Lab, follows every packet change.
-        BandPreview(previewHex, Modifier.fillMaxWidth().fillMaxHeight(1f / 6f))
+        // Tapping the band display sends the Lab's packet.
+        BandPreview(
+            previewHex,
+            Modifier.fillMaxWidth().fillMaxHeight(1f / 6f).clickable {
+                app.store.saveLabHex(hex)
+                app.store.saveLabLabel(label)
+                MagicMakerForegroundService.transmit(ctx, hex)
+            },
+            title = "TAP BAND TO SEND",
+        )
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         Column(
             Modifier
@@ -67,25 +76,12 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
                 .padding(AppDimens.pad),
             verticalArrangement = Arrangement.spacedBy(AppDimens.gap),
         ) {
-        LabModeBar(ctx, extended, onExtendedChange = { on ->
-            extended = on
-            runCatching { ctx.getSharedPreferences("magicmaker_ui", Context.MODE_PRIVATE).edit().putBoolean("lab_extended", on).apply() }
-        })
-        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-
-        Text("PACKET BUILDER", style = techHeader())
-        Text(
-            "Pick what the band should do, set the colors, and the card below tells you exactly what you're sending.",
-            style = techLabel(),
-            color = AppColors.TextDim,
-        )
-
         // The rebuilt packet builder: one packet, read the way the band reads it, with a live
         // "what the band will do" verdict, animated look/motion galleries and every program step
         // editable. (BandComposer / BandCheck / BandBlocks.)
         LabComposerUi(
             hex = hex,
-            extended = extended,
+            extended = true,
             onChange = { built ->
                 hex = built
                 previewHex = built
@@ -475,6 +471,8 @@ private fun TransmissionSettingsSection(
                 style = techLabel(),
                 color = AppColors.TextDim,
             )
+            Spacer(Modifier.height(4.dp))
+            KeepAwakeRow()
             Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -898,6 +896,23 @@ internal val LED_MASKS: List<Pair<Int, String>> = listOf(
     6 to "Mask 6 (centre?)",
     0 to "Mask 0 (all?)",
 )
+
+/** KEEP BAND AWAKE (Settings, moved from the Lab): stream wake pings between sends. */
+@Composable
+private fun KeepAwakeRow() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val svc by ServiceState.state.collectAsState()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (svc.keepAwakeActive) "KEEP BAND AWAKE: ON" else "KEEP BAND AWAKE: OFF",
+            style = techLabel(),
+            color = if (svc.keepAwakeActive) AppColors.Cyan else AppColors.TextDim,
+        )
+        Switch(svc.keepAwakeActive, { on ->
+            MagicMakerForegroundService.setKeepAwake(ctx, on, com.magicmaker.android.core.PacketBuilder.WAKEUP_PING)
+        })
+    }
+}
 
 /** Lab header: Standard / Extended, and the keep-awake transmit mode. */
 @Composable

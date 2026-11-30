@@ -434,27 +434,56 @@ private fun LabGalleryDialog(req: GalleryRequest, onPick: (GalleryTile) -> Unit,
 
 // MARK: palette strip
 
-/** One colour: its name and a scrolling row of the band's 32 palette entries, the current one ringed. */
+/** One colour: a block in its true colour with its hex code; a tap opens the band's 32 palette
+ *  entries as a grid of colour blocks, each with its code. */
 @Composable
 fun LabPaletteStrip(label: String, selected: Int, onPick: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label.uppercase(), style = techLabel(), color = AppColors.TextDim)
-            Text(BandBlocks.colourLabel(selected).uppercase(), style = techLabel(), color = AppColors.TextPrimary)
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (i in 0 until 32) {
-                val special = i >= 0x1D
-                val fill = if (i == 0x1D) Color(0xFF141F33) else labSwatchColor(i)
-                Box(
-                    Modifier.size(26.dp).clip(CircleShape).background(fill)
-                        .border(if (selected == i) 2.dp else 0.dp, if (selected == i) Color.White else Color.Transparent, CircleShape)
-                        .clickable { onPick(i) },
-                    contentAlignment = Alignment.Center,
-                ) { if (special) Text(if (i == 0x1D) "OFF" else if (i == 0x1E) "OWN" else "RND", style = techLabel(), color = Color.White) }
+    var picking by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(AppColors.Panel)
+            .border(1.dp, AppColors.PanelLine, RoundedCornerShape(5.dp))
+            .clickable { picking = true }.padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ColourBlock(selected, ringed = false, modifier = Modifier.size(30.dp))
+        Text(label.uppercase(), style = techLabel(), color = AppColors.TextDim)
+    }
+    if (picking) {
+        Dialog(onDismissRequest = { picking = false }) {
+            Column(
+                Modifier.fillMaxWidth(0.98f).clip(RoundedCornerShape(10.dp)).background(AppColors.Navy)
+                    .border(1.dp, AppColors.PanelLine, RoundedCornerShape(10.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(label.uppercase(), style = techHeader(), color = AppColors.Cyan)
+                for (row in 0 until 4) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 0 until 8) {
+                            val i = row * 8 + col
+                            ColourBlock(i, ringed = i == selected, modifier = Modifier.weight(1f).aspectRatio(1f).clickable {
+                                picking = false
+                                onPick(i)
+                            })
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** A palette entry as a block of its true colour with its two-digit hex code on it. */
+@Composable
+private fun ColourBlock(index: Int, ringed: Boolean, modifier: Modifier = Modifier) {
+    val special = index >= 0x1D
+    val fill = if (special) Color(0xFF141F33) else labSwatchColor(index)
+    val code = when (index) { 0x1D -> "OFF"; 0x1E -> "OWN"; 0x1F -> "RND"; else -> "%02X".format(index) }
+    val luma = 0.299f * fill.red + 0.587f * fill.green + 0.114f * fill.blue
+    Box(
+        modifier.clip(RoundedCornerShape(4.dp)).background(fill)
+            .border(if (ringed) 2.5.dp else 0.5.dp, if (ringed) Color.White else AppColors.PanelLine, RoundedCornerShape(4.dp)),
+        contentAlignment = Alignment.Center,
+    ) { Text(code, style = techLabel(), color = if (!special && luma > 0.6f) Color.Black else Color.White, maxLines = 1) }
 }
 
 // MARK: step editor

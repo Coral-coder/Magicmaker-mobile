@@ -141,6 +141,8 @@ struct SettingsScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
+            keepAwakeRow
+                .padding(.top, 4)
             wakeAllRow
                 .padding(.top, 4)
             Text("Our wake and any park effect reach every band in Bluetooth range, not only one held against the phone. A CC03 ahead of an effect would otherwise limit it to a few centimetres; this widens it so the band reacts at any distance.")
@@ -191,6 +193,21 @@ struct SettingsScreen: View {
                 .labelsHidden()
                 .tint(MMTheme.cyan)
                 .accessibilityLabel("TX mode interleave")
+        }
+    }
+
+    /// KEEP BAND AWAKE (moved here from the Lab): the relay streams wake pings between sends.
+    private var keepAwakeRow: some View {
+        HStack(spacing: 6) {
+            Text(vm.keepAwakeActive ? "KEEP BAND AWAKE: ON" : "KEEP BAND AWAKE: OFF")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(vm.keepAwakeActive ? MMTheme.cyan : MMTheme.textDim)
+            Spacer(minLength: 4)
+            Toggle("", isOn: Binding(get: { vm.keepAwakeActive }, set: { on in vm.setKeepAwake(on) }))
+                .labelsHidden()
+                .tint(MMTheme.cyan)
+                .disabled(!vm.remoteLinkReady && !vm.keepAwakeActive)
+                .accessibilityLabel("Keep band awake")
         }
     }
 

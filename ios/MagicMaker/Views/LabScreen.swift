@@ -36,8 +36,11 @@ struct LabScreen: View {
             VStack(spacing: 0) {
                 // Pinned: the top sixth of the screen, always visible, animating the Lab's packet.
                 // The Lab scrolls independently beneath it.
-                BandPreviewView(hex: previewHex)
+                // Tapping the band display sends the Lab's packet.
+                BandPreviewView(hex: previewHex, title: "TAP BAND TO SEND")
                     .frame(height: geo.size.height / 6)
+                    .contentShape(Rectangle())
+                    .onTapGesture { send() }
                 LabScreenDivider()
                 if loaded {
                     labScroll
@@ -75,12 +78,9 @@ struct LabScreen: View {
 
     private var builderGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabModeBar(extended: $extended)
-            LabScreenDivider()
-            MMSectionTitle("PACKET BUILDER")
             LabComposerPanel(
                 hex: hex,
-                extended: extended,
+                extended: true,
                 savedSerial: store.getStarlightSerial(),
                 onChange: { built, _ in useBuiltHex(built) }
             )

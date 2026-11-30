@@ -497,52 +497,81 @@ private struct LabGallerySheet: View {
 
 // MARK: - Palette strip
 
-/// One colour of the packet: its name and a scrolling row of the band's 32 palette entries in their
-/// true colours, the current one ringed.
+/// One colour of the packet: a block in its true colour with its hex code. A tap opens the band's
+/// 32 palette entries as a grid of colour blocks, each with its code.
 struct LabPaletteStrip: View {
     let label: String
     let selected: Int
     let onPick: (Int) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
-                Text(BandBlocks.colourLabel(selected).uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textPrimary)
-            }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(0..<32, id: \.self) { i in
-                            swatch(i).id(i)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 2)
-                }
-                .onAppear { proxy.scrollTo(selected, anchor: .center) }
-            }
-        }
-    }
+    @State private var picking: Bool = false
 
-    private func swatch(_ i: Int) -> some View {
-        let special: Bool = i >= 0x1D
-        let fill: Color = i == 0x1D ? Color(red: 0.08, green: 0.12, blue: 0.2) : starlightGlowColor(i)
-        return Button {
-            onPick(i)
-        } label: {
-            ZStack {
-                Circle().fill(fill).frame(width: 26, height: 26)
-                if special {
-                    Text(i == 0x1D ? "OFF" : (i == 0x1E ? "OWN" : "RND"))
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.white)
-                }
+    var body: some View {
+        Button { picking = true } label: {
+            HStack(spacing: 8) {
+                LabColourBlock(index: selected, size: 30, ringed: false)
+                Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                Spacer(minLength: 0)
+                Image(systemName: "square.grid.3x3").font(.system(size: 11)).foregroundStyle(MMTheme.cyanDim)
             }
-            .overlay(Circle().stroke(selected == i ? Color.white : Color.clear, lineWidth: 2))
-            .padding(1)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 40)
+            .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.panelLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $picking) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(label.uppercased()).font(MMTheme.techHeader()).foregroundStyle(MMTheme.cyan)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
+                    ForEach(0..<32, id: \.self) { i in
+                        Button {
+                            picking = false
+                            onPick(i)
+                        } label: {
+                            LabColourBlock(index: i, size: nil, ringed: i == selected)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(MMTheme.navy)
+            .presentationDetents([.height(300)])
+        }
+    }
+}
+
+/// A palette entry as a block of its true colour with its two-digit hex code on it.
+struct LabColourBlock: View {
+    let index: Int
+    /// Fixed side, or nil to fill the width (square).
+    let size: CGFloat?
+    let ringed: Bool
+
+    var body: some View {
+        let special: Bool = index >= 0x1D
+        let fill: Color = index == 0x1D ? Color(red: 0.08, green: 0.12, blue: 0.2) : starlightGlowColor(index)
+        let code: String = index == 0x1D ? "OFF" : (index == 0x1E ? "OWN" : (index == 0x1F ? "RND" : String(format: "%02X", index)))
+        RoundedRectangle(cornerRadius: 4)
+            .fill(special ? Color(red: 0.08, green: 0.12, blue: 0.2) : fill)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(width: size, height: size)
+            .overlay(
+                Text(code)
+                    .font(.system(size: special ? 8 : 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(LabColourBlock.ink(index))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(ringed ? Color.white : MMTheme.panelLine, lineWidth: ringed ? 2.5 : 0.5))
+    }
+
+    /// Black on a light block, white on a dark one.
+    static func ink(_ index: Int) -> Color {
+        if index >= 0x1D { return .white }
+        let c = starlightGlowRGB(index)
+        let luma: Double = 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue
+        return luma > 0.6 ? .black : .white
     }
 }
 

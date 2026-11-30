@@ -171,6 +171,14 @@ extension VFDSettingsScreen {
         let modeHint: String = interleave ? VFDSettingsCopy.interleaveHint : VFDSettingsCopy.sustainedHint
         y = hint(fb, c, y, w, modeHint)
 
+        // KEEP BAND AWAKE (moved here from the Lab): the relay streams wake pings between sends.
+        let awake: Bool = ctx.vm.keepAwakeActive
+        y = VFDW.toggle(fb, L, c, y, w, "KEEP BAND AWAKE", awake, enabled: ctx.vm.remoteLinkReady || awake,
+                        name: "toggle:KEEP BAND AWAKE", labelColor: awake ? VFDInk.highlight : VFDInk.dim,
+                        action: {
+                            ctx.vm.setKeepAwake(!ctx.vm.keepAwakeActive)
+                        })
+
         let power: Int? = store.getTxPowerLevel()
         let names: [String] = VFDSettingsCopy.powerNames
         y = VFDW.options(fb, L, c, y, w, names, selected: power, label: "BROADCAST STRENGTH", columns: names.count,

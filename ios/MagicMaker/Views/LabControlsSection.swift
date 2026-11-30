@@ -30,10 +30,6 @@ struct LabControlsSection: View {
             }
             .buttonStyle(.plain)
             if open {
-                Text("Every instruction the band's light engine understands. Tap one to read what it does; ADD TO PACKET drops it into the effect you are building, where you can edit it like any other step.")
-                    .font(MMTheme.techLabel(9))
-                    .foregroundStyle(MMTheme.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
                 if !canAdd {
                     Text("Load or build an effect above to add controls to it.")
                         .font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.amber)

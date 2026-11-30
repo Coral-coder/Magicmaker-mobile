@@ -48,8 +48,6 @@ fun LabControlsSection(hex: String, onAdd: (String) -> Unit) {
             Text("${BandControls.all.size}", style = techLabel(), color = AppColors.TextDim)
         }
         if (open) {
-            Text("Every instruction the band's light engine understands. Tap one to read what it does; ADD TO PACKET drops it into the effect you are building, where you can edit it like any other step.",
-                style = techLabel(), color = AppColors.TextDim)
             if (!canAdd) Text("Load or build an effect above to add controls to it.", style = techLabel(), color = AppColors.Amber)
             BandControl.Family.values().forEach { family ->
                 FamilyBlock(family, openFamily == family, onToggle = { openFamily = if (openFamily == family) null else family }, onControl = { detail = it })

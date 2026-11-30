@@ -1526,6 +1526,10 @@ extension VFDLabScreen {
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
         bandFace(fb, c, faceTop, hex, ctx.time)
+        // Tapping the band display sends the Lab's packet.
+        VFDW.tap(fb, c, faceTop, face, face, "preview:send", action: {
+            VFDLabScreen.sendPacket(ctx)
+        })
         // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
         if (!hasEffect && animates(model)) || BandFrameGenerator.timeline(fromHex: hex) != nil
             || (hasEffect && BandComposer.buzz(canonical) > 0) {
@@ -2683,10 +2687,7 @@ extension VFDLabScreen {
                                           _ c: Int, _ top: Int, _ w: Int) -> Int {
         let hex: String = HexUtils.canonicalHex(m.built).uppercased()
         let facts: VFDLabFacts = VFDLabFacts.of(hex)
-        var y: Int = modeBar(ctx, fb, L, m, c, top, w)
-        y = hairline(fb, c, y - 1, w)
-        y = VFDW.section(fb, L, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w, "PACKET BUILDER")
-        y = checkCard(fb, facts, hex, c, y, w)
+        var y: Int = checkCard(fb, facts, hex, c, top, w)
         if let msg = m.state.loadMsg {
             y = note(fb, c, y, w, msg, VFDInk.highlight)
         }
@@ -2768,7 +2769,7 @@ extension VFDLabScreen {
 
     fileprivate static func startSection(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                          _ hex: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
-        let list: [VFDLabStart] = starts(m.extended)
+        let list: [VFDLabStart] = starts(true)
         var selected: Int = -1
         var index: Int = 0
         for s in list {
@@ -2822,13 +2823,13 @@ extension VFDLabScreen {
             if k >= now.colours.count { break }
             let current: Int = now.colours[k]
             let slot: String = now.layout?.slotLabel(k) ?? field.label
-            let value: String = BandBlocks.colourLabel(current)
+            let value: String = "#" + String(format: "%02X", current)
             let step: ProgramStep = now.step
             let which: StepField = field
+            let stepStart: Int = step.start
+            let fieldOffset: Int = which.offset
             y = pickerRow(fb, c, y, w, slot, value, action: {
-                VFDLabScreen.openPicker(ctx, slot, VFDLabScreen.composerPalette, current, { (picked: Int) -> Void in
-                    VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, which, to: picked))
-                })
+                VFDLabScreen.openGallery(ctx, "colour:\(stepStart):\(fieldOffset)")
             })
             k += 1
         }
@@ -3025,7 +3026,8 @@ extension VFDLabScreen {
         var selected: Int? = nil
         items.append(VFDMenuItem(menuLabel(ctx, "NOW " + (step.hex.isEmpty ? "—" : step.hex) + " · " + step.detail, ""),
                                  enabled: false, action: {}))
-        if step.fields.count == 1, let only = step.fields.first, only.kind != StepField.Kind.value {
+        if step.fields.count == 1, let only = step.fields.first, only.kind != StepField.Kind.value,
+           only.kind != StepField.Kind.palette {
             let rows: VFDLabMenuRows = stepFieldRows(ctx, hex, index, step, only)
             if let cur = rows.current { selected = items.count + cur }
             items.append(contentsOf: rows.items)
@@ -3071,6 +3073,10 @@ extension VFDLabScreen {
     /// prompt for a plain value.
     fileprivate static func stepFieldMenu(_ ctx: VFDContext, _ hex: String, _ index: Int, _ field: StepField) {
         guard let step = stepAt(hex, index) else { return }
+        if field.kind == StepField.Kind.palette {
+            openGallery(ctx, "colour:\(step.start):\(field.offset)")
+            return
+        }
         if field.kind == StepField.Kind.value {
             let v: Int = BandComposer.value(hex, step, field) ?? 0
             ctx.prompt(title: VFDW.upper(field.label), message: "One byte, two hex digits (00–FF).",
@@ -3113,7 +3119,7 @@ extension VFDLabScreen {
     fileprivate static func composerPreviewLines(_ hex: String, _ tw: Int, _ time: Double) -> [VFDLabLine] {
         let facts: VFDLabFacts = VFDLabFacts.of(hex)
         var out: [VFDLabLine] = []
-        out.append(VFDLabLine(text: "BAND PREVIEW", color: VFDInk.dim, legend: [], isLegend: false))
+        out.append(VFDLabLine(text: "TAP BAND TO SEND", color: VFDInk.dim, legend: [], isLegend: false))
         let bad: Bool = facts.check.level == BandCheck.Level.bad
         for ln in VFDLabText.wrapLines(VFDW.upper(facts.check.headline), tw, maxLines: 2) {
             out.append(VFDLabLine(text: ln, color: bad ? VFDInk.alarm : VFDInk.highlight, legend: [], isLegend: false))
@@ -3206,17 +3212,75 @@ extension VFDLabScreen {
                 out.append(VFDLabStart(name: own ? ch.name + " (own colours)" : ch.name, hex: h))
             }
         } else {
-            out = starts(extended)
+            out = starts(true)
         }
         cache.tilesKey = key
         cache.tiles = out
         return out
     }
 
+    /// The colour grid: the band's 32 palette entries as blocks in their true colour with their
+    /// hex code, 8 to a row. A tap sets the colour byte the grid was opened for.
+    fileprivate static func colourPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
+                                       _ kind: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let hex: String = HexUtils.canonicalHex(m.built).uppercased()
+        let ui: VFDUIState = m.ui
+        let parts: [String] = kind.components(separatedBy: ":")
+        let stepStart: Int = parts.count > 1 ? (Int(parts[1]) ?? -1) : -1
+        let fieldOffset: Int = parts.count > 2 ? (Int(parts[2]) ?? -1) : -1
+        var y: Int = top
+        let backEnd: Int = ghostButton(fb, c, y, "← BACK", action: {
+            ui.setString(VFDLabKeys.gallery, "")
+        })
+        fb.textFit(backEnd + 6, y + VFDW.ctrlText, "PICK A COLOUR", c + w - backEnd - 6, .small, VFDInk.highlight)
+        y += VFDW.ctrlH + VFDW.gap + 2
+        var target: ProgramStep? = nil
+        var field: StepField? = nil
+        for s in VFDLabFacts.of(hex).steps where s.start == stepStart {
+            target = s
+            for f in s.fields where f.offset == fieldOffset && f.kind == StepField.Kind.palette { field = f }
+        }
+        guard let step = target, let which = field else {
+            return note(fb, c, y, w, "That colour is no longer in the packet.")
+        }
+        let current: Int = BandComposer.value(hex, step, which) ?? -1
+        let cols: Int = 8
+        let gap: Int = 3
+        let bw: Int = (w - (cols - 1) * gap) / cols
+        let bh: Int = bw + 10
+        for i in 0..<32 {
+            let x: Int = c + (i % cols) * (bw + gap)
+            let ty: Int = y + (i / cols) * (bh + gap)
+            let code: String = String(format: "%02X", i)
+            if i == 0x1D {
+                fb.box(x, ty, bw, bw, VFDInk.dim)
+            } else if i == 0x1E || i == 0x1F {
+                fb.box(x, ty, bw, bw, VFDInk.text)
+                let mark: String = i == 0x1E ? "OWN" : "RND"
+                fb.textFit(x + 2, ty + (bw - 7) / 2, mark, bw - 4, .small, VFDInk.text)
+            } else {
+                fb.fill(x, ty, bw, bw, fb.rgb(VFDColors.starlightGlow(i)))
+            }
+            if i == current {
+                fb.box(x - 1, ty - 1, bw + 2, bh + 1, VFDInk.highlight)
+            }
+            fb.text(VFDW.cx(x, bw, code), ty + bw + 2, code, .small, i == current ? VFDInk.highlight : VFDInk.text)
+            let picked: Int = i
+            VFDW.tap(fb, x, ty, bw, bh, "colour:\(i)", action: {
+                ui.setString(VFDLabKeys.gallery, "")
+                VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, which, to: picked))
+            })
+        }
+        return y + 4 * (bh + gap) + VFDW.gap
+    }
+
     /// The whole body while a gallery is open: ← BACK, then a grid of tiles, each a small band face
     /// playing its packet and its name. A tap takes the tile.
     fileprivate static func galleryPage(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ m: VFDLabModel,
                                         _ kind: String, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        if kind.hasPrefix("colour:") {
+            return colourPage(ctx, fb, L, m, kind, c, top, w)
+        }
         let hex: String = HexUtils.canonicalHex(m.built).uppercased()
         let ui: VFDUIState = m.ui
         var y: Int = top
@@ -3393,8 +3457,7 @@ extension VFDLabScreen {
         if count > 0 {
             y += VFDW.ctrlH + VFDW.gap
         }
-        y += 1
-        return note(fb, c, y, w, VFDLabCopy.byteHint)
+        return y + 1
     }
 
     /// SEND (primary, fills the row) + SAVE + TAG, the preset message, the link warning, the TX
@@ -3444,7 +3507,6 @@ extension VFDLabScreen {
                                       ui.toggleBool(VFDLabKeys.controlsOpen)
                                   })
         if !open { return y }
-        y = note(fb, c, y, w, "Every instruction the band understands. Tap a group, then a control, to read it and add it to your effect.")
         let canAdd: Bool = BandComposer.locate(HexUtils.canonicalHex(m.built)) != nil
         if !canAdd {
             y = note(fb, c, y, w, "Build or load an effect above to add controls to it.", VFDInk.highlight)
