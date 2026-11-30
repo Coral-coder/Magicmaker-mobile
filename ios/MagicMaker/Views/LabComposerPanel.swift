@@ -14,6 +14,8 @@ struct LabComposerPanel: View {
     let savedSerial: String
     /// The whole packet after a change, and a few words on what changed.
     let onChange: (String, String) -> Void
+    /// Send a packet other than the one being built (a "store on the band" packet): hex, label.
+    var onSendOther: ((String, String) -> Void)? = nil
 
     @State private var undo: String = ""
     @State private var help: String = ""
@@ -316,7 +318,45 @@ struct LabComposerPanel: View {
             }
             .buttonStyle(.plain)
             scenesRows(p)
+            storedRow(p)
             motionFacts(p)
+        }
+    }
+
+    /// STORED ON BAND: keep this program on the band (opcode 14) and call a kept one from any packet.
+    @ViewBuilder
+    private func storedRow(_ p: String) -> some View {
+        if let sendOther = onSendOther {
+            Menu {
+                ForEach(BandStored.ids, id: \.self) { id in
+                    Button("Send this to the band as " + BandStored.name(id)) {
+                        guard let program = BandStored.program(p), let store = BandStored.storePacket(program, id: id) else {
+                            message = "Too long to store: the band keeps 17 program bytes (colours + motion, without the buzz)"
+                            return
+                        }
+                        sendOther(store, "Store " + BandStored.name(id))
+                        BandStored.remember(id, program)
+                        message = BandStored.name(id) + " sent to the band — now use it in any packet"
+                    }
+                    if BandStored.known(id) != nil {
+                        Button("Use " + BandStored.name(id) + " in this packet") {
+                            apply(BandStored.callPacket(p, id: id), "This packet now runs " + BandStored.name(id) + " — add steps after it")
+                        }
+                        Button("Forget " + BandStored.name(id), role: .destructive) {
+                            BandStored.remember(id, nil)
+                            message = BandStored.name(id) + " forgotten by the app"
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text("STORED ON BAND").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                    Spacer(minLength: 4)
+                    Text("KEEP 17 BYTES ON THE BAND · CALL THEM LATER").font(MMTheme.techLabel(8)).foregroundStyle(MMTheme.cyanDim)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 8)
+                .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+            }
         }
     }
 

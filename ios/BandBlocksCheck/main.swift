@@ -296,6 +296,27 @@ do {
     expect(BandScenes.scenes("8301E90900250FB5B2B9B6A4B0") == nil, "a plain look is not a sequence")
     expect(BandScenes.scenes("8301E90600250EFB30B0") == nil, "rotate is not a sequence")
 }
+// 11. Stored effects: store, then call - the call plays what was stored; unknown ids do not play.
+do {
+    let look = "8301E100E90A00250FB5B2B9B6A430B3"
+    BandStored.remember(0x60, nil)
+    guard let prog = BandStored.program(look), let store = BandStored.storePacket(prog, id: 0x60),
+          let call = BandStored.callPacket(look, id: 0x60) else { expect(false, "stored nil"); exit(1) }
+    expect(prog.count == 17 && HexUtils.legacyAdvertiseRejectReason(store) == nil, "store packet fits: \(store)")
+    expect(!BandCheck.check(store).plays, "a store packet plays nothing")
+    expect(!BandCheck.check(call).plays, "calling an effect that was never stored does not play")
+    BandStored.remember(0x60, prog)
+    expect(BandStored.known(0x60) == prog, "remembered")
+    expect(BandCheck.check(call).plays && BandCheck.check(call).lit, "the call plays once stored: \(BandCheck.check(call).headline)")
+    if let a = BandComposer.locate(look), let b = BandComposer.locate(call) {
+        expect(BandFrameGenerator.timeline(body: a.body)?.main == BandFrameGenerator.timeline(body: b.body)?.main, "the call plays the stored program")
+    }
+    expect(BandComposer.buzz(call) == 3, "the call keeps the buzz")
+    expect(BandBlocks.motionName(BandComposer.motion(call)).contains("Stored 1"), "named: \(BandBlocks.motionName(BandComposer.motion(call)))")
+    expect(BandStored.program("8301E91800250FB5B2B9B6A4DE550A7F001E6605324D0A46340F5A1B14") == nil, "too long to store")
+    BandStored.remember(0x60, nil)
+    expect(!BandCheck.check(call).plays, "forgotten again")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

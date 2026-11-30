@@ -939,3 +939,88 @@ enum BandScenes {
         return nil
     }
 }
+
+// MARK: - Stored effects: a program kept on the band for later packets to call
+
+/// Opcode 14 stores 17 program bytes on the band under an id; any later packet runs them with
+/// `48 <id>` like a built-in. So an effect can be longer than one packet: store the first part,
+/// then send a packet that calls it and adds more. Confirmed on the band's firmware.
+enum BandStored {
+    /// All of the app's stored effects share one key (a different key wipes the band's others).
+    static let key: Int = 0x01
+    /// The ids on offer: STORED 1…4.
+    static let ids: [Int] = [0x60, 0x61, 0x62, 0x63]
+    static let size: Int = 17
+    private static let defaultsKey: String = "lab.storedEffects.v1"
+
+    static func name(_ id: Int) -> String {
+        if let n = ids.firstIndex(of: id) { return "Stored \(n + 1)" }
+        return "Stored " + String(format: "%02X", id)
+    }
+
+    /// The packet's program (without a trailing buzz) as the 17 bytes to store, padded with
+    /// no-ops; nil when it is empty or longer than 17 bytes.
+    static func program(_ hex: String) -> [UInt8]? {
+        guard let loc = BandComposer.locate(hex), loc.bodyLength > 2 else { return nil }
+        var to: Int = loc.bodyLength
+        if let last = BandComposer.steps(hex).last, last.start >= 2, BandComposer.isBuzz(last) { to = last.start }
+        var b: [UInt8] = Array(loc.body[2..<to])
+        if b.isEmpty || b.count > size { return nil }
+        while b.count < size { b.append(0x00) }
+        return b
+    }
+
+    /// The packet that stores `program` (17 bytes) on the band as `id`. It plays nothing.
+    static func storePacket(_ program: [UInt8], id: Int) -> String? {
+        guard program.count == size else { return nil }
+        let body: [UInt8] = [0x00, 0x25, 0x14, UInt8(key), UInt8(id & 0x7F)] + program
+        return "8301E100E9" + String(format: "%02X", body.count) + HexUtils.bytesToHex(body).uppercased()
+    }
+
+    /// `hex` with its program replaced by a call of stored effect `id` (header, buzz, wake record
+    /// and guard stay).
+    static func callPacket(_ hex: String, id: Int) -> String? {
+        guard let loc = BandComposer.locate(hex), loc.bodyLength >= 2 else { return nil }
+        var to: Int = loc.bodyLength
+        if let last = BandComposer.steps(hex).last, last.start >= 2, BandComposer.isBuzz(last) { to = last.start }
+        return BandComposer.replacingBody(hex, 2..<max(2, to), with: [0x48, UInt8(id & 0x7F)])
+    }
+
+    // What the app believes the band holds (what it has sent), kept across launches.
+
+    private static var loaded: Bool = false
+    private static let lock: NSLock = NSLock()
+
+    private static func loadIfNeeded() {
+        lock.lock(); defer { lock.unlock() }
+        if loaded { return }
+        loaded = true
+        guard let saved = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String] else { return }
+        var list: [(key: Int, id: Int, bytes: [UInt8])] = []
+        for id in ids {
+            if let text = saved[String(id)] {
+                let b: [UInt8] = HexUtils.hexToBytes(text)
+                if b.count == size { list.append((key, id, b)) }
+            }
+        }
+        BandEngine.setStoredEffects(list)
+    }
+
+    /// The bytes the app stored under `id`, or nil.
+    static func known(_ id: Int) -> [UInt8]? {
+        loadIfNeeded()
+        return BandEngine.storedEffects().first(where: { $0.id == id })?.bytes
+    }
+
+    /// Record that `program` was sent to the band as `id` (nil forgets it).
+    static func remember(_ id: Int, _ program: [UInt8]?) {
+        loadIfNeeded()
+        var list = BandEngine.storedEffects().filter { $0.id != id }
+        if let p = program, p.count == size { list.append((key, id, p)) }
+        list.sort { $0.id < $1.id }
+        BandEngine.setStoredEffects(list)
+        var saved: [String: String] = [:]
+        for e in list { saved[String(e.id)] = HexUtils.bytesToHex(e.bytes).uppercased() }
+        UserDefaults.standard.set(saved, forKey: defaultsKey)
+    }
+}

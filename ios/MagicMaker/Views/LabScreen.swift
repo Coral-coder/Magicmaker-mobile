@@ -82,7 +82,8 @@ struct LabScreen: View {
                 hex: hex,
                 extended: true,
                 savedSerial: store.getStarlightSerial(),
-                onChange: { built, _ in useBuiltHex(built) }
+                onChange: { built, _ in useBuiltHex(built) },
+                onSendOther: { other, what in tx.transmit(hex: other, label: what) }
             )
         }
     }

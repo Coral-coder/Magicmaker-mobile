@@ -187,7 +187,9 @@ enum BandBlocks {
         case .still: return "Steady"
         case .rotate: return "Rotate"
         case .shuffle: return "Shuffle"
-        case .builtIn(let id): return builtIn(id)?.name ?? ("Built-in " + String(format: "%02X", id))
+        case .builtIn(let id):
+            if BandStored.ids.contains(id) { return BandStored.name(id) + " (on the band)" }
+            return builtIn(id)?.name ?? ("Built-in " + String(format: "%02X", id))
         case .custom(let b):
             for r in recipes where r.bytes == b { return r.name }
             // A built-in with its knobs turned: name the built-in.

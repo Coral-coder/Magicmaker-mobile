@@ -79,6 +79,18 @@ enum BandEngine {
 
     static var builtInGradientCount: Int { Tables.gradients.split(separator: " ").count }
 
+    /// Effects assumed to be stored on the band (by an earlier `14` packet): every engine run
+    /// starts with them in the band's stored-effect slots.
+    private static let storedLock: NSLock = NSLock()
+    private static var storedList: [(key: Int, id: Int, bytes: [UInt8])] = []
+    static func storedEffects() -> [(key: Int, id: Int, bytes: [UInt8])] {
+        storedLock.lock(); defer { storedLock.unlock() }
+        return storedList
+    }
+    static func setStoredEffects(_ list: [(key: Int, id: Int, bytes: [UInt8])]) {
+        storedLock.lock(); storedList = list; storedLock.unlock()
+    }
+
     /// The frames the band plays for an E9 body, or nil when the band ignores it.
     static func render(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame])? {
         guard body.count >= 2 else { return nil }
@@ -386,7 +398,15 @@ private final class BandMachine {
     private static let maxRunDepth = 64
     private static let opBudget = 200_000
 
-    init() { engineInit() }
+    init() {
+        engineInit()
+        // Effects the app has stored on the band (opcode 14) are there for a call to find.
+        for (n, e) in BandEngine.storedEffects().prefix(15).enumerated() {
+            let slot: UInt32 = L.userMacros &+ UInt32(20 * n)
+            wr(slot, e.key & 0x3F); wr(slot &+ 1, e.id & 0x7F); wr(slot &+ 2, 0x11)
+            for i in 0..<17 { wr(slot &+ UInt32(3 + i), i < e.bytes.count ? Int(e.bytes[i]) : 0) }
+        }
+    }
 
     // MARK: Memory
 

@@ -322,6 +322,10 @@ enum BandProgramDecoder {
         case 0x46, 0x47:
             return (1, "Wait until", "Pause until a condition holds, then carry on.")
         case 0x48:
+            if BandStored.ids.contains(b(1)) {
+                let have: Bool = BandStored.known(b(1)) != nil
+                return (2, "Call effect", "Run \(BandStored.name(b(1))), the effect stored on the band as \(hexb(b(1)))." + (have ? "" : " The app has not stored one there: the band ignores the packet unless it has."))
+            }
             let knobs: [BandCallArg] = BandCall.arguments(b(1))
             let takes: String = knobs.isEmpty ? "" : " Knobs: " + knobs.map { $0.name }.joined(separator: ", ") + "."
             return (2, "Call effect", "Run built-in effect \(hexb(b(1)))" + (BandBlocks.builtIn(b(1)).map { ": " + $0.name } ?? "") + "." + takes)

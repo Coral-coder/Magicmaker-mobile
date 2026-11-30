@@ -2867,7 +2867,45 @@ extension VFDLabScreen {
             })
         })
         y = scenesRows(ctx, fb, hex, c, y, w)
+        y = storedRow(ctx, fb, hex, c, y, w)
         return motionFacts(ctx, fb, hex, c, y, w)
+    }
+
+    /// STORED ON BAND: send this program to the band to keep (opcode 14), and call a kept one
+    /// from any packet - an effect longer than one packet.
+    fileprivate static func storedRow(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ hex: String, _ c: Int, _ top: Int,
+                                      _ w: Int) -> Int {
+        var known: Int = 0
+        for id in BandStored.ids where BandStored.known(id) != nil { known += 1 }
+        return pickerRow(fb, c, top, w, "STORED ON BAND", known == 0 ? "NONE YET" : "\(known) KEPT", action: {
+            var items: [VFDMenuItem] = []
+            for ln in VFDLabText.wrap("The band can keep 17 program bytes and run them later like a built-in. Store this effect, then build a new packet that USES it and adds more.", ctx.L.width - 8) {
+                items.append(VFDMenuItem(ln, enabled: false, action: {}))
+            }
+            for id in BandStored.ids {
+                let slot: Int = id
+                let name: String = VFDW.upper(BandStored.name(slot))
+                items.append(VFDMenuItem(menuLabel(ctx, "SEND THIS TO THE BAND AS " + name, ""), action: {
+                    guard let program = BandStored.program(hex), let store = BandStored.storePacket(program, id: slot) else {
+                        VFDLabScreen.setPacketMessage(ctx, "Too long to store: the band keeps 17 program bytes (colours + motion, without the buzz)")
+                        return
+                    }
+                    ctx.tx.transmit(hex: store, label: "Store " + BandStored.name(slot))
+                    BandStored.remember(slot, program)
+                    VFDLabScreen.setPacketMessage(ctx, BandStored.name(slot) + " sent to the band — now USE it in any packet")
+                }))
+                if BandStored.known(slot) != nil {
+                    items.append(VFDMenuItem(menuLabel(ctx, "USE " + name + " IN THIS PACKET", ""), action: {
+                        VFDLabScreen.setPacket(ctx, BandStored.callPacket(hex, id: slot), "This packet now runs " + BandStored.name(slot) + " — add steps after it")
+                    }))
+                    items.append(VFDMenuItem(menuLabel(ctx, "FORGET " + name, ""), action: {
+                        BandStored.remember(slot, nil)
+                        VFDLabScreen.setPacketMessage(ctx, BandStored.name(slot) + " forgotten by the app (the band keeps it until it is overwritten)")
+                    }))
+                }
+            }
+            ctx.menu(title: "STORED ON BAND", items: items, selected: nil)
+        })
     }
 
     /// SCENES: a looping sequence of looks, each held for a while. One row per scene (its hold),
