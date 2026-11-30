@@ -385,6 +385,23 @@ enum BandMotion {
         return setting(hex, id, to: value)
     }
 
+    /// Put a parameter (or a knob) back to what it is when nothing sets it: a step that only wrote
+    /// this parameter is removed, a knob goes back to the idle argument, anything else is written
+    /// back to its idle value. nil when nothing can be changed.
+    static func resetting(_ hex: String, _ id: Int, arg: Int?) -> String? {
+        if let slot = arg { return BandCall.setting(hex, slot, to: BandCall.idleArgument) }
+        guard let loc = BandComposer.locate(hex) else { return nil }
+        let body: [UInt8] = loc.body
+        for s in BandComposer.steps(hex).reversed() where s.start >= 2 && s.length == 3 {
+            if Int(body[s.start]) == 0xD0 && Int(body[s.start + 1]) == id {
+                if let out = BandComposer.removingStep(hex, s) { return out }
+            }
+        }
+        let idle: [Int] = BandEngine.defaultParameters
+        guard id >= 0, id < idle.count else { return nil }
+        return setting(hex, id, to: idle[id])
+    }
+
     static func summary(_ hex: String) -> String {
         let f: [BandMotionFact] = facts(hex)
         if f.isEmpty { return "" }

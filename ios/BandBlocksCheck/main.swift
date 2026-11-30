@@ -317,6 +317,17 @@ do {
     BandStored.remember(0x60, nil)
     expect(!BandCheck.check(call).plays, "forgotten again")
 }
+// 12. Reset: a set parameter goes back and the packet is as it was; a knob goes back to idle.
+do {
+    let base = "8301E90900250FB5B2B9B6A4B0"
+    if let set = BandMotion.setting(base, 0x37, to: 0x40) {
+        expect(BandMotion.resetting(set, 0x37, arg: nil) == base, "reset removes the write")
+    } else { expect(false, "reset set nil") }
+    let call = "8301E90B00250FB5B2B9B6A44882B0"
+    if let k = BandCall.setting(call, 0, to: 0x55), let back = BandMotion.resetting(k, 0x64, arg: 0) {
+        expect(BandCall.value(back, 0) == BandCall.idleArgument, "knob reset to idle")
+    } else { expect(false, "knob reset nil") }
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

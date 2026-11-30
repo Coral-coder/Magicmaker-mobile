@@ -1530,6 +1530,14 @@ extension VFDLabScreen {
         // Tapping the band display sends the Lab's packet.
         VFDW.tap(fb, c, faceTop, face, face, "preview:send", action: {
             VFDLabScreen.sendPacket(ctx)
+        }, long: {
+            // Press and hold the band: start the packet over.
+            ctx.confirm(title: "RESET THE PACKET?", message: "Back to the first starting look. UNDO brings this one back.",
+                        confirmLabel: "RESET", destructive: true) {
+                if let first = BandBlocks.looks.first {
+                    VFDLabScreen.setPacket(ctx, first.hex, "Packet reset — UNDO brings the old one back")
+                }
+            }
         })
         // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
         if (!hasEffect && animates(model)) || BandFrameGenerator.timeline(fromHex: hex) != nil
@@ -3841,6 +3849,8 @@ extension VFDLabScreen {
             fb.vline(c, y + 1, h - 2, VFDInk.dim)
             VFDW.tap(fb, c, y, w, h, "fact:\(id):\(slot ?? -1)", action: {
                 VFDLabScreen.paramMenu(ctx, hex, id, slot, fact.name)
+            }, long: {
+                VFDLabScreen.confirmReset(ctx, hex, id, slot, fact.name)
             })
             y += h
         }
@@ -3874,8 +3884,11 @@ extension VFDLabScreen {
                 let label: String = VFDText.fit(VFDW.upper(p.name + ": " + BandParams.valueText(id, now[id])), w - 18)
                 fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
                 fb.text(c + 12, y + VFDW.ctrlText, label, .small, set ? VFDInk.highlight : VFDInk.text)
+                let paramName: String = p.name
                 VFDW.tap(fb, c + 6, y, w - 6, VFDW.ctrlH, "param:\(id)", action: {
                     VFDLabScreen.paramMenu(ctx, hex, id)
+                }, long: {
+                    VFDLabScreen.confirmReset(ctx, hex, id, nil, paramName)
                 })
                 y += VFDW.ctrlH + VFDW.gap
             }
@@ -3904,6 +3917,19 @@ extension VFDLabScreen {
                           extras: [(label: "TYPE A BYTE…", action: typeByte)], { (value: Int) -> String? in
             return BandMotion.setting(hex, id, arg: slot, to: value)
         })
+    }
+
+    /// Press and hold a setting: a popup offers to put it back to its idle value.
+    fileprivate static func confirmReset(_ ctx: VFDContext, _ hex: String, _ id: Int, _ slot: Int?, _ name: String) {
+        let idle: Int = slot == nil ? (id < BandEngine.defaultParameters.count ? BandEngine.defaultParameters[id] : 0) : BandCall.idleArgument
+        ctx.confirm(title: "RESET " + VFDW.upper(name) + "?", message: "Back to " + BandParams.valueText(id, idle) + ".",
+                    confirmLabel: "RESET", destructive: true) {
+            if let next = BandMotion.resetting(hex, id, arg: slot) {
+                VFDLabScreen.setPacket(ctx, next, name + " reset")
+            } else {
+                VFDLabScreen.setPacketMessage(ctx, "Could not reset " + name + " in this packet")
+            }
+        }
     }
 
     fileprivate static func setParam(_ ctx: VFDContext, _ hex: String, _ id: Int, _ value: Int, _ slot: Int? = nil,
