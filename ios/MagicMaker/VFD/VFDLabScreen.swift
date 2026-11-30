@@ -4006,7 +4006,12 @@ extension VFDLabScreen {
             let shown: String = current.isEmpty ? "Rolling the dice…" : ctx.tx.randomShowLabel
             fb.textFit(c + bw + 8, y + 1 + VFDW.ctrlText, VFDW.upper(shown), w - bw - 8, .small, VFDInk.highlight)
         }
-        return y + 1 + VFDW.ctrlH + VFDW.gap
+        y += 1 + VFDW.ctrlH + VFDW.gap
+        let buzzes: Bool = ctx.tx.showBuzzEnabled
+        return VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", buzzes, name: "toggle:SHOW BUZZES",
+                           labelColor: buzzes ? VFDInk.highlight : VFDInk.dim, action: {
+                               ctx.tx.setShowBuzz(!ctx.tx.showBuzzEnabled)
+                           })
     }
 
     fileprivate static func intervalSlider(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout,

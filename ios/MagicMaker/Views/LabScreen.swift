@@ -656,6 +656,10 @@ private struct LabRandomShowSection: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            Toggle("BUZZ", isOn: Binding(get: { tx.showBuzzEnabled }, set: { tx.setShowBuzz($0) }))
+                .font(MMTheme.techLabel())
+                .tint(MMTheme.cyan)
+                .fixedSize()
         }
     }
 

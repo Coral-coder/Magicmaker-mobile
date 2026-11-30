@@ -910,6 +910,10 @@ extension VFDTxScreen {
                 }
             }
         })
+        y = VFDW.toggle(fb, L, c, y, w, "SHOW BUZZES", tx.showBuzzEnabled, name: "toggle:SHOW BUZZES",
+                        labelColor: tx.showBuzzEnabled ? VFDInk.highlight : VFDInk.dim, action: {
+                            tx.setShowBuzz(!tx.showBuzzEnabled)
+                        })
         let note: String = ui.string(VFDTxScreen.historyNoteKey)
         let head: String = note.isEmpty ? "SHOW HISTORY · \(tx.showHistory.count) · TAP SENDS · SAVE KEEPS" : VFDW.upper(note)
         fb.textFit(c, y + 1, head, w, .small, note.isEmpty ? VFDInk.dim : VFDInk.highlight)

@@ -135,6 +135,14 @@ final class TxEngine: ObservableObject {
     /// Every effect the show has made, newest first (kept across launches).
     @Published private(set) var showHistory: [ShowHistoryEntry] = ShowHistoryLog.load()
 
+    /// Whether the show's effects may buzz. Off: every show step goes out with its buzz removed.
+    @Published private(set) var showBuzzEnabled: Bool = UserDefaults.standard.object(forKey: "random_show_buzz") as? Bool ?? true
+
+    func setShowBuzz(_ on: Bool) {
+        showBuzzEnabled = on
+        UserDefaults.standard.set(on, forKey: "random_show_buzz")
+    }
+
     func clearShowHistory() {
         showHistory = []
         ShowHistoryLog.save(showHistory)
@@ -847,7 +855,8 @@ final class TxEngine: ObservableObject {
         let step: (label: String, hex: String) = Int.random(in: 0..<5) == 0
             ? LabPacketBuilder.buildRandomShowStep() : BandShowGenerator.next()
         let label: String = step.label
-        let hex: String = step.hex
+        var hex: String = step.hex
+        if !showBuzzEnabled, BandComposer.buzz(hex) != 0, let quiet = BandComposer.settingBuzz(hex, 0) { hex = quiet }
         showHistory = ShowHistoryLog.adding(showHistory, label: label, hex: hex, at: Date().timeIntervalSince1970)
         ShowHistoryLog.save(showHistory)
         pendingRandomLabel = label
