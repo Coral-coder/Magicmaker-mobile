@@ -267,8 +267,9 @@ final class AndroidRelayGattClient: NSObject {
         if connectInProgress, relay != nil { return true }
 
         let connected: [CBPeripheral] = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID])
-        let match: CBPeripheral? = connected.first(where: { isRelayPeripheral($0) })
-            ?? connected.first(where: { isConnectedAndroidRelayCandidate($0) })
+        let candidates: [CBPeripheral] = connected.filter({ allowedByMyPhone($0, advertisedName: nil) })
+        let match: CBPeripheral? = candidates.first(where: { isRelayPeripheral($0) })
+            ?? candidates.first(where: { isConnectedAndroidRelayCandidate($0) })
         guard let peripheral = match else { return false }
 
         if let relay, relay.identifier != peripheral.identifier {
@@ -344,6 +345,14 @@ final class AndroidRelayGattClient: NSObject {
         return nameMatchesBackend(peripheral.name)
     }
 
+    /// "My Android phone" (LINK): with a name picked, only that phone is linked. Android BLE only.
+    private func allowedByMyPhone(_ peripheral: CBPeripheral, advertisedName: String?) -> Bool {
+        guard RelayBackend.load() == .androidBle else { return true }
+        let id: String = peripheral.identifier.uuidString
+        MyAndroidPhone.noteSeen(id: id, name: advertisedName ?? peripheral.name)
+        return MyAndroidPhone.allows(id: id, advertised: advertisedName, peripheral: peripheral.name)
+    }
+
     /// A system-connected peripheral with the relay service that may be the Android relay. It
     /// advertises no name, so once connected CoreBluetooth knows it by the phone's own name.
     /// Android BLE only, and never a peripheral known by an ESP32 name.
@@ -415,6 +424,9 @@ final class AndroidRelayGattClient: NSObject {
     func handleDiscovery(_ peripheral: CBPeripheral, advertisementData: [String: Any], central: CBCentralManager) -> Bool {
         guard isRelayAdvertisement(advertisementData, peripheralName: peripheral.name) else { return false }
         guard central.state == .poweredOn else { return true }
+        // Another Android phone than the one picked on LINK: a relay advert, but never linked.
+        let advertisedName: String? = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        guard allowedByMyPhone(peripheral, advertisedName: advertisedName) else { return true }
 
         if isCommandReady { return true }
         if connectInProgress { return true }

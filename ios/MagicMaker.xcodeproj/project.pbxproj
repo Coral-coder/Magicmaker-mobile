@@ -171,6 +171,7 @@
 		CD7A3451CEF6958BD62A4078 /* LabSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */; };
 		3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1631A738D07A0FD46646A8DE /* TxQuick.swift */; };
 		A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */; };
+		545114738C95747763CE2172 /* MyAndroidPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -347,6 +348,7 @@
 		29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabSummary.swift; sourceTree = "<group>"; };
 		1631A738D07A0FD46646A8DE /* TxQuick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TxQuick.swift; sourceTree = "<group>"; };
 		A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDOnAirBar.swift; sourceTree = "<group>"; };
+		E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyAndroidPhone.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -477,6 +479,7 @@
 				254133C1DC755A02C927D0A4 /* MapHeat.swift */,
 				29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */,
 				1631A738D07A0FD46646A8DE /* TxQuick.swift */,
+				E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -850,6 +853,7 @@
 				CD7A3451CEF6958BD62A4078 /* LabSummary.swift in Sources */,
 				3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */,
 				A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */,
+				545114738C95747763CE2172 /* MyAndroidPhone.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

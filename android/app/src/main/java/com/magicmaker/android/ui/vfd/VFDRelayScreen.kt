@@ -31,8 +31,8 @@ import com.magicmaker.android.ui.techLabel
  * layout language of tools/vfd/screens/link.py.
  *
  * SYNC / DEVICES (VFDSyncDevices: every device's battery, heartbeat age, path and sync badge),
- * then RELAY / REMOTE, the intro note, the MODE selectors (WIFI / IPHONE, BLE GATT / IPHONE; the
- * GATT server is always on, so STANDALONE is gone; a pick saves relay_mode and sends
+ * then RELAY / REMOTE, the intro note, the MODE selectors (STANDALONE, the default, with no
+ * relay advert or GATT server; WIFI / IPHONE; BLE GATT / IPHONE; a pick saves relay_mode and sends
  * ACTION_SET_RELAY, as the FilterChips do), then per mode: the GATT panel (permission / service warnings in alarm ink, the link
  * dot and state, ADV TAG and STATUS info rows, the local-use note); or the WiFi hotspot panel
  * (NEARBY permission warning with GRANT NEARBY, SSID / PASS / GW, the pairing QR drawn on the grid
@@ -55,16 +55,16 @@ object VFDRelayScreen : VFDScreen {
         y = VFDSyncDevices.draw(ctx, fb, L, c, y, w)
         y = VFDW.section(fb, L, c, y, w, "RELAY / REMOTE")
         y = note(fb, L, c, y + 1, w, INTRO)
-        // STANDALONE left the UI: the GATT server always runs (it is the iPhone's direct sync link).
-        val modes: List<RelayControlMode> = RelayControlMode.entries.filter { it != RelayControlMode.STANDALONE }
+        val modes: List<RelayControlMode> = RelayControlMode.entries.toList()
         val labels: List<String> = modes.map { modeLabel(it) }
-        val selected: Int = modes.indexOf(if (s.relayMode == RelayControlMode.STANDALONE) RelayControlMode.BLE_GATT else s.relayMode)
+        val selected: Int = modes.indexOf(s.relayMode)
         y = VFDW.options(fb, L, c, y, w, labels, selected = if (selected >= 0) selected else null, label = "Mode",
                          onSelect = { index ->
                              if (index in modes.indices) setMode(ctx, modes[index])
                          })
         y = when (s.relayMode) {
-            RelayControlMode.STANDALONE, RelayControlMode.BLE_GATT -> gattPanel(ctx, fb, L, s, c, y + 2, w)
+            RelayControlMode.STANDALONE -> note(fb, L, c, y + 2, w, STANDALONE_NOTE)
+            RelayControlMode.BLE_GATT -> gattPanel(ctx, fb, L, s, c, y + 2, w)
             RelayControlMode.WIFI_HOTSPOT -> {
                 val next: Int = wifiPanel(ctx, fb, L, s, c, y + 2, w)
                 gattPanel(ctx, fb, L, s, c, next + 4, w)
@@ -79,8 +79,11 @@ object VFDRelayScreen : VFDScreen {
     // MARK: - Texts (RelayTab / GattRelayPanel wording)
 
     private const val INTRO: String =
-        "The BLE relay is always on: it is also the iPhone's direct sync link, and its advert " +
-            "tag keeps an iPhone that looks for the ESP32 from picking this phone. WiFi adds the hotspot."
+        "Standalone is the default: this phone works on its own and no iPhone can link to it. " +
+            "Pick BLE GATT to let your iPhone use this phone (it is also the sync link). WiFi adds the hotspot."
+    private const val STANDALONE_NOTE: String =
+        "STANDALONE - not advertising. iPhones cannot see or link to this phone. " +
+            "Scan, TX and wand work as usual. The phone's Bluetooth name is never changed."
     private const val BLE_PERMS: String = "Bluetooth permissions required for GATT remote."
     private const val NOT_RUNNING: String = "Service not running — grant permissions and reopen app."
     private const val LOCAL_NOTE: String = "Local scan/TX/wand keep working — iPhone connects as remote."

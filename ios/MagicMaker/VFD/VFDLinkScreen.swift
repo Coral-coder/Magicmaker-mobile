@@ -52,6 +52,11 @@ private enum VFDLinkKeys {
     static let pocketNote: String = "Control Android from your pocket: BLE when close, WiFi hotspot + QR when Android is in your backpack."
     static let esp32Note: String = "Power on the MagicMaker ESP32. iPhone auto-connects and transmits through it while you keep scanning. No pairing needed."
     static let bleNote: String = "Put Android in BLE GATT / iPhone mode. iPhone auto-connects to the Android relay."
+    static let myPhoneLabel: String = "My Android phone"
+    static let anyPhone: String = "Any phone"
+    static let anyPhoneNote: String = "Links to any Android phone in BLE GATT mode. Tap to pick yours."
+    static let myPhoneNote: String = "Links to this phone only. Other phones are ignored."
+    static let typeNameNote: String = "The phone's Bluetooth name, as shown in its Bluetooth settings."
     static let importCaption: String = "ADDS THE ANDROID PACKETS THE IPHONE LIBRARY DOES NOT HAVE YET"
     static let listen: String = "LISTEN 0x0183 MANUFACTURER"
     static let ipLabel: String = "Android IP (hotspot gateway)"
@@ -373,8 +378,40 @@ extension VFDLinkScreen {
         case .esp32:
             return note(fb, L, c, y + 3, w, VFDLinkKeys.esp32Note)
         case .androidBle:
-            return note(fb, L, c, y + 3, w, VFDLinkKeys.bleNote)
+            let next: Int = note(fb, L, c, y + 3, w, VFDLinkKeys.bleNote)
+            let picked: String = vm.myAndroidPhone
+            let shown: String = picked.isEmpty ? VFDLinkKeys.anyPhone : picked
+            let after: Int = VFDW.field(fb, L, c, next + 2, w, VFDLinkKeys.myPhoneLabel, shown,
+                                        name: "field:MY ANDROID PHONE", action: {
+                                            VFDLinkScreen.openMyPhoneMenu(ctx)
+                                        })
+            let hint: String = picked.isEmpty ? VFDLinkKeys.anyPhoneNote : VFDLinkKeys.myPhoneNote
+            return note(fb, L, c, after + 1, w, hint)
         }
+    }
+
+    /// MY ANDROID PHONE: any phone, each Android relay seen or remembered by name, or a typed name.
+    private static func openMyPhoneMenu(_ ctx: VFDContext) {
+        let vm: AppViewModel = ctx.vm
+        let picked: String = vm.myAndroidPhone
+        var items: [VFDMenuItem] = [
+            VFDMenuItem(picked.isEmpty ? VFDLinkKeys.anyPhone + " ✓" : VFDLinkKeys.anyPhone, action: {
+                vm.setMyAndroidPhone("")
+            }),
+        ]
+        for name in MyAndroidPhone.choices() {
+            let on: Bool = MyAndroidPhone.fold(name) == MyAndroidPhone.fold(picked)
+            items.append(VFDMenuItem(on ? name + " ✓" : name, action: {
+                vm.setMyAndroidPhone(name)
+            }))
+        }
+        items.append(VFDMenuItem("Type a name…", action: {
+            ctx.prompt(title: VFDLinkKeys.myPhoneLabel, message: VFDLinkKeys.typeNameNote, text: picked,
+                       onDone: { (text: String) -> Void in
+                           vm.setMyAndroidPhone(text)
+                       })
+        }))
+        ctx.menu(title: VFDLinkKeys.myPhoneLabel, items: items)
     }
 
     /// IPHONE, HINT, STATUS, EVENT, LIB SYNC, LIB, ANDROID, STORE, GATT (or ESP32, RADIO, BATTERY,

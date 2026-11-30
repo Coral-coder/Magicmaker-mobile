@@ -8,6 +8,8 @@ final class AppViewModel: ObservableObject {
     @Published var statusMessage = "Ready"
     @Published var relayStatus = "Not connected"
     @Published var relayBackend = RelayBackend.load()
+    /// The Android phone the iPhone may link to, by Bluetooth name ("" = any phone).
+    @Published var myAndroidPhone: String = MyAndroidPhone.name
     @Published var androidRelayIP = RelaySettings.androidRelayIP
     @Published private(set) var isCatalogSyncInFlight = false
     @Published private(set) var catalogSyncDiagnostic = ""
@@ -588,6 +590,20 @@ final class AppViewModel: ObservableObject {
 
     func vibrateBand() {
         playHex(PresetCatalog.vibratePacket, label: "Vibrate")
+    }
+
+    /// LINK → MY ANDROID PHONE: link only to the Android phone with this Bluetooth name ("" = any
+    /// phone). A link to another phone is dropped and discovery starts over.
+    func setMyAndroidPhone(_ name: String) {
+        MyAndroidPhone.name = name
+        myAndroidPhone = MyAndroidPhone.name
+        guard relayBackend == .androidBle else { return }
+        androidRemote = nil
+        relaySettingsPushed = false
+        if let manager = ble.bleCentral.activateIfNeeded() {
+            ble.bleCentral.relayGatt.resetForRetry(central: manager)
+        }
+        reconnectRelay()
     }
 
     func setRelayBackend(_ backend: RelayBackend) {

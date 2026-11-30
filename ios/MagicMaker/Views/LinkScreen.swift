@@ -76,6 +76,8 @@ private struct LinkRelayPanel: View {
 
     /// What the last IMPORT ANDROID LIBRARY did; empty until it is tapped.
     @State private var importResult: String = ""
+    @State private var showPhoneNamePrompt: Bool = false
+    @State private var typedPhoneName: String = ""
 
     init(showQRScanner: Binding<Bool>) {
         self._showQRScanner = showQRScanner
@@ -136,6 +138,49 @@ private struct LinkRelayPanel: View {
             noteText("Power on the MagicMaker ESP32. iPhone auto-connects and transmits through it while you keep scanning. No pairing needed.")
         case .androidBle:
             noteText("Put Android in BLE GATT / iPhone mode. iPhone auto-connects to the Android relay.")
+            myAndroidPhonePicker
+        }
+    }
+
+    /// MY ANDROID PHONE: any phone, each Android relay seen or remembered by name, or a typed name.
+    private var myAndroidPhonePicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Menu {
+                Button(vm.myAndroidPhone.isEmpty ? "Any phone ✓" : "Any phone") {
+                    vm.setMyAndroidPhone("")
+                }
+                ForEach(MyAndroidPhone.choices(), id: \.self) { (name: String) in
+                    Button(MyAndroidPhone.fold(name) == MyAndroidPhone.fold(vm.myAndroidPhone) ? name + " ✓" : name) {
+                        vm.setMyAndroidPhone(name)
+                    }
+                }
+                Button("Type a name…") {
+                    typedPhoneName = vm.myAndroidPhone
+                    showPhoneNamePrompt = true
+                }
+            } label: {
+                HStack {
+                    Text("MY ANDROID PHONE")
+                        .font(MMTheme.techLabel())
+                        .foregroundStyle(MMTheme.textDim)
+                    Spacer()
+                    Text(vm.myAndroidPhone.isEmpty ? "ANY PHONE" : vm.myAndroidPhone)
+                        .font(MMTheme.techLabel())
+                        .foregroundStyle(MMTheme.textPrimary)
+                }
+                .padding(8)
+                .background(MMTheme.panel)
+            }
+            noteText(vm.myAndroidPhone.isEmpty
+                     ? "Links to any Android phone in BLE GATT mode. Pick yours to ignore the others."
+                     : "Links to this phone only. Other phones are ignored.")
+        }
+        .alert("My Android phone", isPresented: $showPhoneNamePrompt) {
+            TextField("Bluetooth name", text: $typedPhoneName)
+            Button("Save") { vm.setMyAndroidPhone(typedPhoneName) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The phone's Bluetooth name, as shown in its Bluetooth settings.")
         }
     }
 

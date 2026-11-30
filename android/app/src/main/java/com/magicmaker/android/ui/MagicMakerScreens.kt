@@ -2291,12 +2291,12 @@ internal fun RelayTab(state: ServiceState.UiState, bleGranted: Boolean, wifiGran
         SyncDevicesCard()
         Text("RELAY / REMOTE", style = techHeader())
         Text(
-            "The BLE relay is always on: it is also the iPhone's direct sync link, and its advert " +
-                "tag keeps an iPhone that looks for the ESP32 from picking this phone. WiFi adds the hotspot.",
+            "Standalone is the default: this phone works on its own and no iPhone can link to it. " +
+                "Pick BLE GATT to let your iPhone use this phone (it is also the sync link). WiFi adds the hotspot.",
             style = techLabel(),
             color = AppColors.TextDim,
         )
-        RelayControlMode.entries.filter { it != RelayControlMode.STANDALONE }.forEach { mode ->
+        RelayControlMode.entries.forEach { mode ->
             FilterChip(
                 selected = state.relayMode == mode,
                 onClick = {
@@ -2319,7 +2319,13 @@ internal fun RelayTab(state: ServiceState.UiState, bleGranted: Boolean, wifiGran
             )
         }
         when (state.relayMode) {
-            RelayControlMode.STANDALONE, RelayControlMode.BLE_GATT -> GattRelayPanel(state, bleGranted)
+            RelayControlMode.STANDALONE -> Text(
+                "STANDALONE - not advertising. iPhones cannot see or link to this phone. " +
+                    "Scan, TX and wand work as usual. The phone's Bluetooth name is never changed.",
+                style = techLabel(),
+                color = AppColors.TextDim,
+            )
+            RelayControlMode.BLE_GATT -> GattRelayPanel(state, bleGranted)
             RelayControlMode.WIFI_HOTSPOT -> {
                 if (!wifiGranted) {
                     Text("NEARBY DEVICES permission required for WiFi hotspot.", style = techLabel(), color = AppColors.Amber)

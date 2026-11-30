@@ -72,6 +72,7 @@ class MagicMakerForegroundService : Service() {
 
         const val EXTRA_HEX = "hex"
         const val EXTRA_RELAY_MODE = "relay_mode"
+        private const val PREF_STANDALONE_DEFAULT = "relay_standalone_default_v1"
         const val EXTRA_RECORDING = "recording"
         const val EXTRA_SCAN = "scan_active"
         const val EXTRA_AUTO = "auto"
@@ -342,7 +343,6 @@ class MagicMakerForegroundService : Service() {
             ACTION_SET_RELAY -> {
                 intent.getStringExtra(EXTRA_RELAY_MODE)?.let {
                     relayMode = runCatching { RelayControlMode.valueOf(it) }.getOrDefault(relayMode)
-                    if (relayMode == RelayControlMode.STANDALONE) relayMode = RelayControlMode.BLE_GATT
                     savePrefs()
                     if (!booted) boot() else restartRelay()
                 }
@@ -1307,15 +1307,17 @@ class MagicMakerForegroundService : Service() {
         hotspotManager?.stopHotspot()
 
         val handlers = relayCommandHandlers()
-        // The relay GATT server always runs (SYNC_HUB_SPEC §5.1): it is also the iPhone's direct
-        // sync link. Its advert carries the MM_AND tag in the primary ADV, so an iPhone looking for
-        // the ESP32 (by name) never grabs this phone; WiFi mode adds HTTP on top.
-        startGattRelay(handlers)
+        // Standalone: no relay GATT server and no relay advert, so no iPhone can find or link to
+        // this phone. In the relay modes the server is also the iPhone's direct sync link; its
+        // advert carries the MM_AND tag in the primary ADV, so an iPhone looking for the ESP32 (by
+        // name) never grabs this phone; WiFi mode adds HTTP on top.
+        if (relayMode != RelayControlMode.STANDALONE) startGattRelay(handlers)
 
         when (relayMode) {
             RelayControlMode.STANDALONE, RelayControlMode.BLE_GATT -> publishState {
                 it.copy(
                     relayMode = relayMode,
+                    relayLinked = if (relayMode == RelayControlMode.STANDALONE) false else it.relayLinked,
                     relayIp = "",
                     hotspotSsid = "",
                     hotspotPassword = "",
@@ -1724,10 +1726,16 @@ class MagicMakerForegroundService : Service() {
     private fun loadPrefs() {
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         relayMode = runCatching {
-            RelayControlMode.valueOf(p.getString("relay_mode", RelayControlMode.BLE_GATT.name)!!)
-        }.getOrDefault(RelayControlMode.BLE_GATT)
-        // STANDALONE left the UI with the always-on GATT server (SYNC_HUB_SPEC §5.1).
-        if (relayMode == RelayControlMode.STANDALONE) relayMode = RelayControlMode.BLE_GATT
+            RelayControlMode.valueOf(p.getString("relay_mode", RelayControlMode.STANDALONE.name)!!)
+        }.getOrDefault(RelayControlMode.STANDALONE)
+        // Standalone is the default: this phone neither advertises nor accepts an iPhone until
+        // a relay mode is picked on it. Installs from before that had BLE GATT saved for them
+        // (nobody chose it), so they move to standalone once; a later pick sticks.
+        if (!p.getBoolean(PREF_STANDALONE_DEFAULT, false)) {
+            relayMode = RelayControlMode.STANDALONE
+            p.edit().putBoolean(PREF_STANDALONE_DEFAULT, true)
+                .putString("relay_mode", relayMode.name).apply()
+        }
         autoEnabled = p.getBoolean("auto_enabled", true)
         recordSession = p.getBoolean(PREF_RECORD_SESSION, true)
         userWantsScan = p.getBoolean(PREF_SCAN_ACTIVE, true)

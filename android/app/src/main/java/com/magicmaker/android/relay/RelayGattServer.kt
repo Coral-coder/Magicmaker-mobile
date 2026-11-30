@@ -552,11 +552,14 @@ class RelayGattServer(
             .addServiceUuid(serviceUuid)
             .addServiceData(serviceUuid, tag)
             .build()
-        // The scan response repeats the tag for iPhone builds that read it there.
+        // The scan response carries this phone's own Bluetooth name (read, never changed) so an
+        // iPhone can be told to link to this phone only. It repeats the tag too when both fit.
+        val nameBytes: Int = runCatching { adapter.name }.getOrNull()?.toByteArray(Charsets.UTF_8)?.size ?: 0
+        val nameFits: Boolean = RelayAdvName.nameFits(nameBytes)
         val scanResponse = AdvertiseData.Builder()
-            .setIncludeDeviceName(false)
+            .setIncludeDeviceName(nameFits)
             .setIncludeTxPowerLevel(false)
-            .addServiceData(serviceUuid, tag)
+            .apply { if (RelayAdvName.tagFits(nameBytes, tag.size)) addServiceData(serviceUuid, tag) }
             .build()
 
         val cb = object : AdvertiseCallback() {

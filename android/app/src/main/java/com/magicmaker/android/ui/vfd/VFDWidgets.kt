@@ -127,16 +127,16 @@ class VFDLayout(val cols: Int, val rows: Int, val safeTop: Int, safeBottom: Int)
 object VFDW {
     // MARK: constants
 
-    /** The ten tabs in app order: MainTab keys and labels (the Android tab bar may pass its own
-     *  list, e.g. with RELAY). */
+    /** The reference's ten tabs (tools/vfd/widgets.py TABS, the iPhone's MainTab keys and labels);
+     *  the golden check draws these. The Android tab bar passes its own list (RELAY, MAP). */
     val tabs: List<VFDTab> = listOf(
         VFDTab("scan", "SCAN"), VFDTab("tx", "TX"), VFDTab("wand", "WAND"),
         VFDTab("auto", "AUTO"), VFDTab("link", "LINK"), VFDTab("logs", "LOGS"),
-        VFDTab("map", "MAP"), VFDTab("diag", "DIAG"), VFDTab("lab", "LAB"),
+        VFDTab("imagine", "IMAGINE"), VFDTab("diag", "DIAG"), VFDTab("lab", "LAB"),
         VFDTab("settings", "SETTINGS"),
     )
     /** Short forms used when a label does not fit its tab cell. */
-    val tabShort: Map<String, String> = mapOf("settings" to "SETUP")
+    val tabShort: Map<String, String> = mapOf("settings" to "SETUP", "imagine" to "IMAGIN")
     const val tabCols: Int = 5
 
     /** Empty columns at the left and right screen edges. */
