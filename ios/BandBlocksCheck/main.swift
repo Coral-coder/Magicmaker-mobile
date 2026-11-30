@@ -364,6 +364,22 @@ do {
     h = ShowHistoryLog.adding(h, label: "a again", hex: "8301e90400250efb", at: 3)
     expect(h.count == 2 && h[0].label == "a again" && h[1].label == "b", "history: newest first, no doubles")
 }
+// 15. Colour slots as colours: read, set in any program, set twice without growing.
+do {
+    for base in ["8301E90900250FB5B2B9B6A4B0", "8301E90500250EFBB0", "8301E90500254897B0", "8301E90600250F5B55B0"] {
+        expect(BandComposer.slots(base).count == 5, "five slots in \(base)")
+        for slot in 0..<5 {
+            let c = BandComposer.SlotRGB(r: 100, g: 20 + slot, b: 3)
+            guard let e = BandComposer.settingSlot(base, slot, c) else { expect(false, "slot nil \(base) \(slot)"); continue }
+            expect(BandComposer.slots(e)[slot] == c, "slot \(slot) set in \(e)")
+            let c2 = BandComposer.SlotRGB(r: 1, g: 2, b: 90)
+            if let again = BandComposer.settingSlot(e, slot, c2) {
+                expect(again.count == e.count && BandComposer.slots(again)[slot] == c2, "slot set twice: \(again)")
+            } else { expect(false, "slot again nil") }
+        }
+    }
+    expect(BandComposer.paletteSlot(0x1B) != nil && BandComposer.paletteSlot(4) != BandComposer.paletteSlot(5), "palette slot values")
+}
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

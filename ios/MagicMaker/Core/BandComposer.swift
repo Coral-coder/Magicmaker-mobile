@@ -405,6 +405,39 @@ enum BandComposer {
         return replacingBody(hex, block.range, with: bytes)
     }
 
+    /// The five colour slots as the program leaves them (each one colour: red, green, blue).
+    static func slots(_ hex: String) -> [SlotRGB] {
+        guard let loc = locate(hex), let p = BandEngine.parameters(body: loc.body), p.count > 0x63 else { return [] }
+        return (0..<5).map { SlotRGB(r: p[0x55 + 3 * $0] & 0x7F, g: p[0x56 + 3 * $0] & 0x7F, b: p[0x57 + 3 * $0] & 0x7F) }
+    }
+
+    /// The slot value palette colour `index` stands for.
+    static func paletteSlot(_ index: Int) -> SlotRGB? {
+        guard let p = BandEngine.parameters(body: [0x00, 0x25, 0x0E, UInt8(0xE0 | (index & 0x1F))]), p.count > 0x57 else { return nil }
+        return SlotRGB(r: p[0x55] & 0x7F, g: p[0x56] & 0x7F, b: p[0x57] & 0x7F)
+    }
+
+    /// Give colour slot `slot` this colour, whatever the program looks like: as an any-colour value
+    /// behind a leading colour step that fills the slot, otherwise as one write at the end of the
+    /// program (an earlier such write of the same slot is replaced). nil when it does not fit.
+    static func settingSlot(_ hex: String, _ slot: Int, _ colour: SlotRGB) -> String? {
+        guard slot >= 0, slot < 5 else { return nil }
+        if let cur = colours(hex) {
+            for k in 0..<cur.colours.count where slotOfColour(hex, k) == slot {
+                if let out = settingCustomColour(hex, slot, colour), slots(out).count == 5, slots(out)[slot] == colour { return out }
+            }
+        }
+        let step: [UInt8] = [0xD2, UInt8(0x55 + 3 * slot)] + colour.bytes
+        if let loc = locate(hex) {
+            for s in steps(hex).reversed() where s.start >= 2 && s.length == 5 {
+                if loc.body[s.start] == 0xD2 && loc.body[s.start + 1] == step[1] {
+                    if let out = replacingStep(hex, s, with: step), slots(out).count == 5, slots(out)[slot] == colour { return out }
+                }
+            }
+        }
+        return appendingStep(hex, step)
+    }
+
     /// What moves the colours: the steps between the colour step and the trailing buzz.
     enum Motion: Equatable {
         case still

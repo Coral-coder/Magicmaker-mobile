@@ -3322,6 +3322,10 @@ private final class VFDLabOptionGallery {
     var messages: [String] = []
     var selectedHex: String = ""
     var extras: [(label: String, action: () -> Void)] = []
+    /// A 00...7F value to drag: its reading at any position and what to do on release.
+    var sliderText: ((Int) -> String)? = nil
+    var sliderValue: Int = 0
+    var sliderCommit: ((Int) -> Void)? = nil
     init() {}
 }
 
@@ -3339,6 +3343,8 @@ extension VFDLabScreen {
         g.messages = []
         g.selectedHex = HexUtils.canonicalHex(hex).uppercased()
         g.extras = extras
+        g.sliderText = nil
+        g.sliderCommit = nil
         for o in options {
             guard let made = apply(o.0) else { continue }
             g.tiles.append(VFDLabStart(name: o.1, hex: HexUtils.canonicalHex(made).uppercased()))
@@ -3538,6 +3544,26 @@ extension VFDLabScreen {
         y += VFDW.ctrlH + VFDW.gap + 2
         if isOptions {
             if !og.note.isEmpty { y = note(fb, c, y, w, og.note) }
+            if let reading = og.sliderText, let commit = og.sliderCommit {
+                // Drag the bar; the value is applied when the finger lifts.
+                let dragging: Bool = ui.bool("optSliderDrag")
+                let shown: Int = dragging ? ui.int("optSliderValue") : og.sliderValue
+                fb.textFit(c, y, VFDW.upper("SLIDE: " + reading(shown)), w, .small, VFDInk.highlight)
+                y += VFDW.labelH
+                let frac: Double = Double(max(0, min(0x7F, shown))) / 127.0
+                _ = fb.ledBar(c, y, w, frac, marker: true, zone: (0.0, frac))
+                fb.tap(c, y - 6, w, VFDW.tapRows, name: "slider:OPTION:bar", drag: { (fraction: Double, ended: Bool) in
+                    let v: Int = max(0, min(0x7F, Int((min(max(fraction, 0.0), 1.0) * 127.0).rounded())))
+                    if ended {
+                        ui.setBool("optSliderDrag", false)
+                        commit(v)
+                    } else {
+                        ui.setInt("optSliderValue", v)
+                        ui.setBool("optSliderDrag", true)
+                    }
+                })
+                y += VFDFrameBuffer.ledBarH + 3 + VFDW.gap
+            }
             var n: Int = 0
             for extra in og.extras {
                 let run: () -> Void = extra.action
@@ -3887,6 +3913,48 @@ extension VFDLabScreen {
                 ui.setString(VFDLabKeys.paramGroup, expanded ? "" : name)
             })
             if !expanded { continue }
+            if group == BandParam.Group.slots {
+                // Each slot is ONE colour: a block per slot, then all five side by side, and which
+                // LEDs show it.
+                let slotColours: [BandComposer.SlotRGB] = BandComposer.slots(hex)
+                let ledNames: [String] = ["CENTRE", "TOP-R", "BOT-R", "BOT-L", "TOP-L"]
+                var k: Int = 0
+                for sc in slotColours {
+                    let index: Int = k
+                    var users: [String] = []
+                    for led in 0..<5 where 0x10 + led < now.count {
+                        let src: Int = now[0x10 + led]
+                        // A source of 00-04 is the slot itself; 05-09 reads it through its pointer.
+                        var shows: Int = -1
+                        if src <= 4 { shows = src } else if src <= 9, 0x15 + (src - 5) < now.count { shows = now[0x15 + (src - 5)] }
+                        if shows == index { users.append(ledNames[led]) }
+                    }
+                    let d = BandComposer.led(sc).display
+                    fb.box(c + 6, y, w - 6, VFDW.ctrlH, VFDInk.dim)
+                    fb.fill(c + 8, y + 2, 14, VFDW.ctrlH - 4, fb.rgb(VFDColors.rgb(d.r, d.g, d.b)))
+                    let who: String = users.isEmpty ? "NOT SHOWN" : users.joined(separator: " ")
+                    let line: String = VFDText.fit("SLOT \(index + 1) #" + BandComposer.displayHex(sc) + " · " + who, w - 34)
+                    fb.text(c + 26, y + VFDW.ctrlText, line, .small, users.isEmpty ? VFDInk.dim : VFDInk.highlight)
+                    VFDW.tap(fb, c + 6, y, w - 6, VFDW.ctrlH, "slot:\(index)", action: {
+                        VFDLabScreen.slotMenu(ctx, hex, index)
+                    })
+                    y += VFDW.ctrlH + VFDW.gap
+                    k += 1
+                }
+                if !slotColours.isEmpty {
+                    fb.text(c + 6, y + 1, "TOGETHER", .small, VFDInk.dim)
+                    let x0: Int = c + 6 + VFDText.width("TOGETHER") + 6
+                    let bw: Int = max(6, (c + w - x0) / 5)
+                    var n: Int = 0
+                    for sc in slotColours {
+                        let d = BandComposer.led(sc).display
+                        fb.fill(x0 + n * bw, y, bw, 9, fb.rgb(VFDColors.rgb(d.r, d.g, d.b)))
+                        n += 1
+                    }
+                    y += 9 + VFDW.gap + 2
+                }
+                continue
+            }
             for p in params where p.id < now.count {
                 let id: Int = p.id
                 let set: Bool = now[id] != idle[id]
@@ -3921,10 +3989,88 @@ extension VFDLabScreen {
                 VFDLabScreen.setParam(ctx, hex, id, value, slot, title)
             }
         }
+        var extras: [(label: String, action: () -> Void)] = []
+        let isLevel: Bool = p.kind == BandParam.Kind.level
+        let isPeriod: Bool = id == 0x3E || id == 0x42 || id == 0x47 || (id >= 0x51 && id <= 0x54)
+        // After a slide or a typed number the picker opens again on the new packet.
+        let applyAndStay: (Int) -> Void = { (value: Int) -> Void in
+            guard let next = BandMotion.setting(hex, id, arg: slot, to: value) else {
+                VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+                return
+            }
+            VFDLabScreen.setPacket(ctx, next, title + " = " + BandParams.valueText(id, value))
+            VFDLabScreen.paramMenu(ctx, HexUtils.canonicalHex(next).uppercased(), id, slot, knob)
+        }
+        if isLevel && isPeriod {
+            extras.append((label: "TYPE SECONDS…", action: {
+                ctx.prompt(title: VFDW.upper(title), message: "Seconds for one cycle, 0.2 to 25.4.",
+                           text: String(format: "%.1f", Double(max(1, now & 0x7F)) * 0.2), keyboard: .decimal) { (typed: String) -> Void in
+                    guard let sec = Double(typed.replacingOccurrences(of: ",", with: ".")) else { return }
+                    applyAndStay(max(1, min(0x7F, Int((sec / 0.2).rounded()))))
+                }
+            }))
+        } else if isLevel {
+            extras.append((label: "TYPE A PERCENT…", action: {
+                ctx.prompt(title: VFDW.upper(title), message: "0 to 100.",
+                           text: "\(max(0, now & 0x7F) * 100 / 0x7F)", keyboard: .number) { (typed: String) -> Void in
+                    guard let pct = Int(typed.filter { (ch: Character) -> Bool in ch.isNumber }) else { return }
+                    applyAndStay(max(0, min(0x7F, (min(100, pct) * 0x7F + 50) / 100)))
+                }
+            }))
+        }
+        extras.append((label: "TYPE A BYTE…", action: typeByte))
         openOptionGallery(ctx, title, hex, options,
                           note: "NOW " + String(format: "%02X", max(0, now)) + " · " + BandParams.valueText(id, max(0, now)) + ". " + doc,
-                          extras: [(label: "TYPE A BYTE…", action: typeByte)], { (value: Int) -> String? in
+                          extras: extras, { (value: Int) -> String? in
             return BandMotion.setting(hex, id, arg: slot, to: value)
+        })
+        if isLevel {
+            let g: VFDLabOptionGallery = VFDLabOptionGallery.shared
+            g.sliderValue = now >= 0 && now < 0x80 ? now : 0x40
+            g.sliderText = { (v: Int) -> String in BandParams.valueText(id, v) }
+            g.sliderCommit = applyAndStay
+        }
+    }
+
+    /// One colour slot's picker: quick colours and the palette as live tiles, or TYPE RRGGBB.
+    fileprivate static func slotMenu(_ ctx: VFDContext, _ hex: String, _ slot: Int) {
+        var choices: [BandComposer.SlotRGB] = []
+        var options: [(Int, String)] = []
+        let quick: [String] = ["FF0000", "FF4000", "FF8800", "FFD000", "80FF00", "00FF60", "00FFD0", "0090FF",
+                               "4020FF", "A000FF", "FF00C0", "FF6090", "FFB0A0", "FFFFFF", "606060", "000000"]
+        for q in quick {
+            if let rgb = BandComposer.slotRGB(displayHex: q) {
+                options.append((choices.count, "#" + q))
+                choices.append(q == "000000" ? BandComposer.SlotRGB(r: 0, g: 0, b: 0) : rgb)
+            }
+        }
+        for i in 0..<0x1D {
+            if let rgb = BandComposer.paletteSlot(i), !choices.contains(rgb) {
+                options.append((choices.count, "PALETTE " + String(format: "%02X", i)))
+                choices.append(rgb)
+            }
+        }
+        let now: [BandComposer.SlotRGB] = BandComposer.slots(hex)
+        let nowHex: String = slot < now.count ? BandComposer.displayHex(now[slot]) : ""
+        let typeIt: () -> Void = {
+            ctx.prompt(title: "COLOUR SLOT \(slot + 1)", message: "Six hex digits, RRGGBB — like FF8800.",
+                       text: nowHex, keyboard: .hex) { (typed: String) -> Void in
+                guard let rgb = BandComposer.slotRGB(displayHex: typed) else {
+                    VFDLabScreen.setPacketMessage(ctx, "A colour is six hex digits, like FF8800")
+                    return
+                }
+                if let next = BandComposer.settingSlot(hex, slot, rgb) {
+                    VFDLabScreen.setPacket(ctx, next, "Colour slot \(slot + 1) = #" + BandComposer.displayHex(rgb))
+                } else {
+                    VFDLabScreen.setPacketMessage(ctx, "No room left in the packet for that — remove a step first")
+                }
+            }
+        }
+        openOptionGallery(ctx, "Colour slot \(slot + 1)", hex, options,
+                          note: "NOW #" + nowHex + ". One colour: red, green and blue together.",
+                          extras: [(label: "TYPE RRGGBB…", action: typeIt)], { (k: Int) -> String? in
+            if k < 0 || k >= choices.count { return nil }
+            return BandComposer.settingSlot(hex, slot, choices[k])
         })
     }
 
