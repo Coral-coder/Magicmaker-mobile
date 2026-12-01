@@ -54,6 +54,13 @@ final class AndroidRelayGattClient: NSObject {
         backend == .esp32 ? esp32Name : "the Android relay"
     }
 
+    static func targetLabel(for kind: RelayKind) -> String {
+        switch kind {
+        case .esp32: return esp32Name
+        case .android: return "the Android relay"
+        }
+    }
+
     static func isEsp32Name(_ name: String) -> Bool {
         esp32Names.contains(where: { (prefix: String) -> Bool in name.hasPrefix(prefix) })
     }
@@ -104,6 +111,47 @@ final class AndroidRelayGattClient: NSObject {
         }
         return relayServiceData(advertisementData) != nil
     }
+
+    /// The relay this client links to, fixed for its lifetime. The iPhone holds one client per
+    /// kind (BleCentral.espGatt / androidGatt), so both relays can be linked at the same time.
+    let kind: RelayKind
+
+    init(kind: RelayKind) {
+        self.kind = kind
+        super.init()
+    }
+
+    /// The same, as the router names its links.
+    var linkKind: RelayLinkKind {
+        switch kind {
+        case .esp32: return .esp32
+        case .android: return .android
+        }
+    }
+
+    /// "ESP32" or "Android", for status texts.
+    private var who: String {
+        switch kind {
+        case .esp32: return "ESP32"
+        case .android: return "Android"
+        }
+    }
+
+    /// Both Bluetooth links are kept up in every mode but the WiFi hotspot.
+    private var linkWanted: Bool {
+        RelayMode.load().usesBleLinks
+    }
+
+    /// True for a peripheral the other client holds or is linking to: never taken over here.
+    var isClaimedElsewhere: ((UUID) -> Bool)?
+    /// Peripherals this client linked to and found to be the other kind of relay (an ESP32 that
+    /// was found by the shared service UUID before its name was known). Never tried again.
+    private var rejectedIds: Set<UUID> = []
+    /// A real status object was read from STATUS (the raw JSON, for fields the parsed status
+    /// leaves out: the Android relay's `recentTx`).
+    var onStatusJson: (([String: Any]) -> Void)?
+    /// The link went down (after being usable or while it was being set up).
+    var onLinkDown: (() -> Void)?
 
     var onStatus: ((String) -> Void)?
     var onCommandReady: (() -> Void)?
@@ -267,7 +315,11 @@ final class AndroidRelayGattClient: NSObject {
         if connectInProgress, relay != nil { return true }
 
         let connected: [CBPeripheral] = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID])
-        let candidates: [CBPeripheral] = connected.filter({ allowedByMyPhone($0, advertisedName: nil) })
+        guard linkWanted else { return false }
+        // One that is on its way down (this or the other client just let go of it) is not reused.
+        let candidates: [CBPeripheral] = connected.filter({ (peripheral: CBPeripheral) -> Bool in
+            peripheral.state != .disconnecting && mayClaim(peripheral) && allowedByMyPhone(peripheral, advertisedName: nil)
+        })
         let match: CBPeripheral? = candidates.first(where: { isRelayPeripheral($0) })
             ?? candidates.first(where: { isConnectedAndroidRelayCandidate($0) })
         guard let peripheral = match else { return false }
@@ -281,7 +333,7 @@ final class AndroidRelayGattClient: NSObject {
         connectInProgress = true
         scanCoordinator?.pauseScanForRelayConnect()
         armLinkTimeout()
-        onStatus?("Android linked — discovering services…")
+        onStatus?("\(who) linked — discovering services…")
         if peripheral.services?.isEmpty != false {
             peripheral.discoverServices(nil)
         } else if let service = peripheral.services?.first(where: { Self.uuidMatches($0.uuid, Self.serviceUUID) }) {
@@ -301,7 +353,7 @@ final class AndroidRelayGattClient: NSObject {
             txCharacteristic = nil
             connectInProgress = false
             clearPendingReads()
-            onStatus?("Android broadcasting — hold phone near MagicBand")
+            onStatus?("\(who) broadcasting — hold phone near MagicBand")
             return
         }
         txCharacteristic = nil
@@ -315,7 +367,8 @@ final class AndroidRelayGattClient: NSObject {
         linkTimeout?.invalidate()
         linkTimeout = nil
         broadcastingUntil = nil
-        onStatus?("Android relay disconnected — reconnecting")
+        onStatus?("\(who) relay disconnected — reconnecting")
+        onLinkDown?()
     }
 
     private var isBroadcasting: Bool {
@@ -334,20 +387,37 @@ final class AndroidRelayGattClient: NSObject {
     // ESP32 backend links only to MM_ESP (or the older MagicMaker-ESP32 name), Android BLE only to
     // the Android relay (its "MM_AND" service-data tag, or the legacy MagicMaker-Android name).
     private func nameMatchesBackend(_ name: String?) -> Bool {
-        guard let kind = Self.relayKind(forName: name) else { return false }
-        return kind.matches(RelayBackend.load())
+        guard let named = Self.relayKind(forName: name) else { return false }
+        return named == kind
     }
 
     func isRelayPeripheral(_ peripheral: CBPeripheral) -> Bool {
-        guard RelayBackend.load().usesBleRelayLink else { return false }
+        guard linkWanted else { return false }
         if let lockedRelayId, peripheral.identifier == lockedRelayId { return true }
         if let id = relay?.identifier, peripheral.identifier == id { return true }
+        if rejectedIds.contains(peripheral.identifier) { return false }
+        if isClaimedElsewhere?(peripheral.identifier) == true { return false }
         return nameMatchesBackend(peripheral.name)
+    }
+
+    /// The peripheral this client is linked or linking to (not merely one with a matching name).
+    func ownsPeripheral(_ id: UUID) -> Bool {
+        if let lockedRelayId, lockedRelayId == id { return true }
+        if let relay, relay.identifier == id { return true }
+        return false
+    }
+
+    /// May this client link to `peripheral`? Not one the other client holds, and not one it
+    /// already found to be the other kind of relay.
+    private func mayClaim(_ peripheral: CBPeripheral) -> Bool {
+        if rejectedIds.contains(peripheral.identifier) { return false }
+        if isClaimedElsewhere?(peripheral.identifier) == true { return false }
+        return true
     }
 
     /// "My Android phone" (LINK): with a name picked, only that phone is linked. Android BLE only.
     private func allowedByMyPhone(_ peripheral: CBPeripheral, advertisedName: String?) -> Bool {
-        guard RelayBackend.load() == .androidBle else { return true }
+        guard kind == .android else { return true }
         let id: String = peripheral.identifier.uuidString
         MyAndroidPhone.noteSeen(id: id, name: advertisedName ?? peripheral.name)
         return MyAndroidPhone.allows(id: id, advertised: advertisedName, peripheral: peripheral.name)
@@ -357,7 +427,7 @@ final class AndroidRelayGattClient: NSObject {
     /// advertises no name, so once connected CoreBluetooth knows it by the phone's own name.
     /// Android BLE only, and never a peripheral known by an ESP32 name.
     private func isConnectedAndroidRelayCandidate(_ peripheral: CBPeripheral) -> Bool {
-        guard RelayBackend.load() == .androidBle else { return false }
+        guard kind == .android else { return false }
         guard let name = peripheral.name else { return true }
         return !Self.isEsp32Name(name)
     }
@@ -366,17 +436,16 @@ final class AndroidRelayGattClient: NSObject {
     /// response, or its GAP name); it keeps the Android fallback off a known ESP32, and lets the
     /// ESP32 be found from its service UUID alone.
     func isRelayAdvertisement(_ advertisementData: [String: Any], peripheralName: String? = nil) -> Bool {
-        let backend: RelayBackend = RelayBackend.load()
-        guard backend.usesBleRelayLink else { return false }
+        guard linkWanted else { return false }
 
         // The tag or a known name is authoritative (tells the ESP32 from the Android relay).
-        if let kind = Self.advertisedRelayKind(advertisementData) { return kind.matches(backend) }
+        if let advertised = Self.advertisedRelayKind(advertisementData) { return advertised == kind }
 
         // Any other advertised name is not a relay.
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         if let name, !name.isEmpty { return false }
 
-        if backend == .esp32 {
+        if kind == .esp32 {
             // CoreBluetooth keeps the GAP name from an earlier link; with the relay service listed that is
             // enough (a background scan may not get the scan response).
             guard let peripheralName, Self.isEsp32Name(peripheralName) else { return false }
@@ -386,14 +455,14 @@ final class AndroidRelayGattClient: NSObject {
         // Neither tag nor name seen yet: ESP32 mode (above) needs an ESP32 name so it never grabs
         // the Android relay by the shared service UUID. Android mode keeps its
         // legacy service-UUID discovery, but never for an advertiser known by an ESP32 name.
-        guard backend == .androidBle else { return false }
+        guard kind == .android else { return false }
         if let peripheralName, Self.isEsp32Name(peripheralName) { return false }
         return Self.advertisesRelayService(advertisementData)
     }
 
     func ensureLink(central: CBCentralManager) -> Bool {
         guard central.state == .poweredOn else { return false }
-        guard RelayBackend.load().usesBleRelayLink else { return false }
+        guard linkWanted else { return false }
         if isCommandReady { return true }
         if connectInProgress { return true }
 
@@ -404,7 +473,7 @@ final class AndroidRelayGattClient: NSObject {
                 connectInProgress = true
                 scanCoordinator?.pauseScanForRelayConnect()
                 armLinkTimeout()
-                onStatus?("Android linked — discovering services…")
+                onStatus?("\(who) linked — discovering services…")
                 if relay.services?.isEmpty != false {
                     relay.discoverServices(nil)
                 } else if let service = relay.services?.first(where: { Self.uuidMatches($0.uuid, Self.serviceUUID) }) {
@@ -423,6 +492,9 @@ final class AndroidRelayGattClient: NSObject {
 
     func handleDiscovery(_ peripheral: CBPeripheral, advertisementData: [String: Any], central: CBCentralManager) -> Bool {
         guard isRelayAdvertisement(advertisementData, peripheralName: peripheral.name) else { return false }
+        // The other client's relay, or one this client found to be the other kind: a relay
+        // advert (never a heard packet), but not this client's to link.
+        guard mayClaim(peripheral) else { return true }
         guard central.state == .poweredOn else { return true }
         // Another Android phone than the one picked on LINK: a relay advert, but never linked.
         let advertisedName: String? = advertisementData[CBAdvertisementDataLocalNameKey] as? String
@@ -460,14 +532,14 @@ final class AndroidRelayGattClient: NSObject {
         guard isRelayPeripheral(peripheral) else { return }
         attachConnected(peripheral)
         armLinkTimeout()
-        onStatus?("Android linked — discovering services…")
+        onStatus?("\(who) linked — discovering services…")
         peripheral.discoverServices(nil)
     }
 
     func onCentralDidFailToConnect(_ peripheral: CBPeripheral, central: CBCentralManager, error: Error?) {
         guard isRelayPeripheral(peripheral) else { return }
         let detail = error?.localizedDescription ?? "unknown error"
-        failLink("Android connect failed: \(detail)")
+        failLink("\(who) connect failed: \(detail)")
     }
 
     func onCentralDidDisconnect(_ peripheral: CBPeripheral) {
@@ -479,7 +551,7 @@ final class AndroidRelayGattClient: NSObject {
             relay = nil
             connectInProgress = false
             clearPendingReads()
-            onStatus?("Android broadcasting — hold phone near MagicBand")
+            onStatus?("\(who) broadcasting — hold phone near MagicBand")
             return
         }
         handleDisconnect()
@@ -539,6 +611,40 @@ final class AndroidRelayGattClient: NSObject {
 
         startDiscovery(central: central)
         armLinkTimeout()
+    }
+
+    /// The name CoreBluetooth has for the linked relay (an Android phone's own Bluetooth name).
+    var relayName: String? {
+        relay?.name
+    }
+
+    /// The next thing this link does once the operation in flight ends: a command that must not
+    /// wait behind queued work (a catalog sync's next chunk, status polls). Its reply is read
+    /// and dropped; nothing is reported, and nothing is sent when the link takes no commands.
+    func sendPriorityCommand(_ body: [String: Any]) {
+        guard isCommandReady, !otaBusy else { return }
+        let op = GattOp(background: false, start: { [weak self] in
+            guard let self else { return }
+            self.runCommandJson(body) { [weak self] _ in
+                self?.completeGattOperation()
+            }
+        })
+        gattQueue.insert(op, at: 0)
+        pumpGattQueue()
+    }
+
+    /// Tells the Android relay about a packet another relay is putting on air for this iPhone
+    /// (`tx_notice`), so its scan does not store it. Fire-and-forget: an older build answers
+    /// "Unknown action", which is ignored like every other failure.
+    func sendTxNotice(hex: String, durationMs: Int, source: String) {
+        guard kind == .android else { return }
+        let body: [String: Any] = [
+            "action": "tx_notice",
+            "hex": HexUtils.canonicalHex(hex),
+            "durationMs": max(durationMs, 0),
+            "source": source
+        ]
+        sendPriorityCommand(body)
     }
 
     func sendRemoteCommand(_ body: [String: Any], onComplete: @escaping (Bool) -> Void) {
@@ -874,14 +980,14 @@ final class AndroidRelayGattClient: NSObject {
         markProgress()
         scanCoordinator?.pauseScanForRelayConnect()
         armLinkTimeout()
-        onStatus?("Found \(Self.targetLabel(for: RelayBackend.load())) — connecting…")
+        onStatus?("Found \(Self.targetLabel(for: kind)) — connecting…")
         central.connect(peripheral, options: connectOptions)
     }
 
     private func beginServiceDiscovery(on peripheral: CBPeripheral) {
         connectInProgress = true
         scanCoordinator?.pauseScanForRelayConnect()
-        onStatus?("Android linked — discovering services…")
+        onStatus?("\(who) linked — discovering services…")
         peripheral.discoverServices(nil)
     }
 
@@ -889,7 +995,7 @@ final class AndroidRelayGattClient: NSObject {
         linkTimeout?.invalidate()
         linkTimeout = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             guard let self, !self.isReady else { return }
-            self.failLink("Android connect timeout — tap Retry")
+            self.failLink("\(self.who) connect timeout — trying again")
         }
     }
 
@@ -908,6 +1014,7 @@ final class AndroidRelayGattClient: NSObject {
         onStatus?(message)
         scanCoordinator?.resumeScanAfterRelayConnect(restartDisneyScan: false)
         finishPending(success: false)
+        onLinkDown?()
     }
 
     private func clearGattState() {
@@ -958,7 +1065,7 @@ final class AndroidRelayGattClient: NSObject {
         linkTimeout = nil
         connectInProgress = false
         markProgress()
-        onStatus?("Android relay ready")
+        onStatus?(kind == .android ? "Android relay ready" : "ESP32 ready")
         scanCoordinator?.resumeScanAfterRelayConnect(restartDisneyScan: false)
     }
 
@@ -980,7 +1087,7 @@ final class AndroidRelayGattClient: NSObject {
         let writeType: CBCharacteristicWriteType = transmitWriteType(characteristic, on: peripheral, length: data.count)
         broadcastingUntil = Date().addingTimeInterval(Double(durationMs) / 1000 + 1.0)
         peripheral.writeValue(data, for: characteristic, type: writeType)
-        onStatus?("Android broadcasting — hold phone near MagicBand")
+        onStatus?("\(who) broadcasting — hold phone near MagicBand")
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(durationMs) / 1000 + 0.5) { [weak self] in
             guard let self else { return }
             guard self.txWriteSerial == serial else {
@@ -1004,7 +1111,7 @@ final class AndroidRelayGattClient: NSObject {
     private func transmitWriteType(_ characteristic: CBCharacteristic, on peripheral: CBPeripheral, length: Int) -> CBCharacteristicWriteType {
         let properties: CBCharacteristicProperties = characteristic.properties
         if !properties.contains(.write) { return .withoutResponse }
-        guard RelayBackend.load() == .esp32,
+        guard kind == .esp32,
               properties.contains(.writeWithoutResponse),
               peripheral.canSendWriteWithoutResponse,
               length <= peripheral.maximumWriteValueLength(for: .withoutResponse) else {
@@ -1024,16 +1131,16 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral.identifier == relay?.identifier else { return }
         if let error {
-            failLink("Android services error: \(error.localizedDescription)")
+            failLink("\(who) services error: \(error.localizedDescription)")
             return
         }
         guard let services = peripheral.services, !services.isEmpty else {
-            failLink("Android returned no BLE services")
+            failLink("\(who) returned no BLE services")
             return
         }
         guard let service = services.first(where: { Self.uuidMatches($0.uuid, Self.serviceUUID) }) else {
             let found = services.map(\.uuid.uuidString).joined(separator: ", ")
-            failLink("Android missing relay service (found: \(found))")
+            failLink("\(who) missing relay service (found: \(found))")
             return
         }
         peripheral.discoverCharacteristics(Self.relayCharacteristicUUIDs, for: service)
@@ -1042,16 +1149,16 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peripheral.identifier == relay?.identifier else { return }
         if let error {
-            failLink("Android characteristics error: \(error.localizedDescription)")
+            failLink("\(who) characteristics error: \(error.localizedDescription)")
             return
         }
         guard let chars = service.characteristics else {
-            failLink("Android service has no characteristics")
+            failLink("\(who) service has no characteristics")
             return
         }
         guard let tx = chars.first(where: { Self.uuidMatches($0.uuid, Self.transmitUUID) }) else {
             let found = chars.map(\.uuid.uuidString).joined(separator: ", ")
-            failLink("Android missing TX characteristic (found: \(found))")
+            failLink("\(who) missing TX characteristic (found: \(found))")
             return
         }
         txCharacteristic = tx
@@ -1060,10 +1167,21 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
         catalogCharacteristic = chars.first(where: { Self.uuidMatches($0.uuid, Self.catalogUUID) })
         guard commandCharacteristic != nil, statusCharacteristic != nil else {
             let found = chars.map(\.uuid.uuidString).joined(separator: ", ")
-            failLink("Android missing command/status (found: \(found))")
+            failLink("\(who) missing command/status (found: \(found))")
             return
         }
         let ota: CBCharacteristic? = chars.first(where: { Self.uuidMatches($0.uuid, Self.otaUUID) })
+        // The Android client found this relay by the shared service UUID before any name or tag
+        // was known, and it turns out to be an ESP32 (its name, or the firmware-update
+        // characteristic only the board has): let go of it for good, the ESP32 client links it.
+        if kind == .android {
+            let name: String = peripheral.name ?? ""
+            if ota != nil || Self.isEsp32Name(name) {
+                rejectedIds.insert(peripheral.identifier)
+                failLink("That relay is an ESP32 — left to the ESP32 link")
+                return
+            }
+        }
         if ota == nil { dropOta() }
         otaCharacteristic = ota
         otaNotifying = false
@@ -1071,7 +1189,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
         if let ota, ota.properties.contains(.notify) {
             peripheral.setNotifyValue(true, for: ota)
         }
-        onStatus?("Android relay ready — syncing library…")
+        onStatus?(kind == .android ? "Android relay ready — syncing library…" : "ESP32 ready")
         // Chunked catalog_sync is the reliable path; skip parallel CATALOG handshake (races GATT queue).
         onCommandReady?()
         if let pendingHex, let onComplete = pendingCompletion {
@@ -1088,7 +1206,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
         if Self.uuidMatches(characteristic.uuid, Self.commandUUID) {
             if error != nil {
                 finishPendingCommandJson(nil, success: false)
-                onStatus?("Android command failed")
+                onStatus?("\(who) command failed")
                 return
             }
             if pendingJsonCompletion != nil || pendingCommandCompletion != nil {
@@ -1099,7 +1217,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
             return
         }
         if error != nil {
-            onStatus?("Android write failed")
+            onStatus?("\(who) write failed")
             finishPending(success: false)
         }
     }
@@ -1173,6 +1291,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
             done?(nil)
             return
         }
+        onStatusJson?(json)
         done?(AndroidRemoteStatus.parse(json))
     }
 
@@ -1237,7 +1356,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
             statusCharacteristic = nil
             catalogCharacteristic = nil
             dropOta()
-            onStatus?("Android relay reset — reconnecting")
+            onStatus?("\(who) relay reset — reconnecting")
         }
     }
 }

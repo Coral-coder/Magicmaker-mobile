@@ -23,7 +23,10 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
     /// "Bluetooth ready", "Turn on Bluetooth", "Allow Bluetooth in Settings" or "Bluetooth unavailable".
     var onBluetoothState: ((String) -> Void)?
     var onAutoResponse: ((String, String) -> Void)?
-    var onRelayCommandReady: (() -> Void)?
+    /// A relay link finished setting up and takes commands (either link, whichever transmits).
+    var onRelayLinkReady: ((RelayLinkKind) -> Void)?
+    /// A relay link went down.
+    var onRelayLinkDown: ((RelayLinkKind) -> Void)?
     var onCatalogReceived: (([String: Any]?) -> Void)?
 
     var store: MagicStore?
@@ -41,11 +44,23 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
         central.disneyScanRequested = { [weak self] in
             self?.shouldListenForDisney ?? false
         }
-        central.relayGatt.onCommandReady = { [weak self] in
-            Task { @MainActor in self?.onRelayCommandReady?() }
+        central.espGatt.onCommandReady = { [weak self] in
+            Task { @MainActor in self?.onRelayLinkReady?(.esp32) }
         }
-        central.relayGatt.onCatalogReceived = { [weak self] json in
+        central.androidGatt.onCommandReady = { [weak self] in
+            Task { @MainActor in self?.onRelayLinkReady?(.android) }
+        }
+        central.onRelayLinkDown = { [weak self] kind in
+            Task { @MainActor in self?.onRelayLinkDown?(kind) }
+        }
+        // Only the Android phone has a library.
+        central.androidGatt.onCatalogReceived = { [weak self] json in
             Task { @MainActor in self?.onCatalogReceived?(json) }
+        }
+        // What the Android phone transmitted on its own (its status lists it with relative
+        // ages): noted as ours, so this iPhone's scan does not store or answer it.
+        central.androidGatt.onStatusJson = { json in
+            _ = RecentTx.shared.noteRemoteList(json["recentTx"], nowMs: RecentTx.nowMs(), source: "android")
         }
         NotificationCenter.default.addObserver(
             self,
@@ -91,8 +106,8 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
             return
         }
         isTransmitting = true
-        let shouldPause = shouldListenForDisney
-        if shouldPause { central.stopScan() }
+        // The scan keeps running: every relay is another radio, and RecentTx (noted where the
+        // packet leaves, BleTransmitter.transmit) keeps our own packets out of the scan results.
         onStatus?("Transmitting \(label)")
 
         let packet = MagicPacket(hex: hex, label: label, category: category, typeInfo: typeInfo, colors: "", simKey: "")
@@ -100,39 +115,36 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 self.isTransmitting = false
-                // Only resume if the user still wants the scan (PAUSE may have come mid-burst).
-                if shouldPause && self.shouldListenForDisney { self.central.startScan() }
                 onComplete?()
             }
         }
     }
 
-    /// One packet on air for exactly `durationMs` through the linked relay, with the local scan
-    /// paused meanwhile as in `play`. Reports false when no relay is ready (nothing is sent),
+    /// One packet on air for exactly `durationMs` through the linked relay (`via`: that Bluetooth
+    /// link; nil for the one sends go through right now). The local scan keeps running, as in
+    /// `play`. Reports false when no relay is ready (nothing is sent),
     /// when another send is still on air, or when the relay did not take the packet.
     /// `supersede`: the relay replaces what it has on air with the newest write (the ESP32), so a
     /// send still on air does not refuse this one; it is replaced, its result is dropped (its
-    /// caller has already moved on) and the scan stays paused until this one ends.
-    func send(hex: String, durationMs: Int, supersede: Bool = false, onComplete: @escaping (Bool) -> Void) {
+    /// caller has already moved on).
+    func send(hex: String, durationMs: Int, supersede: Bool = false, via: RelayLinkKind? = nil, onComplete: @escaping (Bool) -> Void) {
         if isTransmitting && !supersede {
             onStatus?("Wait — still transmitting")
             onComplete(false)
             return
         }
-        guard relayReadyToSend else {
+        guard relayReadyToSend(via: via) else {
             onComplete(false)
             return
         }
         isTransmitting = true
-        let shouldPause = shouldListenForDisney
-        if shouldPause { central.stopScan() }
 
         // A new number also retires the send this one replaces: its result fails the checks below.
         sendSerial += 1
         let serial = sendSerial
         activeSendSerial = serial
         let startedAt: TimeInterval = ProcessInfo.processInfo.systemUptime
-        transmitter.transmit(hex: hex, durationMs: Double(durationMs), onResult: { [weak self] success in
+        transmitter.transmit(hex: hex, durationMs: Double(durationMs), via: via, onResult: { [weak self] success in
             Task { @MainActor in
                 guard let self else { return }
                 guard self.activeSendSerial == serial else { return }
@@ -152,7 +164,6 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
                 }
                 self.activeSendSerial = 0
                 self.isTransmitting = false
-                if shouldPause && self.shouldListenForDisney { self.central.startScan() }
                 onComplete(success)
             }
         })
@@ -160,14 +171,19 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
 
     /// A relay that can take a packet right now. The WiFi relay keeps no link to check; its
     /// answer to the request decides.
-    private var relayReadyToSend: Bool {
+    private func relayReadyToSend(via: RelayLinkKind?) -> Bool {
         switch RelayBackend.load() {
         case .androidBle, .esp32:
+            if let via { return central.gatt(via).isReady }
             return central.relayGatt.isReady
         case .androidWifi:
             return true
         }
     }
+
+    /// A send is on air right now: one that does not supersede it would be refused, which says
+    /// nothing about the link.
+    var isSendInProgress: Bool { isTransmitting }
 
     func bleCentral(didReceive hex: String, rssi: Int, address: String) {
         onPacket?(hex, rssi, address)
@@ -240,7 +256,7 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
     /// relay is still found through that scan.
     private func resumeListeningIfDropped() {
         guard shouldListenForDisney, !isTransmitting else { return }
-        guard !central.isScanning, !central.relayGatt.isLinkInProgress else { return }
+        guard !central.isScanning, !central.isAnyRelayLinkInProgress else { return }
         central.startScan()
     }
 

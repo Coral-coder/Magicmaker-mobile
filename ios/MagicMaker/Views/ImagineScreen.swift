@@ -86,7 +86,7 @@ struct ImagineScreen: View {
             MMSectionTitle("NOW PLAYING")
             HStack(alignment: .center, spacing: 10) {
                 if currentHex.isEmpty {
-                    BandFaceView(leds: Array(repeating: BandRGB.off, count: 5), spill: false)
+                    BandLoopFace(hex: "", cells: 29)
                         .frame(width: 72, height: 72)
                 } else {
                     LabBandTile(hex: currentHex)

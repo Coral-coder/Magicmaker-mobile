@@ -654,23 +654,17 @@ struct LabComposerPanel: View {
 // MARK: - A band face playing one packet
 
 /// A small band face that plays `hex` exactly as the band would (its frames, repeats, fade), on a loop.
+/// Drawn in the SETTINGS → BAND DISPLAY look, from the shared timeline cache and clock (BandLoopFace).
 struct LabBandTile: View {
     let hex: String
-    private let timeline: BandTimeline?
 
     init(hex: String) {
         self.hex = hex
-        self.timeline = BandFrameGenerator.timeline(fromHex: hex)
     }
 
     var body: some View {
-        let loop: Int = max(1, (timeline?.totalMs ?? 0) + 600)
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
-            let ms: Int = Int((context.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(dividingBy: Double(loop)))
-            let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
-            BandFaceView(leds: leds, spill: false)
-                .aspectRatio(1, contentMode: .fit)
-        }
+        BandLoopFace(hex: hex, cells: 29)
+            .aspectRatio(1, contentMode: .fit)
     }
 }
 

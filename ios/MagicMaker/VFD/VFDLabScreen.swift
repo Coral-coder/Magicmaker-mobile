@@ -14,8 +14,9 @@ import SwiftUI
 /// (LabSummary), and the standard Lab's parts: the mode bar, PACKET
 /// BUILDER (type chips, summary card, the type's fields, FRAMING, PACKET ANATOMY, USE IN HEX
 /// FIELD / LOAD HEX), the HEX OUTPUT and LABEL fields, the PACKET INSPECTOR, SEND / SAVE / TAG,
-/// MY PRESETS, MBLE TAP and HAWKEYE THEMES. With SETTINGS → BAND PREVIEW: STANDARD on, the face
-/// is the smooth SwiftUI BandFaceView laid over the grid (ctx.embed) instead of dot-matrix cells.
+/// MY PRESETS, MBLE TAP and HAWKEYE THEMES. With SETTINGS → BAND DISPLAY: SMOOTH, the big face
+/// and the pinned bar's face are the Standard theme's smooth SwiftUI BandFaceView laid over the
+/// grid (ctx.embed) instead of dot-matrix cells; every other face stays on the grid.
 ///
 /// The standard screens keep their working state in @State; here it lives in this tab's
 /// VFDUIState (see VFDLabState), synced from the store on first entry and whenever another screen
@@ -219,8 +220,8 @@ private enum VFDLabGeo {
 private enum VFDLabCopy {
     static let standardDetail: String = "Everything here has been seen working."
     static let extendedDetail: String = "Adds RGB sliders, single-LED masks and the Experiments list. Untested on a band."
-    static let awakeOnDetail: String = "Relay scanning paused · streaming pings · SEND goes out for the command interval, then pings resume"
-    static let awakeOffDetail: String = "The relay pauses scanning and streams wake pings so the band stays listening between sends."
+    static let awakeOnDetail: String = "Streaming pings · scanning keeps running · SEND goes out for the command interval, then pings resume"
+    static let awakeOffDetail: String = "The relay streams wake pings so the band stays listening between sends. Scanning keeps running."
     static let builderIntro: String = "Pick what the band should do, set the colors, and the card below tells you exactly what you're sending."
     static let pingFields: String = "Nothing to set. Send this just before a command if a band isn't reacting."
     static let showNote: String = "Recorded in the park. Change any colour below; everything else is replayed byte-for-byte."
@@ -1521,9 +1522,9 @@ extension VFDLabScreen {
         let top: Int = y + 1
         let faceTop: Int = top + max(0, VFDMath.floorDiv(textH - face, 2))
         let textTop: Int = top + max(0, VFDMath.floorDiv(face - textH, 2))
-        if MapPrefs.standardBand {
-            // SETTINGS → BAND PREVIEW: STANDARD: the smooth SwiftUI face sits over these cells. It
-            // takes no touches, so the tap and the hold below stay with the grid under it.
+        if BandDisplay.isSmooth {
+            // SETTINGS → BAND DISPLAY: SMOOTH: the Standard theme's smooth face sits over these
+            // cells. It takes no touches, so the tap and the hold below stay with the grid under it.
             // Only on the frame's own buffer: the body is also drawn on scratch buffers, whose
             // scroll the embed's rectangle would not follow.
             if fb === ctx.fb {
@@ -1545,7 +1546,7 @@ extension VFDLabScreen {
             }
         })
         // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
-        if (!hasEffect && animates(model)) || BandFrameGenerator.timeline(fromHex: hex) != nil
+        if (!hasEffect && animates(model)) || BandTimelineCache.plays(hex)
             || (hasEffect && BandComposer.buzz(canonical) > 0) {
             fb.wantsAnimation = true
         }
@@ -1869,7 +1870,12 @@ extension VFDLabScreen {
         let line2: Int = line1 + VFDW.line
         let buttonsTop: Int = beside ? top + 22 : top + face + 2
 
-        smallFace(fb, c, faceTop, cache.leds(hex, ctx.time), size: face)
+        if BandDisplay.isSmooth && fb === ctx.fb {
+            // SETTINGS → BAND DISPLAY: SMOOTH: the smooth face over these cells too (no touches).
+            ctx.embed(id: VFDEmbedID.pinFace, c, faceTop, face, face, payload: hex)
+        } else {
+            smallFace(fb, c, faceTop, cache.leds(hex, ctx.time), size: face)
+        }
         if !hex.isEmpty && !cache.dark.contains(hex) {
             // The face plays.
             fb.wantsAnimation = true

@@ -1,15 +1,17 @@
 import SwiftUI
 
+/// Colours of the standard screens: those of the story skin in use (MMSkin; CLASSIC is the
+/// original look).
 enum MMTheme {
-    static let navy = Color(red: 6 / 255, green: 13 / 255, blue: 24 / 255)
-    static let panel = Color(red: 12 / 255, green: 30 / 255, blue: 54 / 255)
-    static let panelLine = Color(red: 30 / 255, green: 58 / 255, blue: 95 / 255)
-    static let cyan = Color(red: 92 / 255, green: 225 / 255, blue: 230 / 255)
-    static let cyanDim = Color(red: 42 / 255, green: 143 / 255, blue: 160 / 255)
-    static let amber = Color(red: 255 / 255, green: 184 / 255, blue: 28 / 255)
-    static let textPrimary = Color(red: 232 / 255, green: 244 / 255, blue: 255 / 255)
-    static let textDim = Color(red: 127 / 255, green: 163 / 255, blue: 196 / 255)
-    static let error = Color(red: 255 / 255, green: 107 / 255, blue: 107 / 255)
+    static var navy: Color { return MMSkin.palette.navy }
+    static var panel: Color { return MMSkin.palette.panel }
+    static var panelLine: Color { return MMSkin.palette.panelLine }
+    static var cyan: Color { return MMSkin.palette.cyan }
+    static var cyanDim: Color { return MMSkin.palette.cyanDim }
+    static var amber: Color { return MMSkin.palette.amber }
+    static var textPrimary: Color { return MMSkin.palette.textPrimary }
+    static var textDim: Color { return MMSkin.palette.textDim }
+    static var error: Color { return MMSkin.palette.error }
 
     static func techLabel(_ size: CGFloat = 10) -> Font {
         .system(size: size, weight: .regular, design: .monospaced)

@@ -52,6 +52,7 @@ private enum VFDLinkKeys {
     static let pocketNote: String = "Control Android from your pocket: BLE when close, WiFi hotspot + QR when Android is in your backpack."
     static let esp32Note: String = "Power on the MagicMaker ESP32. iPhone auto-connects and transmits through it while you keep scanning. No pairing needed."
     static let bleNote: String = "Put Android in BLE GATT / iPhone mode. iPhone auto-connects to the Android relay."
+    static let autoNote: String = "Auto: the iPhone links the ESP32 and the Android phone at the same time and transmits through the ESP32 whenever it is there, so both phones keep scanning. Without it the Android phone transmits. A link that drops is found again by itself."
     static let myPhoneLabel: String = "My Android phone"
     static let anyPhone: String = "Any phone"
     static let anyPhoneNote: String = "Links to any Android phone in BLE GATT mode. Tap to pick yours."
@@ -303,25 +304,34 @@ extension VFDLinkScreen {
         let vm: AppViewModel = ctx.vm
         var y: Int = VFDW.section(fb, L, c, top, w, "RELAY / LINK")
         y = linkStateLine(ctx, fb, c, y, w)
-        let backends: [RelayBackend] = RelayBackend.allCases
+        // AUTO, or one transmitter pinned. Both Bluetooth links stay up in every mode but WiFi.
+        let modes: [RelayMode] = RelayMode.allCases
         var labels: [String] = []
         var selected: Int = 0
         var i: Int = 0
-        for backend in backends {
-            labels.append(backend.label)
-            if backend == vm.relayBackend {
+        for mode in modes {
+            labels.append(mode.label)
+            if mode == vm.relayMode {
                 selected = i
             }
             i += 1
         }
         y = VFDW.options(fb, L, c, y, w, labels, selected: selected, label: "Backend",
                          onSelect: { (index: Int) -> Void in
-                             if index < 0 || index >= backends.count { return }
-                             let picked: RelayBackend = backends[index]
-                             if picked != vm.relayBackend {
-                                 vm.setRelayBackend(picked)
+                             if index < 0 || index >= modes.count { return }
+                             let picked: RelayMode = modes[index]
+                             if picked != vm.relayMode {
+                                 vm.setRelayMode(picked)
                              }
                          })
+        // One row per Bluetooth link, and which of them transmits right now and why.
+        if vm.relayMode.usesBleLinks {
+            let espRow: String = vm.esp32LinkRow
+            let androidRow: String = vm.androidLinkRow
+            y = infoRow(fb, c, y + 2, w, "ESP32", espRow, color: espRow.hasPrefix("LINKED") ? VFDInk.text : VFDInk.dim)
+            y = infoRow(fb, c, y, w, "ANDROID", androidRow, color: androidRow.hasPrefix("LINKED") ? VFDInk.text : VFDInk.dim)
+            y = VFDW.textBlock(fb, L, c, y + 1, w, vm.transmitViaLine, color: VFDInk.highlight)
+        }
         y = backendDetail(ctx, fb, L, c, y, w)
         y = statusRows(ctx, fb, c, y + 2, w)
         var actionLabels: [String] = ["Refresh"]
@@ -366,7 +376,7 @@ extension VFDLinkScreen {
     private static func backendDetail(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ c: Int, _ y: Int,
                                       _ w: Int) -> Int {
         let vm: AppViewModel = ctx.vm
-        switch vm.relayBackend {
+        switch vm.relayMode {
         case .androidWifi:
             let next: Int = VFDW.button(fb, L, c, y + 4, nil, "Scan Android QR", primary: true, action: {
                 VFDLinkScreen.openScanner(ctx)
@@ -377,8 +387,9 @@ extension VFDLinkScreen {
                               })
         case .esp32:
             return note(fb, L, c, y + 3, w, VFDLinkKeys.esp32Note)
-        case .androidBle:
-            let next: Int = note(fb, L, c, y + 3, w, VFDLinkKeys.bleNote)
+        case .auto, .androidBle:
+            let text: String = vm.relayMode == .auto ? VFDLinkKeys.autoNote : VFDLinkKeys.bleNote
+            let next: Int = note(fb, L, c, y + 3, w, text)
             let picked: String = vm.myAndroidPhone
             let shown: String = picked.isEmpty ? VFDLinkKeys.anyPhone : picked
             let after: Int = VFDW.field(fb, L, c, next + 2, w, VFDLinkKeys.myPhoneLabel, shown,
@@ -414,8 +425,8 @@ extension VFDLinkScreen {
         ctx.menu(title: VFDLinkKeys.myPhoneLabel, items: items)
     }
 
-    /// IPHONE, HINT, STATUS, EVENT, LIB SYNC, LIB, ANDROID, STORE, GATT (or ESP32, RADIO, BATTERY,
-    /// LINK).
+    /// IPHONE, HINT, STATUS, EVENT, LIB SYNC, LIB, PHONE, STORE, GATT (or BOARD, RADIO, BATTERY,
+    /// LINK). The ESP32 / ANDROID link rows are drawn under the selector (relayPanel).
     private static func statusRows(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ c: Int, _ top: Int, _ w: Int) -> Int {
         let vm: AppViewModel = ctx.vm
         let txStatus: String = ctx.tx.status
@@ -442,7 +453,7 @@ extension VFDLinkScreen {
             if s.status.isEmpty {
                 text = s.running ? "RUNNING" : "STOPPED"
             }
-            y = infoRow(fb, c, y, w, "ANDROID", text)
+            y = infoRow(fb, c, y, w, "PHONE", text)
             y = infoRow(fb, c, y, w, "STORE", "REV " + String(s.storeRevision))
             if s.relayLinked {
                 y = infoRow(fb, c, y, w, "GATT", "LINKED")
@@ -451,7 +462,7 @@ extension VFDLinkScreen {
         // The ESP32 (firmware 1.2+): the board, what it runs by itself, its battery (Heltec V3; ALARM
         // with LOW while the board warns of a low battery) and, from 1.5, its link with this iPhone.
         if vm.relayBackend == .esp32, let s = vm.androidRemote, s.proto != nil {
-            y = infoRow(fb, c, y, w, "ESP32", s.esp32DeviceText)
+            y = infoRow(fb, c, y, w, "BOARD", s.esp32DeviceText)
             y = infoRow(fb, c, y, w, "RADIO", s.esp32ProgramText)
             if let battery = s.esp32BatteryText {
                 let low: Bool = s.batteryLow && !s.charging

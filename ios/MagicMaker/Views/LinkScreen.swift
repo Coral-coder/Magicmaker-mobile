@@ -88,6 +88,7 @@ private struct LinkRelayPanel: View {
             MMSectionTitle("RELAY / LINK")
             linkState
             backendPicker
+            meshRows
             backendDetail
             statusRows
             actionButtons
@@ -113,8 +114,8 @@ private struct LinkRelayPanel: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
             Picker("Backend", selection: backendBinding) {
-                ForEach(RelayBackend.allCases) { backend in
-                    Text(backend.label).tag(backend)
+                ForEach(RelayMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -122,16 +123,39 @@ private struct LinkRelayPanel: View {
         }
     }
 
-    private var backendBinding: Binding<RelayBackend> {
+    /// AUTO, or one transmitter pinned. Both Bluetooth links stay up in every mode but WiFi.
+    private var backendBinding: Binding<RelayMode> {
         Binding(
-            get: { vm.relayBackend },
-            set: { backend in vm.setRelayBackend(backend) }
+            get: { vm.relayMode },
+            set: { mode in vm.setRelayMode(mode) }
         )
+    }
+
+    /// One row per Bluetooth link, and which of them transmits right now and why.
+    @ViewBuilder
+    private var meshRows: some View {
+        if vm.relayMode.usesBleLinks {
+            VStack(alignment: .leading, spacing: 4) {
+                LinkInfoRow("ESP32", vm.esp32LinkRow, color: meshRowColor(vm.esp32LinkRow))
+                LinkInfoRow("ANDROID", vm.androidLinkRow, color: meshRowColor(vm.androidLinkRow))
+                Text(vm.transmitViaLine.uppercased())
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(MMTheme.cyan)
+                    .lineLimit(3)
+            }
+        }
+    }
+
+    private func meshRowColor(_ row: String) -> Color {
+        return row.hasPrefix("LINKED") ? MMTheme.textPrimary : MMTheme.textDim
     }
 
     @ViewBuilder
     private var backendDetail: some View {
-        switch vm.relayBackend {
+        switch vm.relayMode {
+        case .auto:
+            noteText("Auto: the iPhone links the ESP32 and the Android phone at the same time and transmits through the ESP32 whenever it is there, so both phones keep scanning. Without it the Android phone transmits. A link that drops is found again by itself.")
+            myAndroidPhonePicker
         case .androidWifi:
             wifiPairing
         case .esp32:
@@ -235,7 +259,7 @@ private struct LinkRelayPanel: View {
     @ViewBuilder
     private var androidRows: some View {
         if vm.relayBackend != .esp32, let s = vm.androidRemote {
-            LinkInfoRow("ANDROID", androidStatusText(s))
+            LinkInfoRow("PHONE", androidStatusText(s))
             LinkInfoRow("STORE", "REV \(s.storeRevision)")
             if s.relayLinked {
                 LinkInfoRow("GATT", "LINKED")
@@ -249,7 +273,7 @@ private struct LinkRelayPanel: View {
     @ViewBuilder
     private var esp32Rows: some View {
         if vm.relayBackend == .esp32, let s = vm.androidRemote, s.proto != nil {
-            LinkInfoRow("ESP32", s.esp32DeviceText)
+            LinkInfoRow("BOARD", s.esp32DeviceText)
             LinkInfoRow("RADIO", s.esp32ProgramText)
             if let battery = s.esp32BatteryText {
                 LinkInfoRow("BATTERY", battery, color: s.batteryLow && !s.charging ? MMTheme.amber : MMTheme.textPrimary)

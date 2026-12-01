@@ -64,6 +64,8 @@ enum VFDEmbedID {
     /// The smooth band face (BandFaceView) at the top of the Lab; `payload` is the packet hex.
     /// Takes no touches: the grid under it keeps the face's tap and hold.
     static let bandFace: String = "lab.face"
+    /// The smooth band face of the Lab's pinned bar; `payload` is the packet hex. No touches.
+    static let pinFace: String = "lab.pinface"
 }
 
 /// One SwiftUI view over the grid for the frame on screen: where it is in the display view's
@@ -314,33 +316,38 @@ struct VFDEmbedHost: View {
         if embed.id == VFDEmbedID.map {
             MapPanel(style: .bare)
         } else if embed.id == VFDEmbedID.bandFace {
-            VFDBandFaceEmbed(hex: embed.payload)
+            VFDBandFaceEmbed(hex: embed.payload, gapMs: 800)
+        } else if embed.id == VFDEmbedID.pinFace {
+            VFDBandFaceEmbed(hex: embed.payload, gapMs: 600)
         } else {
             Color.clear
         }
     }
 }
 
-/// The smooth band face (BandFaceView, in the style of SETTINGS → BAND PREVIEW) playing `hex` on a
-/// loop, in step with the dot-matrix face it stands in for (VFDColors.bandLEDs: the effect, then
-/// 0.8 s dark).
+/// The Standard theme's smooth band face (BandFaceView's puck: SETTINGS → BAND DISPLAY: SMOOTH)
+/// playing `hex` on a loop, in step with the dot-matrix face it stands in for (the effect, then
+/// `gapMs` dark). Always the smooth puck, never a BAND PREVIEW style: drawn in such a style it
+/// was the same picture as the cells under it, so the smooth choice looked like no change.
 @MainActor
 struct VFDBandFaceEmbed: View {
     let hex: String
+    let gapMs: Int
     private let timeline: BandTimeline?
 
-    init(hex: String) {
+    init(hex: String, gapMs: Int = 800) {
         self.hex = hex
-        self.timeline = BandFrameGenerator.timeline(fromHex: hex)
+        self.gapMs = gapMs
+        self.timeline = BandTimelineCache.timeline(hex)
     }
 
     var body: some View {
-        let loop: Double = Double(max(1, (timeline?.totalMs ?? 0) + 800))
+        let loop: Double = Double(max(1, (timeline?.totalMs ?? 0) + max(0, gapMs)))
         return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let seconds: Double = context.date.timeIntervalSinceReferenceDate
             let ms: Int = Int((seconds * 1000).truncatingRemainder(dividingBy: loop).magnitude)
             let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
-            BandFaceView(leds: leds, spill: false)
+            BandFaceView(leds: leds, spill: false, classic: true)
         }
         .background(Color.black)
     }

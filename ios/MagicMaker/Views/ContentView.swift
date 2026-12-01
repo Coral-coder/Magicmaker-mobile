@@ -100,18 +100,23 @@ struct ContentView: View {
     private var standardContent: some View {
         VStack(spacing: 0) {
             TelemetryBar()
+            MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMScrollTabBar(
+            MMGridTabBar(
                 selection: $tab,
                 tabs: MainTab.allCases,
-                title: { $0.title },
-                icon: { $0.icon }
+                columns: 5,
+                title: { (item: MainTab) -> String in item.title },
+                icon: { (item: MainTab) -> String in item.icon }
             )
         }
+        // A story skin changes every colour: rebuild the screens so all of them re-read it.
+        .id(vfdSettings.skin)
+        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
     }
 
     @ViewBuilder

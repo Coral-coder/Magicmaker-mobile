@@ -55,21 +55,11 @@ final class AppViewModel: ObservableObject {
         coordinator.onAutoResponse = { [weak self] label, _ in
             Task { @MainActor in self?.statusMessage = "Auto-response → \(label)" }
         }
-        coordinator.onRelayCommandReady = { [weak self] in
-            Task { @MainActor in
-                // A new link may be to an updated relay.
-                self?.relayLacksRawBurst = false
-                // The ESP32 keeps its settings in RAM only: they are checked again on every link.
-                self?.esp32SettingsPushed = false
-                // A board that was powered off from here has been turned on again (RST).
-                self?.esp32PoweredOff = false
-                // RADIO SLEEP is read again from this link's STATUS (a restart for it is over).
-                self?.resetEsp32RadioSleep()
-                self?.refreshAndroidCatalog()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self?.refreshAndroidRemote()
-                }
-            }
+        coordinator.onRelayLinkReady = { [weak self] kind in
+            Task { @MainActor in self?.relayLinkReady(kind) }
+        }
+        coordinator.onRelayLinkDown = { [weak self] kind in
+            Task { @MainActor in self?.relayLinkDown(kind) }
         }
         coordinator.onCatalogReceived = { [weak self] json in
             Task { @MainActor in
@@ -170,12 +160,8 @@ final class AppViewModel: ObservableObject {
                 completion(false)
                 return
             }
-            // The ESP32 clamps a TX write to 60...12000 ms (0 means its default for the packet).
-            let esp32: Bool = self.relayBackend == .esp32
-            let onAirMs: Int = esp32 ? max(durationMs, 60) : durationMs
-            // The ESP32 replaces what it has on air with the newest write, so a send the TX
-            // engine cut short (relayTakesNewestSend) is superseded rather than waited for.
-            self.ble.send(hex: hex, durationMs: onAirMs, supersede: esp32, onComplete: completion)
+            // Through the link the transmit router picks, retried once through the other one.
+            self.routedSend(hex: hex, durationMs: durationMs, completion: completion)
         }
         tx.radioBurst = { [weak self] hex, durationMs, completion in
             guard let self else {
@@ -232,6 +218,8 @@ final class AppViewModel: ObservableObject {
         }
         let ms: Int = min(max(durationMs, 60), 10_000)
         let params: [String: Any] = ["hex": hex, "durationMs": ms]
+        // Our own packet from now on (no wake ping: a raw burst is the packet alone).
+        BleTransmitter.noteOnAir(hex: hex, durationMs: ms, link: relayBackend.link, central: ble.bleCentral, wake: false)
         remote.sendCommand("raw_burst", params: params, central: ble.bleCentral) { [weak self] ok in
             Task { @MainActor in
                 guard let self else {
@@ -385,11 +373,13 @@ final class AppViewModel: ObservableObject {
     func bootstrapAfterLaunch() {
         _ = ble
         // Before Bluetooth starts, so the first link's OTA characteristic is seen.
-        firmware.attach(to: ble.bleCentral.relayGatt)
+        // Always the ESP32 link, whichever link transmits: only the board takes firmware.
+        firmware.attach(to: ble.bleCentral.espGatt)
         firmware.catalog.loadIfNeeded()
         loadNewWandNames()
         loadCachedCatalog()          // reuse the saved library so we don't re-pull it every launch
         ble.activateBluetooth()
+        startRouterTimer()
         refreshRelayStatus()
         refreshAndroidRemote()
         location.start()             // each captured packet is tagged with where it was heard
@@ -484,6 +474,10 @@ final class AppViewModel: ObservableObject {
     }
 
     var remoteLinkHint: String {
+        // AUTO with neither link up: both are being looked for, nothing to tap.
+        if relayMode == .auto, !relayCommandReady, !esp32PoweredOff, !esp32RadioSleepRestarting {
+            return "Auto: looking for the ESP32 and the Android phone…"
+        }
         switch relayBackend {
         case .esp32:
             if esp32FirmwareOutdated { return "Reflash the ESP32 — its firmware has no chip-side loops." }
@@ -512,20 +506,13 @@ final class AppViewModel: ObservableObject {
         scan.handleHeard(hex: hex, rssi: rssi, address: address)
     }
 
-    /// True for a packet the linked relay is broadcasting for this iPhone. An Android phone
-    /// never hears its own broadcasts and pauses its scan for a whole replay; here the relay
-    /// is a second radio, so its output would be learned, logged and answered as if heard.
+    /// True for a packet that is one of our own transmissions: one this iPhone handed to a relay
+    /// (noted where it leaves, with the hex that is really on air and for the time it is), a loop
+    /// or keep-awake stream a relay runs for us, or one the Android phone reports it sent itself.
+    /// Every relay is a second radio, so the scan hears them all; RecentTx keeps them out of the
+    /// store, the log and the auto-responder, whether or not a send is in progress.
     private func isRelayEcho(_ hex: String) -> Bool {
-        if tx.replayActive { return true }
-        let sending: Bool = tx.isTransmitting
-        if !sending && !keepAwakeActive { return false }
-        let canonical = HexUtils.canonicalHex(hex)
-        if keepAwakeActive && canonical == keepAwakeHex { return true }
-        if sending {
-            // The packet on air, or the wake ping the relay sends ahead of it.
-            return canonical == tx.lastTransmitHex || canonical == PacketBuilder.wakeupPing
-        }
-        return false
+        return RecentTx.shared.matches(hex: hex, nowMs: RecentTx.nowMs())
     }
 
     func ensureRelayLink() {
@@ -597,53 +584,420 @@ final class AppViewModel: ObservableObject {
     func setMyAndroidPhone(_ name: String) {
         MyAndroidPhone.name = name
         myAndroidPhone = MyAndroidPhone.name
-        guard relayBackend == .androidBle else { return }
-        androidRemote = nil
-        relaySettingsPushed = false
+        guard relayMode.usesBleLinks else { return }
+        // Only the Android link is dropped; the ESP32 link stays as it is.
+        if relayBackend == .androidBle {
+            androidRemote = nil
+            relaySettingsPushed = false
+        } else if standbyRemote != nil {
+            standbyRemote = nil
+        }
         if let manager = ble.bleCentral.activateIfNeeded() {
-            ble.bleCentral.relayGatt.resetForRetry(central: manager)
+            ble.bleCentral.androidGatt.resetForRetry(central: manager)
         }
         reconnectRelay()
     }
 
-    func setRelayBackend(_ backend: RelayBackend) {
-        // Read before saving: afterwards both hold the new value.
-        let previous: RelayBackend = RelayBackend.load()
-        let changed: Bool = backend != previous
-        // The ESP32 keeps running a keep-awake stream or loop by itself after the switch.
-        let esp32LeftRunning: Bool = changed && previous == .esp32
-            && (keepAwakeActive || tx.txLoopEnabled || tx.starlightLoopEnabled)
-        relayBackend = backend
-        RelayBackend.save(backend)
-        if changed {
-            androidRemote = nil
-            relaySettingsPushed = false
-            relayLacksRawBurst = false
-            pendingEsp32Commands = []
-            esp32SettingsPushed = false
-            esp32FirmwareOutdated = false
-            esp32StatusMisses = 0
-            esp32PoweredOff = false
-            resetEsp32RadioSleep()
-            if keepAwakeActive { keepAwakeActive = false }
-            // A link to the other relay would keep taking every send and command: drop it so
-            // discovery starts over for the selected backend.
-            if let manager = ble.bleCentral.activateIfNeeded() {
-                ble.bleCentral.relayGatt.resetForRetry(central: manager)
-            }
-            // The ESP32 runs the TX and wand loops itself; every other relay takes them from
-            // this iPhone's timers.
-            if previous == .esp32 { tx.clearRelayLoops() }
-            if backend == .esp32 { tx.handOverLoopsToRelay() }
+    // MARK: - Two links and the transmit router
+    //
+    // The iPhone holds the ESP32 link and the Android link at the same time (BleCentral.espGatt /
+    // androidGatt). `relayMode` is what LINK's selector picks; `relayBackend` stays the backend
+    // sends go through right now, so every `relayBackend == .esp32` check in the app keeps its
+    // meaning. In AUTO the router (Core/TransmitRouter) moves `relayBackend` between the two.
+
+    /// LINK's selector: AUTO, or one transmitter pinned.
+    @Published private(set) var relayMode: RelayMode = RelayMode.load()
+    /// The last status of the link kept up beside the one that transmits (nil without one).
+    @Published private(set) var standbyRemote: AndroidRemoteStatus?
+    /// "TRANSMITTING VIA: ESP32 — preferred, both phones keep scanning" (LINK).
+    @Published private(set) var transmitViaLine: String = ""
+    private var router = TransmitRouter()
+    private var routerTimer: Timer?
+    /// The ESP32 was out of reach when sends moved away from it with a loop or keep-awake running
+    /// on the chip: it is told to stop once it links again, so nothing runs twice.
+    private var esp32StopOwed = false
+    /// The packets the ESP32 reports it sends by itself (loops, keep-awake); the Android phone is
+    /// told about them while they run.
+    private var esp32StandingHexes: [String] = []
+    private var lastStandingNoticeMs: Int64 = 0
+
+    /// The ESP32's last status, whichever role its link has.
+    var esp32LinkStatus: AndroidRemoteStatus? {
+        switch relayBackend {
+        case .esp32: return relayGattReady ? androidRemote : nil
+        case .androidBle: return standbyRemote
+        case .androidWifi: return nil
         }
-        if !backend.usesWifiRelay {
-            androidLivePackets = []
+    }
+
+    /// The Android phone's last status, whichever role its link has (the hotspot included).
+    var androidLinkStatus: AndroidRemoteStatus? {
+        switch relayBackend {
+        case .esp32: return standbyRemote
+        case .androidBle, .androidWifi: return androidRemote
+        }
+    }
+
+    /// LINK → ESP32 row: "LINKED · 82% · ~9H 40M LEFT" / "LINKING…" / "SEARCHING…".
+    var esp32LinkRow: String {
+        let gatt = ble.bleCentral.espGatt
+        let linked: Bool = gatt.isCommandReady
+        let battery: String? = linked ? esp32LinkStatus?.esp32BatteryText : nil
+        return TransmitRouter.esp32Row(wanted: relayMode.usesBleLinks, linked: linked, linking: gatt.isLinkInProgress, battery: battery)
+    }
+
+    /// LINK → ANDROID row: "LINKED · SCANNING · <phone name>" / "SEARCHING…".
+    var androidLinkRow: String {
+        let gatt = ble.bleCentral.androidGatt
+        let linked: Bool = gatt.isCommandReady
+        var name: String = ""
+        if linked {
+            if let id = gatt.relayIdentifier, let known = MyAndroidPhone.known[id.uuidString] {
+                name = known
+            } else {
+                name = gatt.relayName ?? ""
+            }
+        }
+        let scanning: Bool? = linked ? androidLinkStatus?.scanActive : nil
+        return TransmitRouter.androidRow(wanted: relayMode.usesBleLinks, linked: linked, linking: gatt.isLinkInProgress, scanning: scanning, name: name)
+    }
+
+    private func routerInputs() -> TransmitRouter.Inputs {
+        let central = ble.bleCentral
+        var esp = TransmitRouter.LinkState(ready: central.espGatt.isCommandReady)
+        if esp32PoweredOff {
+            esp.blocked = true
+            esp.blockedReason = "ESP32 powering off"
+        }
+        let android = TransmitRouter.LinkState(ready: central.androidGatt.isCommandReady)
+        let current: RelayLinkKind = relayBackend.link ?? .android
+        return TransmitRouter.Inputs(mode: relayMode, esp32: esp, android: android, current: current)
+    }
+
+    /// Asks the router which link transmits and moves there when it is another one. `urgent`: a
+    /// packet is about to go out. While a firmware update or a RADIO SLEEP restart has the ESP32,
+    /// AUTO stays where it is (the board's link drops and comes back as part of both).
+    @discardableResult
+    private func evaluateRouter(urgent: Bool = false) -> TransmitRouter.Decision {
+        let decision: TransmitRouter.Decision = router.decide(routerInputs(), nowMs: RecentTx.nowMs(), urgent: urgent)
+        let line: String = TransmitRouter.viaLine(decision)
+        if transmitViaLine != line { transmitViaLine = line }
+        guard relayMode.usesBleLinks, let link = decision.link else { return decision }
+        let target: RelayBackend = RelayBackend(link: link)
+        if target == relayBackend { return decision }
+        if relayMode == .auto && (firmware.isBusy || esp32RadioSleepRestarting) { return decision }
+        switchTransmitBackend(to: target, why: decision.reason)
+        return decision
+    }
+
+    /// One send through the link the router picks. In AUTO a send the link did not take is tried
+    /// once more through the other link when that one is up (a duplicate is harmless: the band's
+    /// repeat guard). Each attempt that really leaves is noted as ours in BleTransmitter.transmit.
+    private func routedSend(hex: String, durationMs: Int, completion: @escaping (Bool) -> Void) {
+        if relayMode.usesBleLinks { evaluateRouter(urgent: true) }
+        let backend: RelayBackend = relayBackend
+        // The ESP32 clamps a TX write to 60...12000 ms (0 means its default for the packet).
+        let esp32: Bool = backend == .esp32
+        let onAirMs: Int = esp32 ? max(durationMs, 60) : durationMs
+        // The ESP32 replaces what it has on air with the newest write, so a send the TX
+        // engine cut short (relayTakesNewestSend) is superseded rather than waited for.
+        guard let link = backend.link else {
+            ble.send(hex: hex, durationMs: onAirMs, supersede: false, onComplete: completion)
+            return
+        }
+        // Refused because another send is still on air: that says nothing about the link.
+        let busy: Bool = ble.isSendInProgress && !esp32
+        ble.send(hex: hex, durationMs: onAirMs, supersede: esp32, via: link, onComplete: { [weak self] ok in
+            Task { @MainActor in
+                guard let self else {
+                    completion(ok)
+                    return
+                }
+                if ok {
+                    self.router.noteSend(link: link, ok: true, nowMs: RecentTx.nowMs())
+                    completion(true)
+                    return
+                }
+                if busy {
+                    completion(false)
+                    return
+                }
+                self.router.noteSend(link: link, ok: false, nowMs: RecentTx.nowMs())
+                let retry: RelayLinkKind? = self.router.retryLink(after: link, self.routerInputs())
+                self.evaluateRouter(urgent: true)
+                guard let retry, self.relayBackend.link == retry else {
+                    completion(false)
+                    return
+                }
+                self.statusMessage = "\(link.label) did not take the packet — sending through \(retry.label)"
+                let retryEsp32: Bool = retry == .esp32
+                let retryMs: Int = retryEsp32 ? max(durationMs, 60) : durationMs
+                self.ble.send(hex: hex, durationMs: retryMs, supersede: retryEsp32, via: retry, onComplete: { [weak self] again in
+                    Task { @MainActor in
+                        self?.router.noteSend(link: retry, ok: again, nowMs: RecentTx.nowMs())
+                        completion(again)
+                    }
+                })
+            }
+        })
+    }
+
+    /// A packet handed to the transmit link as a `transmit` command (the relay picks the burst):
+    /// noted as ours for the burst this iPhone is set to.
+    private func noteCommandedSend(_ hex: String) {
+        if relayMode.usesBleLinks { evaluateRouter(urgent: true) }
+        let canonical: String = HexUtils.canonicalHex(hex)
+        let ms: Int = HexUtils.isStarlightPacket(canonical) ? store.getStarlightBurstMs() : store.getCommandBurstMs()
+        BleTransmitter.noteOnAir(hex: canonical, durationMs: ms, link: relayBackend.link, central: ble.bleCentral)
+    }
+
+    /// What a relay reports it is sending by itself (loops, keep-awake) is ours for as long as
+    /// it is listed. A status with `proto` is the ESP32's.
+    private func noteRelayPrograms(_ s: AndroidRemoteStatus) {
+        let fromEsp32: Bool = s.proto != nil
+        let hexes: [String] = TransmitRouter.standingHexes(
+            keepAwake: s.keepAwake ?? false,
+            keepAwakeHex: s.keepAwakeHex,
+            txLoop: s.txLoopEnabled,
+            txLoopHex: s.txLoopHex,
+            wandLoop: s.starlightLoopEnabled,
+            wandLoopHex: s.starlightLoopHex
+        )
+        RecentTx.shared.setStanding(source: fromEsp32 ? "esp32" : "android", hexes: hexes, nowMs: RecentTx.nowMs())
+        if fromEsp32 { esp32StandingHexes = hexes }
+    }
+
+    /// The keep-awake ping this iPhone asked a relay to stream is ours while the switch is on
+    /// (an Android relay's status does not list the ping itself).
+    private func refreshOwnStanding() {
+        let hexes: [String] = keepAwakeActive ? [keepAwakeHex] : []
+        RecentTx.shared.setStanding(source: "keepawake", hexes: hexes, nowMs: RecentTx.nowMs())
+    }
+
+    private func startRouterTimer() {
+        if routerTimer != nil { return }
+        routerTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.routerTick()
+            }
+        }
+        evaluateRouter()
+    }
+
+    /// Every 2 s, whatever screen is up: the router looks again (a link came back, a hold ran
+    /// out), the link beside the transmitting one is read, and the Android phone is kept told
+    /// about what the ESP32 sends by itself.
+    private func routerTick() {
+        evaluateRouter()
+        refreshOwnStanding()
+        pollStandbyLink()
+        noticeEsp32Programs()
+    }
+
+    /// Reads the status of the link that is up beside the transmitting one: the Android phone's
+    /// scan state and own transmissions while the ESP32 transmits, the ESP32's battery while the
+    /// Android phone does.
+    private func pollStandbyLink() {
+        guard relayMode.usesBleLinks, let active = relayBackend.link else {
+            if standbyRemote != nil { standbyRemote = nil }
+            return
+        }
+        let kind: RelayLinkKind = active.other
+        let gatt = ble.bleCentral.gatt(kind)
+        guard gatt.isCommandReady else {
+            if standbyRemote != nil { standbyRemote = nil }
+            return
+        }
+        if gatt.hasGattWorkQueued { return }
+        if kind == .android && isCatalogSyncInFlight { return }
+        gatt.readRemoteStatus { [weak self] status in
+            Task { @MainActor in
+                guard let self, let status else { return }
+                // The roles changed while the read was on its way.
+                guard self.relayBackend.link == active else { return }
+                if self.standbyRemote != status { self.standbyRemote = status }
+                self.noteRelayPrograms(status)
+                switch kind {
+                case .android:
+                    let catalogMissing: Bool = self.androidCatalog?.transmitPresets.isEmpty ?? true
+                    if status.storeRevision != self.lastCatalogRevision || catalogMissing {
+                        self.refreshAndroidCatalog()
+                    }
+                case .esp32:
+                    if self.esp32StopOwed {
+                        self.esp32StopOwed = false
+                        let running: Bool = (status.keepAwake ?? false) || status.txLoopEnabled || status.starlightLoopEnabled
+                        if running { self.stopEsp32Programs() }
+                    }
+                }
+            }
+        }
+    }
+
+    /// While the ESP32 runs a loop or keep-awake by itself, the Android phone is told every 4 s
+    /// that those packets are ours for the next 8 s, so its scan does not store them.
+    private func noticeEsp32Programs() {
+        if esp32StandingHexes.isEmpty { return }
+        let android = ble.bleCentral.androidGatt
+        guard android.isCommandReady else { return }
+        let now: Int64 = RecentTx.nowMs()
+        if now - lastStandingNoticeMs < 4_000 { return }
+        lastStandingNoticeMs = now
+        for hex in esp32StandingHexes {
+            android.sendTxNotice(hex: hex, durationMs: 8_000, source: "esp32")
+        }
+    }
+
+    /// Tells the ESP32 to stop whatever it runs by itself, over its own link, whichever link
+    /// transmits. Nothing is sent when it takes no commands.
+    private func stopEsp32Programs() {
+        let gatt = ble.bleCentral.espGatt
+        guard gatt.isCommandReady else { return }
+        let bodies: [[String: Any]] = [
+            ["action": "keep_awake", "enabled": false, "hex": keepAwakeHex],
+            ["action": "set_tx_loop", "enabled": false],
+            ["action": "set_starlight_loop", "enabled": false]
+        ]
+        for body in bodies {
+            let kind: String = body["action"] as? String ?? ""
+            gatt.sendRemoteCommandJson(body, coalesceKind: kind) { _ in }
+        }
+    }
+
+    private func relayLinkReady(_ kind: RelayLinkKind) {
+        switch kind {
+        case .esp32:
+            // The ESP32 keeps its settings in RAM only: they are checked again on every link.
+            esp32SettingsPushed = false
+            // A board that was powered off from here has been turned on again (RST).
+            esp32PoweredOff = false
+            // RADIO SLEEP is read again from this link's STATUS (a restart for it is over).
+            resetEsp32RadioSleep()
+        case .android:
+            relaySettingsPushed = false
+        }
+        // A new link may be to an updated relay.
+        if relayBackend.link == kind { relayLacksRawBurst = false }
+        evaluateRouter()
+        // Only runs with the Android link up.
+        refreshAndroidCatalog()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refreshAndroidRemote()
+            self?.pollStandbyLink()
+        }
+    }
+
+    private func relayLinkDown(_ kind: RelayLinkKind) {
+        if relayBackend.link != kind, standbyRemote != nil { standbyRemote = nil }
+        evaluateRouter()
+        refreshRelayStatus()
+    }
+
+    /// LINK's selector. AUTO lets the router pick between the ESP32 and the Android phone; the
+    /// other modes pin one transmitter. Both Bluetooth links stay up in every mode but WiFi.
+    func setRelayMode(_ mode: RelayMode) {
+        relayMode = mode
+        RelayMode.save(mode)
+        if let pinned = mode.pinnedBackend {
+            switchTransmitBackend(to: pinned, why: "pinned")
+        } else {
+            // Out of the hotspot: a Bluetooth link transmits again, the router says which.
+            if relayBackend.usesWifiRelay {
+                switchTransmitBackend(to: .androidBle, why: "auto")
+            }
+            evaluateRouter(urgent: true)
         }
         ble.reconnectRelay()
         refreshRelayStatus()
-        statusMessage = esp32LeftRunning
-            ? "Relay: \(backend.label) — the ESP32 keeps running its keep-awake or loop until it relinks or is power-cycled"
-            : "Relay: \(backend.label)"
+        evaluateRouter()
+        if mode == .auto {
+            statusMessage = "Relay: Auto — " + relayBackend.label + " transmits now"
+        }
+        updateBackgroundKeepAlive()
+    }
+
+    /// Pins one transmitter (the selector before AUTO existed; the hotspot pairing uses it).
+    func setRelayBackend(_ backend: RelayBackend) {
+        switch backend {
+        case .esp32: setRelayMode(.esp32)
+        case .androidBle: setRelayMode(.androidBle)
+        case .androidWifi: setRelayMode(.androidWifi)
+        }
+    }
+
+    /// Sends go through `backend` from now on: the user pinned it, or the router moved. Neither
+    /// Bluetooth link is dropped for it (only the hotspot does without them). What the previous
+    /// transmitter ran by itself is handed over, so nothing runs twice and nothing stops: the
+    /// ESP32 times loops and keep-awake on the chip, every other relay takes loops from this
+    /// iPhone's timers and streams keep-awake itself.
+    private func switchTransmitBackend(to backend: RelayBackend, why: String) {
+        // Read before saving: afterwards both hold the new value.
+        let previous: RelayBackend = RelayBackend.load()
+        if backend == previous {
+            if relayBackend != backend { relayBackend = backend }
+            return
+        }
+        let central = ble.bleCentral
+        let awake: Bool = keepAwakeActive
+        let awakeHex: String = keepAwakeHex
+        let chipLoops: Bool = previous == .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled)
+        var esp32LeftRunning: Bool = false
+        // First, while commands still go to the previous transmitter: it stops its own programs.
+        if previous == .esp32 {
+            pendingEsp32Commands = []
+            if awake || chipLoops {
+                if central.espGatt.isCommandReady {
+                    stopEsp32Programs()
+                } else {
+                    // Out of reach: it keeps running until it links again and is told.
+                    esp32StopOwed = true
+                    esp32LeftRunning = true
+                }
+            }
+        } else if awake {
+            remote.sendCommand("keep_awake", params: ["enabled": false, "hex": awakeHex], central: central) { _ in }
+        }
+
+        relayBackend = backend
+        RelayBackend.save(backend)
+
+        let wifiInvolved: Bool = previous.usesWifiRelay || backend.usesWifiRelay
+        // The two links swap roles, and their last statuses with them.
+        let transmitStatus: AndroidRemoteStatus? = androidRemote
+        androidRemote = wifiInvolved ? nil : standbyRemote
+        standbyRemote = wifiInvolved ? nil : transmitStatus
+        relaySettingsPushed = false
+        relayLacksRawBurst = false
+        esp32SettingsPushed = false
+        esp32FirmwareOutdated = false
+        esp32StatusMisses = 0
+        if backend == .esp32 { esp32StopOwed = false }
+        if wifiInvolved {
+            esp32PoweredOff = false
+            resetEsp32RadioSleep()
+            androidLivePackets = []
+            // The hotspot uses no Bluetooth link; coming back from it, discovery starts clean.
+            if let manager = central.activateIfNeeded() {
+                central.espGatt.resetForRetry(central: manager)
+                central.androidGatt.resetForRetry(central: manager)
+            }
+        }
+
+        // Loops: the ESP32 runs them on the chip, every other relay takes them from this
+        // iPhone's timers (`relayRunsLoops` already reads the new backend).
+        if previous == .esp32 { tx.takeLoopsFromRelay() }
+        if backend == .esp32 { tx.handOverLoopsToRelay() }
+        // Keep-awake: started again on the new transmitter (a loop handed to the chip ends it).
+        if awake && keepAwakeActive {
+            setKeepAwake(true, hex: awakeHex)
+        }
+
+        if esp32LeftRunning {
+            statusMessage = "Transmitting via \(backend.label) — the ESP32 is told to stop its loop or keep-awake when it links again"
+        } else {
+            statusMessage = "Transmitting via \(backend.label) — \(why)"
+        }
+        refreshRelayStatus()
         updateBackgroundKeepAlive()
     }
 
@@ -697,15 +1051,22 @@ final class AppViewModel: ObservableObject {
     }
 
     func refreshAndroidRemote() {
-        let skipGattPoll = isCatalogSyncInFlight || ble.bleCentral.relayGatt.hasGattWorkQueued
+        // The Android link is busy with a library sync or queued work; the transmit link is that
+        // same link unless the ESP32 transmits (its queue is its own, and no sync runs over it).
+        let androidBusy: Bool = isCatalogSyncInFlight || ble.bleCentral.androidGatt.hasGattWorkQueued
+        let skipGattPoll: Bool = relayBackend == .esp32 ? ble.bleCentral.espGatt.hasGattWorkQueued : androidBusy
         // A skipped GATT poll reads nothing, so the last status stays on LINK until the next one.
-        if skipGattPoll && !relayBackend.usesWifiRelay { return }
+        if skipGattPoll && !relayBackend.usesWifiRelay {
+            refreshAndroidLiveFeed(androidBusy: androidBusy)
+            return
+        }
         remote.refreshStatus(central: skipGattPoll ? nil : ble.bleCentral) { [weak self] status in
             Task { @MainActor in
                 // STATUS can serve a command reply instead of the status (nil here); keep the
                 // last status while the BLE link is up. WiFi, or a link that is down, clears it.
                 if let status {
                     self?.androidRemote = status
+                    self?.noteRelayPrograms(status)
                 } else if self?.relayBackend == .androidWifi || self?.relayGattReady != true {
                     self?.noteEsp32LinkLost()
                     self?.androidRemote = nil
@@ -731,8 +1092,14 @@ final class AppViewModel: ObservableObject {
                 }
             }
         }
-        // The ESP32 does not scan, so it has no live feed.
-        if skipGattPoll || relayBackend == .esp32 { return }
+        refreshAndroidLiveFeed(androidBusy: androidBusy)
+    }
+
+    /// The Android phone's live feed, always read from the Android link (or the hotspot): the
+    /// ESP32 does not scan, so while it transmits the feed still comes from the phone beside it.
+    private func refreshAndroidLiveFeed(androidBusy: Bool) {
+        if androidBusy { return }
+        if relayBackend == .esp32 && !ble.bleCentral.androidGatt.isCommandReady { return }
         remote.fetchLivePackets(central: ble.bleCentral) { [weak self] packets in
             Task { @MainActor in
                 self?.androidLivePackets = packets
@@ -905,7 +1272,16 @@ final class AppViewModel: ObservableObject {
         body["action"] = action
         // Each of these sets one state outright, so one still waiting for the link is replaced by
         // a newer one of its kind (quick colour taps while the wand loop runs cost one command).
-        ble.bleCentral.relayGatt.sendRemoteCommandJson(body, coalesceKind: action) { [weak self] json in
+        // The chip starts at once, before its next status lists the program: ours from now on.
+        if on, let hex = params["hex"] as? String, !hex.isEmpty {
+            let now: Int64 = RecentTx.nowMs()
+            RecentTx.shared.note(hex: hex, nowMs: now, durationMs: 6_000, source: "esp32")
+            if action == "set_tx_loop", RecentTx.takesWakeLead(hex) {
+                RecentTx.shared.note(hex: PacketBuilder.wakeupPing, nowMs: now, durationMs: 6_000, source: "esp32")
+            }
+            ble.bleCentral.androidGatt.sendTxNotice(hex: hex, durationMs: 6_000, source: "esp32")
+        }
+        ble.bleCentral.espGatt.sendRemoteCommandJson(body, coalesceKind: action) { [weak self] json in
             Task { @MainActor in
                 guard let self else { return }
                 let ok: Bool = json?["ok"] as? Bool == true
@@ -914,6 +1290,12 @@ final class AppViewModel: ObservableObject {
                 // (firmware 1.2+). Taking it saves a second long read of the link while a loop runs.
                 if let json, json["running"] != nil {
                     let status = AndroidRemoteStatus.parse(json)
+                    self.noteRelayPrograms(status)
+                    // The router may have moved to the Android phone while this was on its way.
+                    guard self.relayBackend == .esp32 else {
+                        self.standbyRemote = status
+                        return
+                    }
                     self.androidRemote = status
                     self.esp32StatusRead(status)
                 } else {
@@ -991,7 +1373,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         let body: [String: Any] = ["action": "set_low_cutoff", "mv": mv]
-        ble.bleCentral.relayGatt.sendRemoteCommandJson(body, coalesceKind: "set_low_cutoff") { [weak self] json in
+        ble.bleCentral.espGatt.sendRemoteCommandJson(body, coalesceKind: "set_low_cutoff") { [weak self] json in
             Task { @MainActor in
                 guard let self else { return }
                 guard let json else {
@@ -1045,7 +1427,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         let body: [String: Any] = ["action": "set_radio_sleep", "enabled": enabled]
-        ble.bleCentral.relayGatt.sendRemoteCommandJson(body, coalesceKind: "set_radio_sleep") { [weak self] json in
+        ble.bleCentral.espGatt.sendRemoteCommandJson(body, coalesceKind: "set_radio_sleep") { [weak self] json in
             Task { @MainActor in
                 guard let self else { return }
                 guard let json else {
@@ -1164,7 +1546,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         let body: [String: Any] = ["action": "power_off", "confirm": true]
-        ble.bleCentral.relayGatt.sendRemoteCommandJson(body) { [weak self] json in
+        ble.bleCentral.espGatt.sendRemoteCommandJson(body) { [weak self] json in
             Task { @MainActor in
                 guard let self else { return }
                 guard let json else {
@@ -1172,6 +1554,9 @@ final class AppViewModel: ObservableObject {
                     return
                 }
                 if json["ok"] as? Bool == true {
+                    // Off: whatever it ran has stopped, and the router leaves it.
+                    RecentTx.shared.setStanding(source: "esp32", hexes: [], nowMs: RecentTx.nowMs())
+                    self.esp32StandingHexes = []
                     self.esp32PoweredOff = true
                     // Taken in the second before a RADIO SLEEP restart: the board turns off instead.
                     self.endEsp32RadioSleepRestart()
@@ -1207,8 +1592,12 @@ final class AppViewModel: ObservableObject {
     func refreshAndroidCatalog(force: Bool = false) {
         // The ESP32 hosts no catalog, so never try to pull one over it — that would just fail and
         // spin. Rely on the persisted cache (synced once from Android) instead.
-        guard relayBackend != .esp32 else { return }
-        guard relayCommandReady || relayCatalogReady else { return }
+        // While the ESP32 transmits, the library still syncs over the Android link beside it.
+        if relayBackend == .esp32 {
+            guard ble.bleCentral.androidGatt.isCommandReady else { return }
+        } else {
+            guard relayCommandReady || relayCatalogReady else { return }
+        }
         guard !catalogFetchInFlight else { return }
         guard Date() >= catalogSyncCooldownUntil else { return }
         // A scanning relay changes its library every few seconds. With a catalog in hand,
@@ -1275,7 +1664,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private var relayCatalogReady: Bool {
-        ble.bleCentral.relayGatt.isCatalogReady
+        ble.bleCentral.androidGatt.isCatalogReady
     }
 
     private func applyAndroidCatalog(_ json: [String: Any]?) {
@@ -1285,7 +1674,8 @@ final class AppViewModel: ObservableObject {
 
     private     func applyAndroidCatalogFromParsed(_ catalog: AndroidRemoteCatalog) {
         androidCatalog = catalog
-        if let rev = androidRemote?.storeRevision, rev >= 0 {
+        // The Android phone's revision, whichever link transmits (the ESP32 has none).
+        if let rev = androidLinkStatus?.storeRevision, rev >= 0 {
             lastCatalogRevision = rev
         }
         if androidLabHex.isEmpty {
@@ -1359,8 +1749,8 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    /// Keep-awake runs on the relay (Android or ESP32): it pauses scanning there and streams a
-    /// wake/control ping; a send goes out for the command interval with no preamble, then the
+    /// Keep-awake runs on the relay (Android or ESP32): it streams a wake/control ping there (the
+    /// Android relay keeps scanning meanwhile); a send goes out for the command interval with no preamble, then the
     /// pings resume. iOS can't broadcast manufacturer data itself.
     @Published var keepAwakeActive = false
 
@@ -1377,6 +1767,7 @@ final class AppViewModel: ObservableObject {
         let pingHex = HexUtils.canonicalHex(hex)
         // The relay keeps its earlier ping when it is given one too short to be a packet.
         if pingHex.count >= 8 { keepAwakeHex = pingHex }
+        refreshOwnStanding()
         updateBackgroundKeepAlive()
         if relayBackend == .esp32 {
             // The ESP32 streams by itself, through phone disconnects; a refused command is put
@@ -1407,6 +1798,7 @@ final class AppViewModel: ObservableObject {
         if let idx = starlightDisplayIndex(for: hex) {
             applyWandDisplayColorIndex(idx)
         }
+        noteCommandedSend(hex)
         remote.sendCommand("transmit", params: ["hex": HexUtils.canonicalHex(hex)], central: ble.bleCentral) { [weak self] ok in
             Task { @MainActor in
                 self?.statusMessage = ok ? "TX → Android" : "Android TX failed"
@@ -1430,6 +1822,7 @@ final class AppViewModel: ObservableObject {
             return
         }
 
+        noteCommandedSend(preset.hex)
         remote.sendCommand("transmit", params: ["hex": HexUtils.canonicalHex(preset.hex)], central: ble.bleCentral) { [weak self] ok in
             Task { @MainActor in
                 self?.statusMessage = ok ? "Wand TX → Android" : "Android TX failed"

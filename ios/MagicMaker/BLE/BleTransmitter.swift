@@ -22,7 +22,12 @@ final class BleTransmitter {
 
     init(central: BleCentral) {
         self.central = central
-        central.relayGatt.onStatus = { [weak self] msg in
+        // Both links report: the one that transmits and the one kept up beside it.
+        central.espGatt.onStatus = { [weak self] msg in
+            guard RelayBackend.load().usesBleRelayLink else { return }
+            self?.onStatus?(msg)
+        }
+        central.androidGatt.onStatus = { [weak self] msg in
             guard RelayBackend.load().usesBleRelayLink else { return }
             self?.onStatus?(msg)
         }
@@ -82,12 +87,46 @@ final class BleTransmitter {
         transmit(hex: hex, durationMs: durationMs, onResult: { _ in onComplete() })
     }
 
-    /// The same send, reporting whether the relay took the packet.
-    func transmit(hex: String, durationMs: Double, onResult: @escaping (Bool) -> Void) {
+    /// The wake preamble the relays are set to (SETTINGS), as MagicStore reads it: how long a
+    /// relay's own wake ping runs ahead of a band command.
+    private static func wakeLeadMs() -> Int {
+        let value: Any? = UserDefaults.standard.object(forKey: "wakeup_preamble_ms")
+        var ms: Int = TransmitTiming.defaultWakeupPreludeMs
+        if let number = value as? NSNumber {
+            ms = number.intValue
+        } else if let text = value as? String, let parsed = Int(text) {
+            ms = parsed
+        }
+        return min(max(ms, TransmitTiming.minWakeupPreludeMs), TransmitTiming.maxWakeupPreludeMs)
+    }
+
+    /// Every packet this iPhone hands to a relay passes here on its way out, with the hex that
+    /// really goes on air: it is noted as our own (RecentTx), so the scan never stores or answers
+    /// it, and when the ESP32 sends it the Android phone is told first (`tx_notice`), so its scan
+    /// does not store it either. The notice goes to the other link and never holds up the send.
+    /// `wake`: the relay sends its wake ping ahead of a band command (false for a raw burst).
+    static func noteOnAir(hex: String, durationMs: Int, link: RelayLinkKind?, central: BleCentral, wake wakeAllowed: Bool = true) {
+        let lead: Int = wakeAllowed ? wakeLeadMs() : 0
+        let source: String = link?.rawValue ?? "wifi"
+        if link == .esp32, central.androidGatt.isCommandReady {
+            let wake: Bool = lead > 0 && RecentTx.takesWakeLead(hex)
+            let onAirMs: Int = max(durationMs, 0) + (wake ? lead : 0)
+            central.androidGatt.sendTxNotice(hex: hex, durationMs: onAirMs, source: "esp32")
+            if wake {
+                central.androidGatt.sendTxNotice(hex: PacketBuilder.wakeupPing, durationMs: onAirMs, source: "esp32")
+            }
+        }
+        RecentTx.shared.noteSend(hex: hex, nowMs: RecentTx.nowMs(), durationMs: durationMs, wakeLeadMs: lead, source: source)
+    }
+
+    /// The same send, reporting whether the relay took the packet. `via`: the Bluetooth link to
+    /// use; nil for the one sends go through right now.
+    func transmit(hex: String, durationMs: Double, via: RelayLinkKind? = nil, onResult: @escaping (Bool) -> Void) {
         relayBackend = RelayBackend.load()
 
         switch relayBackend {
         case .androidWifi:
+            BleTransmitter.noteOnAir(hex: hex, durationMs: Int(durationMs), link: nil, central: central)
             wifiRelay.transmit(hex: hex, durationMs: durationMs) { [weak self] success in
                 if !success {
                     self?.onStatus?("Transmit failed — join Android hotspot, verify IP on LINK")
@@ -95,15 +134,17 @@ final class BleTransmitter {
                 onResult(success)
             }
         case .androidBle, .esp32:
-            if !central.relayGatt.isReady {
-                let target: String = AndroidRelayGattClient.targetLabel(for: relayBackend)
-                onStatus?("Waiting for \(target) — tap Retry in Remote")
+            let link: RelayLinkKind = via ?? relayBackend.link ?? .android
+            if !central.gatt(link).isReady {
+                let target: String = AndroidRelayGattClient.targetLabel(for: RelayBackend(link: link))
+                onStatus?("Waiting for \(target) — looking for it")
                 central.reconnectRelay()
                 onResult(false)
                 return
             }
+            BleTransmitter.noteOnAir(hex: hex, durationMs: Int(durationMs), link: link, central: central)
             // The relay (Android or ESP32 firmware) adds the wakeup preamble for band packets.
-            central.transmitViaRelayGatt(hex: hex, durationMs: durationMs) { [weak self] success in
+            central.transmitViaRelayGatt(hex: hex, durationMs: durationMs, via: link) { [weak self] success in
                 if !success {
                     self?.onStatus?("Transmit failed — check relay")
                 }

@@ -57,6 +57,17 @@ enum VFDSettingsScreen: VFDScreen {
             let next: VFDTheme = index == 0 ? VFDTheme.standard : VFDTheme.vfd
             settings.theme = next
         })
+        // STORY THEME: the standard screens in one of the story skins (leaves the VFD theme).
+        y = VFDW.button(fb, L, c, y + 2, nil, "Story themes…", primary: false, action: {
+            var items: [VFDMenuItem] = []
+            for skin in MMSkin.allCases {
+                items.append(VFDMenuItem(skin.label, action: {
+                    settings.skin = skin
+                    settings.theme = VFDTheme.standard
+                }))
+            }
+            ctx.menu(title: "Story theme (standard screens)", items: items)
+        })
         if settings.theme != .vfd {
             return y
         }
@@ -69,9 +80,11 @@ enum VFDSettingsScreen: VFDScreen {
         return standardLooks(ctx, c, y, w)
     }
 
-    /// The two places where this theme can show the standard theme's view inside the grid, both
-    /// off by default: the MapKit street map in DIAG's MAP section, and the smooth band face at
-    /// the top of the Lab.
+    /// The two places where this theme can show the standard theme's view inside the grid: the
+    /// MapKit street map in DIAG's MAP section (off by default), and BAND DISPLAY, the one choice
+    /// both themes share (BandDisplay): DOT MATRIX is this theme's band face everywhere; SMOOTH
+    /// lays the Standard theme's smooth band over the Lab's two faces (the faces in lists stay
+    /// dot matrix here).
     static func standardLooks(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
         let fb: VFDFrameBuffer = ctx.fb
         let L: VFDLayout = ctx.L
@@ -82,12 +95,19 @@ enum VFDSettingsScreen: VFDScreen {
                         labelColor: mapStandard ? VFDInk.highlight : VFDInk.dim, action: {
                             ui.setStoredBool(MapPrefs.standardMapKey, !MapPrefs.standardMap)
                         })
-        let bandStandard: Bool = MapPrefs.standardBand
-        y = VFDW.toggle(fb, L, c, y, w, "BAND PREVIEW: STANDARD", bandStandard, name: "toggle:BAND STANDARD",
-                        labelColor: bandStandard ? VFDInk.highlight : VFDInk.dim, action: {
-                            ui.setStoredBool(MapPrefs.standardBandKey, !MapPrefs.standardBand)
-                        })
-        return VFDW.textBlock(fb, L, c, y, w, "ON: THE STREET MAP IN DIAG AND THE SMOOTH BAND FACE IN THE LAB, AS THE STANDARD THEME SHOWS THEM.",
+        y = VFDW.textBlock(fb, L, c, y, w, "ON: THE STREET MAP IN DIAG, AS THE STANDARD THEME SHOWS IT.",
+                           color: VFDInk.dim)
+        let modes: [BandDisplayMode] = BandDisplayMode.allCases
+        let labels: [String] = modes.map { (mode: BandDisplayMode) -> String in mode.label }
+        let current: BandDisplayMode = BandDisplay.mode
+        let selected: Int = modes.firstIndex(of: current) ?? 0
+        y = VFDW.options(fb, L, c, y, w, labels, selected: selected, label: "BAND DISPLAY", onSelect: { (index: Int) in
+            if index >= 0 && index < modes.count {
+                BandDisplay.set(modes[index])
+                ctx.redraw()
+            }
+        })
+        return VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, IN THE BAND PREVIEW STYLE BELOW. SMOOTH: THE STANDARD THEME'S SMOOTH BAND, HERE OVER THE LAB'S BAND FACES (FACES IN LISTS STAY DOT MATRIX).",
                               color: VFDInk.dim)
     }
 

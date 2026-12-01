@@ -932,6 +932,22 @@ final class TxEngine: ObservableObject {
         refreshIdleTimer()
     }
 
+    /// The relay that transmits now no longer runs the loops (the router moved from the ESP32 to
+    /// another relay): a loop that is on keeps running, timed by this iPhone from here on. Call
+    /// it once `relayRunsLoops` is false. Only one loop runs at a time (the wand loop wins); a
+    /// loop whose packet this iPhone does not have stops on its first burst, with a status.
+    func takeLoopsFromRelay() {
+        if starlightLoopEnabled {
+            if txLoopEnabled { txLoopEnabled = false }
+            startStarlightLoop()
+        } else if txLoopEnabled {
+            startTxLoop()
+        }
+        savePrefs()
+        refreshLoopLabels()
+        refreshIdleTimer()
+    }
+
     // MARK: - Random light show
 
     func setRandomShow(enabled: Bool, intervalMs: Int?) {

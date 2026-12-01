@@ -473,10 +473,10 @@ struct SettingsScreen: View {
 /// with the system colour picker. Both themes read these from `VFDSettings`.
 private struct SettingsAppearanceSection: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
-    /// VFD theme only: the standard view inside the grid (the street map in DIAG, the smooth band
-    /// face in the Lab). Both off by default.
+    /// VFD theme only: the standard street map inside the grid (DIAG). Off by default.
     @AppStorage(MapPrefs.standardMapKey) private var standardMap: Bool = false
-    @AppStorage(MapPrefs.standardBandKey) private var standardBand: Bool = false
+    /// BAND DISPLAY, one choice for both themes (BandDisplay): "" until the user picks one.
+    @AppStorage(BandDisplay.key) private var bandDisplayRaw: String = ""
 
     init() {}
 
@@ -496,9 +496,33 @@ private struct SettingsAppearanceSection: View {
             standardLookRow(standardMap ? "VFD MAP: STANDARD STREET MAP: ON" : "VFD MAP: STANDARD STREET MAP: OFF",
                             isOn: $standardMap, accessibility: "VFD theme shows the standard street map")
                 .padding(.top, 4)
-            standardLookRow(standardBand ? "VFD BAND PREVIEW: STANDARD (SMOOTH): ON" : "VFD BAND PREVIEW: STANDARD (SMOOTH): OFF",
-                            isOn: $standardBand, accessibility: "VFD theme shows the smooth band preview")
+            Text("BAND DISPLAY")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+                .padding(.top, 4)
+            bandDisplayPicker
+            Text("HOW EVERY BAND FACE IS DRAWN, IN BOTH THEMES: THE VFD DOT-MATRIX BAND (IN THE VFD THEME'S BAND PREVIEW STYLE) OR THE SMOOTH BAND.")
+                .font(MMTheme.techLabel(9))
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// DOT MATRIX / SMOOTH. Until one is picked it shows what this theme drew before the setting.
+    private var bandDisplayPicker: some View {
+        Picker("BAND DISPLAY", selection: bandDisplayBinding) {
+            ForEach(BandDisplayMode.allCases) { (mode: BandDisplayMode) in
+                Text(mode.label).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var bandDisplayBinding: Binding<BandDisplayMode> {
+        Binding(
+            get: { BandDisplayMode(rawValue: bandDisplayRaw) ?? BandDisplay.inherited },
+            set: { (next: BandDisplayMode) in bandDisplayRaw = next.rawValue }
+        )
     }
 
     private func standardLookRow(_ text: String, isOn: Binding<Bool>, accessibility: String) -> some View {
@@ -515,12 +539,34 @@ private struct SettingsAppearanceSection: View {
     }
 
     private var themePicker: some View {
-        Picker("THEME", selection: $settings.theme) {
-            ForEach(VFDTheme.allCases) { theme in
-                Text(theme.label).tag(theme)
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("THEME", selection: $settings.theme) {
+                ForEach(VFDTheme.allCases) { theme in
+                    Text(theme.label).tag(theme)
+                }
+            }
+            .pickerStyle(.segmented)
+            if settings.theme == .standard {
+                skinPicker
             }
         }
-        .pickerStyle(.segmented)
+    }
+
+    /// STORY THEME: the colours and shapes of the standard screens.
+    private var skinPicker: some View {
+        HStack(spacing: 6) {
+            Text("STORY THEME")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            Spacer()
+            Picker("STORY THEME", selection: $settings.skin) {
+                ForEach(MMSkin.allCases) { (skin: MMSkin) in
+                    Text(skin.label).tag(skin)
+                }
+            }
+            .pickerStyle(.menu)
+            .tint(MMTheme.cyan)
+        }
     }
 
     private var baseColourBlock: some View {

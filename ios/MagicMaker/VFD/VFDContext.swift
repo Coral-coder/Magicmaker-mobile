@@ -571,7 +571,8 @@ enum VFDColors {
     /// reference date): the band's exact frames (BandFrameGenerator), looped like BandPreviewView
     /// with its dark gap; nil = off (draw the dim unlit ring).
     static func bandLEDs(hex: String, time: Double) -> [VFDRGB?] {
-        guard let tl = BandFrameGenerator.timeline(fromHex: hex) else { return Array(repeating: nil, count: 5) }
+        // From the shared cache: this runs every frame, and building a timeline runs the engine.
+        guard let tl = BandTimelineCache.timeline(hex) else { return Array(repeating: nil, count: 5) }
         let loop: Double = Double(max(1, tl.totalMs + 800))
         let ms: Int = time.isFinite ? Int((time * 1000).truncatingRemainder(dividingBy: loop).magnitude) : 0
         return tl.leds(atMs: ms).map { (c: BandRGB) -> VFDRGB? in

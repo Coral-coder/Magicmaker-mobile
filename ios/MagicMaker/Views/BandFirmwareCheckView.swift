@@ -139,7 +139,7 @@ struct BandFirmwareCheckView: View {
     private var face: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { (ctx: TimelineViewDefaultContext) in
             let leds: [BandRGB] = ledsNow(ctx.date)
-            BandFaceView(leds: leds)
+            BandDisplayFace(leds: leds, spill: true, cells: 55, outline: true, mode: BandDisplay.mode)
         }
     }
 

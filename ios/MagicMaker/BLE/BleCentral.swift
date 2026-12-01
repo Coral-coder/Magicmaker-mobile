@@ -21,7 +21,30 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     /// "Bluetooth ready", "Turn on Bluetooth", "Allow Bluetooth in Settings" or
     /// "Bluetooth unavailable" (also the value until the radio first reports).
     private(set) var stateDescription: String = "Bluetooth unavailable"
-    let relayGatt = AndroidRelayGattClient()
+    /// The two relay links, held at the same time: the ESP32 board and the Android phone.
+    let espGatt = AndroidRelayGattClient(kind: .esp32)
+    let androidGatt = AndroidRelayGattClient(kind: .android)
+    /// The link sends go through right now (the transmit router's choice in AUTO, else the
+    /// pinned backend). ESP32-only work (firmware updates, board power, chip-run loops) addresses
+    /// `espGatt` and Android-only work (library sync, live feed, tx_notice) `androidGatt` directly.
+    var relayGatt: AndroidRelayGattClient {
+        RelayBackend.load() == .esp32 ? espGatt : androidGatt
+    }
+    private var gattClients: [AndroidRelayGattClient] { [espGatt, androidGatt] }
+
+    func gatt(_ kind: RelayLinkKind) -> AndroidRelayGattClient {
+        switch kind {
+        case .esp32: return espGatt
+        case .android: return androidGatt
+        }
+    }
+
+    /// A relay link went down (the client has already cleared its state).
+    var onRelayLinkDown: ((RelayLinkKind) -> Void)?
+    /// When each dropped link is tried again (2 s, 4 s, 8 s, 15 s, then every 30 s).
+    private var espBackoff = LinkBackoff()
+    private var androidBackoff = LinkBackoff()
+    private var healTimer: Timer?
     var disneyScanRequested: (() -> Bool)?
     /// The app is in the background, where a scan with no service filter delivers nothing: the
     /// scan then looks for the relay service, so a relay link that drops can come back.
@@ -29,7 +52,90 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
 
     override init() {
         super.init()
-        relayGatt.scanCoordinator = self
+        espGatt.scanCoordinator = self
+        androidGatt.scanCoordinator = self
+        espGatt.isClaimedElsewhere = { [weak self] id in
+            self?.androidGatt.ownsPeripheral(id) ?? false
+        }
+        androidGatt.isClaimedElsewhere = { [weak self] id in
+            self?.espGatt.ownsPeripheral(id) ?? false
+        }
+        espGatt.onLinkDown = { [weak self] in
+            self?.relayLinkWentDown(.esp32)
+        }
+        androidGatt.onLinkDown = { [weak self] in
+            self?.relayLinkWentDown(.android)
+        }
+    }
+
+    /// A link dropped: it is looked for again at once, in the background, and then with backoff
+    /// (healRelayLinks) until it is back. A turn later: the client is still inside its own
+    /// bookkeeping when it reports this.
+    private func relayLinkWentDown(_ kind: RelayLinkKind) {
+        switch kind {
+        case .esp32: espBackoff.reset()
+        case .android: androidBackoff.reset()
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.onRelayLinkDown?(kind)
+            self.startRelayDiscovery()
+        }
+    }
+
+    /// True while either link is being connected or set up (the scan is paused for it).
+    var isAnyRelayLinkInProgress: Bool {
+        espGatt.isLinkInProgress || androidGatt.isLinkInProgress
+    }
+
+    /// Runs every 3 s from the moment Bluetooth is first used: a link that is down is looked for
+    /// again without anyone tapping Retry. Discovery itself runs all the time (the relay scan, or
+    /// the Disney scan, which also sees relay adverts), so a relay that comes back links at once;
+    /// what is spaced out here is the clean restart of a link that got stuck and of the scan.
+    private func healRelayLinks() {
+        guard let central, central.state == .poweredOn else { return }
+        guard RelayMode.load().usesBleLinks else { return }
+        let now: Int64 = RecentTx.nowMs()
+        var missing: Bool = false
+        var retry: Bool = false
+        for client in gattClients {
+            if client.isCommandReady {
+                switch client.linkKind {
+                case .esp32: espBackoff.reset()
+                case .android: androidBackoff.reset()
+                }
+                continue
+            }
+            // Being connected or set up right now, and still making progress.
+            if client.isLinkInProgress && !client.isLinkStuck { continue }
+            let due: Bool
+            switch client.linkKind {
+            case .esp32: due = espBackoff.due(nowMs: now)
+            case .android: due = androidBackoff.due(nowMs: now)
+            }
+            if !due {
+                missing = true
+                continue
+            }
+            // Wedged (dropped, or connected but never finished discovery): start it over.
+            if client.isLinkStuck {
+                client.resetForRetry(central: central)
+            }
+            if client.ensureLink(central: central) { continue }
+            missing = true
+            retry = true
+        }
+        guard missing else { return }
+        if retry && !isAnyRelayLinkInProgress {
+            // A fresh scan reports a relay again that an earlier one already listed once.
+            if isRelayScanning && !isScanning {
+                central.stopScan()
+                isRelayScanning = false
+            } else if isScanning && inBackground {
+                issueDisneyScan(central)
+            }
+        }
+        startRelayDiscovery()
     }
 
     /// Creates CBCentralManager on first use so launch finishes before CoreBluetooth starts.
@@ -42,24 +148,40 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
             options: nil
         )
         central = manager
+        if healTimer == nil {
+            healTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                self?.healRelayLinks()
+            }
+        }
         return manager
     }
 
     var relayStatus: String { relayGatt.statusLabel }
 
+    /// The one pause the scan still takes for a relay: while a GATT connection to a relay is
+    /// being established and its services read (a second or two). The radio shares its time
+    /// between scanning and connecting, and a connect that competes with a duplicate-reporting
+    /// scan is slow and times out more often. Sends never pause the scan.
     func pauseScanForRelayConnect() {
-        pausedDisneyScanForRelay = isScanning
+        // A second link starting while the first is still paused must not forget the scan.
+        pausedDisneyScanForRelay = pausedDisneyScanForRelay || isScanning
         central?.stopScan()
         isScanning = false
         isRelayScanning = false
     }
 
     func resumeScanAfterRelayConnect(restartDisneyScan: Bool) {
+        // The other link is still being set up: the scan comes back when that one ends.
+        if isAnyRelayLinkInProgress {
+            if restartDisneyScan { pausedDisneyScanForRelay = true }
+            return
+        }
         let wantDisney = restartDisneyScan || pausedDisneyScanForRelay || (disneyScanRequested?() ?? false)
         pausedDisneyScanForRelay = false
         if wantDisney {
             startScan()
-        } else if !relayGatt.isCommandReady && !relayGatt.isReady && !relayGatt.isLinkInProgress {
+        } else {
+            // Starts nothing when both links are up.
             startRelayDiscovery()
         }
     }
@@ -72,7 +194,12 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
             isScanning = false
             isRelayScanning = false
             reportState()
-            if relayGatt.reclaimConnectedRelay(central: central) {
+            var reclaimed: Bool = false
+            for client in gattClients {
+                if client.reclaimConnectedRelay(central: central) { reclaimed = true }
+            }
+            if reclaimed {
+                // The scan starts when that link is set up (resumeScanAfterRelayConnect).
                 return
             }
             let wantDisney: Bool = disneyScanRequested?() ?? false
@@ -88,10 +215,12 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
             stopRelayDiscovery()
             // No didDisconnectPeripheral arrives when the radio goes down, so drop the relay link
             // here; otherwise it still looks ready and the next power-on never relinks.
-            relayGatt.resetForRetry(central: central)
+            espGatt.resetForRetry(central: central)
+            androidGatt.resetForRetry(central: central)
             reportState()
         default:
-            relayGatt.resetForRetry(central: central)
+            espGatt.resetForRetry(central: central)
+            androidGatt.resetForRetry(central: central)
             reportState()
         }
     }
@@ -118,14 +247,18 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
         stopRelayDiscovery()
         guard !isScanning else { return }
-        central.scanForPeripherals(
-            withServices: inBackground ? [AndroidRelayGattClient.serviceUUID] : nil,
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: !inBackground]
-        )
+        issueDisneyScan(central)
         isScanning = true
         pausedDisneyScanForRelay = false
         delegate?.bleCentralScanningChanged(true)
         delegate?.bleCentral(didUpdate: "Listening for Disney BLE…")
+    }
+
+    private func issueDisneyScan(_ central: CBCentralManager) {
+        central.scanForPeripherals(
+            withServices: inBackground ? [AndroidRelayGattClient.serviceUUID] : nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: !inBackground]
+        )
     }
 
     func stopScan() {
@@ -143,43 +276,53 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         }
     }
 
+    /// Retry (LINK), or a send found no link: every link that is down is looked for again now.
+    /// A link that is up, or being set up, is left alone, and so is the Disney scan (it sees
+    /// relay adverts too).
     func reconnectRelay() {
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
-        guard RelayBackend.load().usesBleRelayLink else { return }
-        if relayGatt.isCommandReady { return }
-        if relayGatt.ensureLink(central: central) { return }
-        if relayGatt.isLinkInProgress { return }
-        relayGatt.resetForRetry(central: central)
-        pauseScanForRelayConnect()
+        guard RelayMode.load().usesBleLinks else { return }
+        var missing: Bool = false
+        for client in gattClients {
+            if client.isCommandReady { continue }
+            if client.ensureLink(central: central) { continue }
+            if client.isLinkInProgress { continue }
+            client.resetForRetry(central: central)
+            missing = true
+        }
+        espBackoff.reset()
+        androidBackoff.reset()
+        guard missing else { return }
+        if isRelayScanning && !isScanning && !isAnyRelayLinkInProgress {
+            // A fresh scan, so a relay the running one already listed is reported again.
+            central.stopScan()
+            isRelayScanning = false
+        }
         startRelayDiscovery()
     }
 
+    /// Called every 2 s by the screens while the transmit link is down; the heal timer does the
+    /// same on its own, so this only brings its next look forward.
     func ensureRelayLink() {
-        guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
-        guard RelayBackend.load().usesBleRelayLink else { return }
-        if relayGatt.isCommandReady { return }
-        // The link wedged (dropped, or connected but never finished discovery) and never recovered.
-        // Force a clean retry so we reconnect on our own instead of needing an app restart.
-        if relayGatt.isLinkStuck {
-            relayGatt.resetForRetry(central: central)
-            startRelayDiscovery()
-            return
-        }
-        if relayGatt.ensureLink(central: central) { return }
-        if relayGatt.isLinkInProgress || relayGatt.isReady { return }
-        if isScanning {
-            // Disney/iScan scan uses nil services — relay ads still arrive via didDiscover → handleDiscovery.
-            return
-        }
-        startRelayDiscovery()
+        healRelayLinks()
     }
 
+    /// Starts the scan that finds relays, for whichever link is down. Never stops anything: a
+    /// running Disney scan already sees relay adverts, a link being set up keeps its pause, and
+    /// the other link's connection is not touched.
     func startRelayDiscovery() {
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
-        guard RelayBackend.load().usesBleRelayLink else { return }
-        if relayGatt.isCommandReady || relayGatt.isReady { return }
-        if relayGatt.isLinkInProgress { return }
-        if relayGatt.reclaimConnectedRelay(central: central) { return }
+        guard RelayMode.load().usesBleLinks else { return }
+        var missing: [RelayLinkKind] = []
+        for client in gattClients {
+            if client.isCommandReady || client.isReady { continue }
+            if client.isLinkInProgress { continue }
+            if client.reclaimConnectedRelay(central: central) { continue }
+            missing.append(client.linkKind)
+        }
+        guard !missing.isEmpty else { return }
+        // The scan is paused for a link being set up; it restarts when that ends.
+        if isAnyRelayLinkInProgress { return }
         guard !isRelayScanning else { return }
         if isScanning {
             return
@@ -189,8 +332,10 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
         isRelayScanning = true
-        let target: String = AndroidRelayGattClient.targetLabel(for: RelayBackend.load())
-        delegate?.bleCentral(didUpdate: "Scanning for \(target)…")
+        let names: [String] = missing.map({ (kind: RelayLinkKind) -> String in
+            AndroidRelayGattClient.targetLabel(for: RelayBackend(link: kind))
+        })
+        delegate?.bleCentral(didUpdate: "Scanning for \(names.joined(separator: " and "))…")
     }
 
     func stopRelayDiscovery() {
@@ -201,12 +346,19 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         isRelayScanning = false
     }
 
-    func transmitViaRelayGatt(hex: String, durationMs: Double, completion: @escaping (Bool) -> Void) {
+    /// `via`: the link to send through; nil for the one sends go through right now.
+    func transmitViaRelayGatt(hex: String, durationMs: Double, via: RelayLinkKind? = nil, completion: @escaping (Bool) -> Void) {
         guard let central = activateIfNeeded() else {
             completion(false)
             return
         }
-        relayGatt.transmit(hex: hex, durationMs: durationMs, central: central, onComplete: completion)
+        let client: AndroidRelayGattClient
+        if let via {
+            client = gatt(via)
+        } else {
+            client = relayGatt
+        }
+        client.transmit(hex: hex, durationMs: durationMs, central: central, onComplete: completion)
     }
 
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
@@ -214,11 +366,19 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        if relayGatt.handleDiscovery(peripheral, advertisementData: advertisementData, central: central) {
+        if espGatt.handleDiscovery(peripheral, advertisementData: advertisementData, central: central) {
+            return
+        }
+        if androidGatt.handleDiscovery(peripheral, advertisementData: advertisementData, central: central) {
             return
         }
 
-        if relayGatt.isRelayPeripheral(peripheral) {
+        // Nothing a relay's own radio sends is a heard packet, whichever link transmits: the
+        // ESP32 puts the loops and keep-awake it runs on air from the address it is linked by.
+        if espGatt.isRelayPeripheral(peripheral) || androidGatt.isRelayPeripheral(peripheral) {
+            return
+        }
+        if let known = peripheral.name, AndroidRelayGattClient.isEsp32Name(known) {
             return
         }
 
@@ -240,18 +400,19 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        relayGatt.onCentralDidConnect(peripheral)
+        espGatt.onCentralDidConnect(peripheral)
+        androidGatt.onCentralDidConnect(peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        relayGatt.onCentralDidFailToConnect(peripheral, central: central, error: error)
+        espGatt.onCentralDidFailToConnect(peripheral, central: central, error: error)
+        androidGatt.onCentralDidFailToConnect(peripheral, central: central, error: error)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        relayGatt.onCentralDidDisconnect(peripheral)
-        if !relayGatt.isLinkInProgress {
-            startRelayDiscovery()
-        }
+        espGatt.onCentralDidDisconnect(peripheral)
+        androidGatt.onCentralDidDisconnect(peripheral)
+        startRelayDiscovery()
     }
 
     /// The relay service UUID, or the relay's service-data tag (the Android relay's "MM_AND").

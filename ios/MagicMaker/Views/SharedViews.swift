@@ -8,6 +8,8 @@ import SwiftUI
 
 /// One packet line (the content of Android `SwipePacketRow`): label, hex and an optional subtitle,
 /// with an optional colour dot in front and an optional tag (such as "BAND") after the label.
+/// A packet with a playable band effect shows a small live band face in front instead
+/// (`PacketRowFace`, in the SETTINGS → BAND DISPLAY look); `face: false` leaves it out.
 /// The whole width is tappable; a long press calls `onLongPress` when one is given.
 ///
 ///     PacketRow(
@@ -32,6 +34,8 @@ struct PacketRow: View {
     let onLongPress: (() -> Void)?
     /// The Apple Watch star at the row's right edge (its own tap; it never sends).
     let star: PacketRowStar?
+    /// Show the small live band face in front when the packet has a playable effect.
+    let face: Bool
 
     @State private var flash: Bool = false
 
@@ -44,7 +48,8 @@ struct PacketRow: View {
         selected: Bool = false,
         onTap: @escaping () -> Void,
         onLongPress: (() -> Void)? = nil,
-        star: PacketRowStar? = nil
+        star: PacketRowStar? = nil,
+        face: Bool = true
     ) {
         self.label = label
         self.hex = hex
@@ -55,6 +60,7 @@ struct PacketRow: View {
         self.onTap = onTap
         self.onLongPress = onLongPress
         self.star = star
+        self.face = face
     }
 
     var body: some View {
@@ -79,7 +85,10 @@ struct PacketRow: View {
 
     private var rowBody: some View {
         HStack(alignment: .center, spacing: 6) {
-            if let accent {
+            if face && BandTimelineCache.plays(hex) {
+                // The effect itself, playing on a loop, where a colour dot would be.
+                PacketRowFace(hex: hex)
+            } else if let accent {
                 Circle()
                     .fill(accent)
                     .frame(width: 9, height: 9)
@@ -1144,6 +1153,111 @@ struct MMScrollTabBar<Tab: Hashable & Identifiable>: View {
         let count: CGFloat = CGFloat(max(tabs.count, 1))
         let even: CGFloat = barWidth / count
         return max(mmScrollTabMinWidth, even)
+    }
+}
+
+// MARK: - Fixed grid tab bar
+
+/// A tab bar that never scrolls: every tab is always on screen, in rows of `columns` equal cells
+/// (ten tabs in two rows of five), like the VFD theme's tab bar. The selected tab is cyan with a
+/// lit top edge and a faint filled cell. Sits in the bottom safe-area inset; its panel colour
+/// runs under the home indicator.
+///
+///     .safeAreaInset(edge: .bottom, spacing: 0) {
+///         MMGridTabBar(selection: $tab, tabs: MainTab.allCases, title: { $0.title }, icon: { $0.icon })
+///     }
+struct MMGridTabBar<Tab: Hashable & Identifiable>: View {
+    @Binding var selection: Tab
+    let tabs: [Tab]
+    let columns: Int
+    let title: (Tab) -> String
+    let icon: (Tab) -> String
+
+    init(
+        selection: Binding<Tab>,
+        tabs: [Tab],
+        columns: Int = 5,
+        title: @escaping (Tab) -> String,
+        icon: @escaping (Tab) -> String
+    ) {
+        self._selection = selection
+        self.tabs = tabs
+        self.columns = max(1, columns)
+        self.title = title
+        self.icon = icon
+    }
+
+    /// The tabs cut into rows of `columns`, in order.
+    private var rows: [[Tab]] {
+        var out: [[Tab]] = []
+        var index: Int = 0
+        while index < tabs.count {
+            let end: Int = min(index + columns, tabs.count)
+            out.append(Array(tabs[index..<end]))
+            index = end
+        }
+        return out
+    }
+
+    var body: some View {
+        let allRows: [[Tab]] = rows
+        return VStack(spacing: 0) {
+            ForEach(0..<allRows.count, id: \.self) { rowIndex in
+                tabRow(allRows[rowIndex])
+            }
+        }
+        .background(MMTheme.panel)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(MMTheme.panelLine)
+                .frame(height: 0.5)
+        }
+    }
+
+    /// One row of equal cells. A short last row is padded with empty cells so columns line up.
+    private func tabRow(_ rowTabs: [Tab]) -> some View {
+        let missing: Int = max(0, columns - rowTabs.count)
+        return HStack(spacing: 0) {
+            ForEach(rowTabs) { tab in
+                tabButton(tab)
+            }
+            ForEach(0..<missing, id: \.self) { _ in
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 1)
+            }
+        }
+    }
+
+    private func tabButton(_ tab: Tab) -> some View {
+        let selected: Bool = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: icon(tab))
+                    .font(.system(size: 13, weight: .medium))
+                Text(title(tab))
+                    .font(MMTheme.techLabel(8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 5)
+            .padding(.bottom, 4)
+            .padding(.horizontal, 2)
+            .foregroundStyle(selected ? MMTheme.cyan : MMTheme.textDim)
+            .background(selected ? MMTheme.cyan.opacity(0.10) : Color.clear)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(selected ? MMTheme.cyan : Color.clear)
+                    .frame(height: 1.5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title(tab))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

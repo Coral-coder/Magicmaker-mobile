@@ -361,8 +361,8 @@ private struct LabModeBar: View {
                     .font(MMTheme.techHeader())
                     .foregroundStyle(vm.keepAwakeActive ? MMTheme.cyan : MMTheme.textPrimary)
                 Text(vm.keepAwakeActive
-                     ? "Relay scanning paused · streaming pings · SEND goes out for the command interval, then pings resume"
-                     : "The relay pauses scanning and streams wake pings so the band stays listening between sends.")
+                     ? "Streaming pings · scanning keeps running · SEND goes out for the command interval, then pings resume"
+                     : "The relay streams wake pings so the band stays listening between sends. Scanning keeps running.")
                     .font(MMTheme.techLabel(9))
                     .foregroundStyle(MMTheme.textDim)
                     .fixedSize(horizontal: false, vertical: true)

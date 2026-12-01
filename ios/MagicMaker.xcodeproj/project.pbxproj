@@ -172,6 +172,11 @@
 		3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1631A738D07A0FD46646A8DE /* TxQuick.swift */; };
 		A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */; };
 		545114738C95747763CE2172 /* MyAndroidPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */; };
+		6E323D29AD1CD374A5AA5045 /* MMSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F01F69DAF6644FE495BDA7 /* MMSkin.swift */; };
+		2AE1D2DEBD9282A7268E725D /* BandDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48C3F0898F8AEB238BB34F12 /* BandDisplay.swift */; };
+		749F7FA87A87FC6DC68EF018 /* DotBandFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */; };
+		D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62095B257A267AB3EAD46DAF /* RecentTx.swift */; };
+		9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -349,6 +354,11 @@
 		1631A738D07A0FD46646A8DE /* TxQuick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TxQuick.swift; sourceTree = "<group>"; };
 		A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDOnAirBar.swift; sourceTree = "<group>"; };
 		E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyAndroidPhone.swift; sourceTree = "<group>"; };
+		E7F01F69DAF6644FE495BDA7 /* MMSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MMSkin.swift; sourceTree = "<group>"; };
+		48C3F0898F8AEB238BB34F12 /* BandDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandDisplay.swift; sourceTree = "<group>"; };
+		AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotBandFaceView.swift; sourceTree = "<group>"; };
+		62095B257A267AB3EAD46DAF /* RecentTx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTx.swift; sourceTree = "<group>"; };
+		584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitRouter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -480,6 +490,9 @@
 				29D3FF1F5E9A2FF9577C6AAF /* LabSummary.swift */,
 				1631A738D07A0FD46646A8DE /* TxQuick.swift */,
 				E35C6D75A1DE23180B90AFD9 /* MyAndroidPhone.swift */,
+				48C3F0898F8AEB238BB34F12 /* BandDisplay.swift */,
+				62095B257A267AB3EAD46DAF /* RecentTx.swift */,
+				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -579,6 +592,8 @@
 				5DF7208CF1A3771DBCA644CA /* LabControlsSection.swift */,
 				714463070976DB19C4C39545 /* BandBuzzPlayer.swift */,
 				AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */,
+				E7F01F69DAF6644FE495BDA7 /* MMSkin.swift */,
+				AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -854,6 +869,11 @@
 				3E3032465199E18C10D73AF3 /* TxQuick.swift in Sources */,
 				A175E834DA388750B5E4F7F1 /* VFDOnAirBar.swift in Sources */,
 				545114738C95747763CE2172 /* MyAndroidPhone.swift in Sources */,
+				6E323D29AD1CD374A5AA5045 /* MMSkin.swift in Sources */,
+				2AE1D2DEBD9282A7268E725D /* BandDisplay.swift in Sources */,
+				749F7FA87A87FC6DC68EF018 /* DotBandFaceView.swift in Sources */,
+				D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */,
+				9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

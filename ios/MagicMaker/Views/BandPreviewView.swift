@@ -33,7 +33,10 @@ struct BandPreviewView: View {
             let leds: [BandRGB] = timeline?.leds(atMs: ms) ?? Array(repeating: BandRGB.off, count: 5)
             let t = BandLedAnimation.phase(context.date.timeIntervalSinceReferenceDate)
             HStack(spacing: 12) {
-                BandFaceView(leds: leds, spill: !compact)
+                // SETTINGS → BAND DISPLAY: the VFD dot-matrix face (the Lab's 55 cells with its
+                // outline; a list row's 19 cells on the compact strip) or the smooth puck.
+                BandDisplayFace(leds: leds, spill: !compact, cells: compact ? 19 : 55, outline: !compact,
+                                mode: BandDisplay.mode)
                 .aspectRatio(1, contentMode: .fit)
 
                 VStack(alignment: .leading, spacing: 1) {

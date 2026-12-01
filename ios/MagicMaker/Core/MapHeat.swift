@@ -82,7 +82,8 @@ enum MapPrefs {
     static let heatRadiusKey: String = "map_heat_radius"
     /// VFD theme: show the MapKit street map inside the DIAG map section instead of the dot plot.
     static let standardMapKey: String = "vfd_map_standard"
-    /// VFD theme: show the smooth band face at the top of the Lab instead of dot-matrix cells.
+    /// The VFD theme's old switch for the smooth band face in the Lab. SETTINGS → BAND DISPLAY
+    /// (BandDisplay) replaced it and reads this key only until the user picks a mode there.
     static let standardBandKey: String = "vfd_band_preview_standard"
     /// The DIAG tab's MAP section is folded.
     static let diagMapCollapsedKey: String = "diag_map_collapsed"

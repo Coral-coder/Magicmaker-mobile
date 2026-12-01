@@ -765,15 +765,21 @@ private struct LogsAnalyzedRow: View {
     }
 
     private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("×\(row.count) · \(row.label)".uppercased())
-                .font(MMTheme.techLabel())
-                .foregroundStyle(MMTheme.textPrimary)
-                .lineLimit(1)
-            Text(row.hex)
-                .font(MMTheme.techLabel(9))
-                .foregroundStyle(MMTheme.cyanDim)
-                .lineLimit(1)
+        HStack(alignment: .center, spacing: 6) {
+            if BandTimelineCache.plays(row.hex) {
+                // The packet's effect, playing on a loop (as PacketRow shows it).
+                PacketRowFace(hex: row.hex)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("×\(row.count) · \(row.label)".uppercased())
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(MMTheme.textPrimary)
+                    .lineLimit(1)
+                Text(row.hex)
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(MMTheme.cyanDim)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 5)

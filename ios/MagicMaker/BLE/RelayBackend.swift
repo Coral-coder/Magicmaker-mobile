@@ -31,6 +31,64 @@ enum RelayBackend: String, CaseIterable, Identifiable {
     }
 }
 
+extension RelayBackend {
+    /// The Bluetooth link this backend transmits through; nil for the WiFi hotspot.
+    var link: RelayLinkKind? {
+        switch self {
+        case .esp32: return .esp32
+        case .androidBle: return .android
+        case .androidWifi: return nil
+        }
+    }
+
+    init(link: RelayLinkKind) {
+        switch link {
+        case .esp32: self = .esp32
+        case .android: self = .androidBle
+        }
+    }
+}
+
+/// The LINK selector's choice (AUTO, or one transmitter pinned). `RelayBackend.load()` stays the
+/// backend sends go through right now: in AUTO the transmit router writes it, in a pinned mode it
+/// is that mode's backend.
+extension RelayMode {
+    /// Capitalised: a choice for this device, kept out of library exports.
+    private static let storeKey: String = "MMRelayMode"
+    private static var cached: RelayMode? = nil
+
+    /// Read on every advertisement, so the stored value is read once and kept.
+    static func load() -> RelayMode {
+        if let cached { return cached }
+        let defaults = UserDefaults.standard
+        let mode: RelayMode = RelayMode.resolve(
+            storedMode: defaults.string(forKey: storeKey),
+            storedBackend: defaults.string(forKey: "relay_backend")
+        )
+        // Settled now: a backend saved later (the router's own choice in AUTO) never re-reads as a pin.
+        if defaults.string(forKey: storeKey) == nil {
+            defaults.set(mode.rawValue, forKey: storeKey)
+        }
+        cached = mode
+        return mode
+    }
+
+    static func save(_ mode: RelayMode) {
+        cached = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: storeKey)
+    }
+
+    /// The backend this mode pins; nil for AUTO.
+    var pinnedBackend: RelayBackend? {
+        switch self {
+        case .auto: return nil
+        case .esp32: return .esp32
+        case .androidBle: return .androidBle
+        case .androidWifi: return .androidWifi
+        }
+    }
+}
+
 enum RelaySettings {
     private static let ipKey = "android_relay_ip"
     private static let portKey = "android_relay_port"

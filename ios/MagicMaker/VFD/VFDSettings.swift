@@ -45,6 +45,15 @@ final class VFDSettings: ObservableObject {
         }
     }
 
+    /// The story skin of the standard screens (MMSkin; CLASSIC is the original look).
+    @Published var skin: MMSkin = MMSkin.current {
+        didSet {
+            if skin != oldValue {
+                MMSkin.select(skin)
+            }
+        }
+    }
+
     /// The base colour the VFD theme is drawn in. Choosing a custom one also remembers it as
     /// `customRGB`.
     @Published var base: VFDBase = VFDSettings.loadBase() {

@@ -76,6 +76,8 @@ final class AndroidWifiRelayClient {
                     onComplete(nil)
                     return
                 }
+                // What the phone transmitted on its own: ours, as over the Bluetooth link.
+                _ = RecentTx.shared.noteRemoteList(json["recentTx"], nowMs: RecentTx.nowMs(), source: "android")
                 onComplete(AndroidRemoteStatus.parse(json))
             }
         }.resume()

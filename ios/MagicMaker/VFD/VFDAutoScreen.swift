@@ -341,11 +341,24 @@ extension VFDAutoScreen {
         let store: MagicStore = ctx.store
         let trashX: Int = c + w - iconBtn
         let sx: Int = trashX - 4 - VFDW.switchW
-        let tw: Int = sx - 6 - c
+        // The first packet of the rule's answer with a playable effect plays on a small live band
+        // face in front of the row (VFDRowFace).
+        var faceHex: String = ""
+        if sx - 6 - c >= VFDRowFace.inset + 60 {
+            for hex in rule.responseHexes where VFDRowFace.plays(hex) {
+                faceHex = hex
+                break
+            }
+        }
+        let tc: Int = faceHex.isEmpty ? c : c + VFDRowFace.inset - 2
+        let tw: Int = sx - 6 - tc
         let r1: Int = y + 3
         let r2: Int = y + 3 + VFDW.line
-        fb.textFit(c + 2, r1, rule.name, tw - 2, .small, VFDInk.text)
-        fb.textFit(c + 2, r2, describe(rule), tw - 2, .small, VFDInk.dim)
+        fb.textFit(tc + 2, r1, rule.name, tw - 2, .small, VFDInk.text)
+        fb.textFit(tc + 2, r2, describe(rule), tw - 2, .small, VFDInk.dim)
+        if !faceHex.isEmpty {
+            VFDRowFace.draw(fb, c, y, rowH: VFDRowFace.minRowH, hex: faceHex, time: ctx.time, live: fb === ctx.fb)
+        }
         let mid: Int = (r1 + r2 + 7) / 2
         let ruleId: Int64 = rule.id
         let enabled: Bool = rule.enabled

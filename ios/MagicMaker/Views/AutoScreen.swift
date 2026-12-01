@@ -452,6 +452,10 @@ private struct AutoRuleRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
+            if let hex = AutoRuleRow.faceHex(rule) {
+                // What the rule answers with, playing on a loop.
+                PacketRowFace(hex: hex)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.name)
                     .font(MMTheme.techLabel())
@@ -490,6 +494,14 @@ private struct AutoRuleRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Delete")
+    }
+
+    /// The first packet of the rule's answer that has a playable band effect, nil when none has.
+    static func faceHex(_ rule: AutoResponseRule) -> String? {
+        for hex in rule.responseHexes where BandTimelineCache.plays(hex) {
+            return hex
+        }
+        return nil
     }
 
     /// Android's rule subtitle: "<trigger id> → n pkt(s)", counting a stackless rule as one.

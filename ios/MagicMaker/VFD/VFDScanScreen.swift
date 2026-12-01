@@ -865,14 +865,15 @@ extension VFDScanScreen {
     }
 
     /// One PacketRow: tap = transmit, hold = the packet menu, swipe left = remove (asks first),
-    /// swipe right = ADD TO TX / RECATEGORIZE. Band sources are selected rows.
+    /// swipe right = ADD TO TX / RECATEGORIZE. Band sources are selected rows. A packet with a
+    /// playable effect has its small live band face in front (VFDRowFace).
     private static func drawRow(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ pkt: LivePacket,
                                 raw: Bool, _ c: Int, _ y: Int, _ w: Int) -> Int {
         let tx: TxEngine = ctx.tx
         let hex: String = pkt.hex
         let label: String = pkt.label
         let subtitle: String = liveSubtitle(pkt)
-        return VFDW.packetRow(fb, L, c, y, w, label, hex, subtitle: subtitle, selected: pkt.isBand,
+        return VFDRowFace.packetRow(ctx, fb, L, c, y, w, label, hex, subtitle: subtitle, selected: pkt.isBand,
                               action: {
                                   tx.transmit(hex: hex, label: label)
                               },

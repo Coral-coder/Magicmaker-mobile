@@ -280,7 +280,7 @@ final class AndroidRemoteClient {
                 onComplete(nil)
                 return
             }
-            central.relayGatt.sendRemoteCommandJson(["action": "pairing"]) { json in
+            central.androidGatt.sendRemoteCommandJson(["action": "pairing"]) { json in
                 onComplete(Self.pairingFromCommand(json))
             }
         }
@@ -313,6 +313,10 @@ final class AndroidRemoteClient {
         info.port = json["httpPort"] as? Int ?? json["port"] as? Int ?? 8765
         return info
     }
+
+    // Which link each call uses: the status read and `sendCommand` go to the link sends go
+    // through right now (BleCentral.relayGatt); pairing, the live feed and every catalog call
+    // always go to the Android link (BleCentral.androidGatt), whichever link transmits.
 
     func sendCommand(_ action: String, params: [String: Any] = [:], central: BleCentral?, onComplete: @escaping (Bool) -> Void) {
         var body = params
@@ -355,7 +359,7 @@ final class AndroidRemoteClient {
             }
             // One GATT value carries at most 512 bytes, so the feed is read a page at a time.
             let firstPage: [String: Any] = ["action": "live", "index": 0]
-            central.relayGatt.sendRemoteCommandJson(firstPage) { json in
+            central.androidGatt.sendRemoteCommandJson(firstPage) { json in
                 guard let page = json, let total = page["total"] as? Int else {
                     // An older relay ignores "index" and answers with the whole feed.
                     onComplete(Self.parseLivePackets(json: json))
@@ -385,7 +389,7 @@ final class AndroidRemoteClient {
             return
         }
         let body: [String: Any] = ["action": "live", "index": index]
-        central.relayGatt.sendRemoteCommandJson(body) { json in
+        central.androidGatt.sendRemoteCommandJson(body) { json in
             guard let json, json["ok"] as? Bool == true, json["index"] as? Int == index else {
                 onComplete(accumulated)
                 return
@@ -428,7 +432,7 @@ final class AndroidRemoteClient {
                 onComplete(nil)
                 return
             }
-            guard central.relayGatt.isCommandReady else {
+            guard central.androidGatt.isCommandReady else {
                 onDiagnostic?("BLE command channel not ready")
                 fetchCatalogLegacyBle(
                     central: central,
@@ -496,8 +500,8 @@ final class AndroidRemoteClient {
         onDiagnostic: ((String) -> Void)?,
         onComplete: @escaping (AndroidRemoteCatalog?) -> Void
     ) {
-        if central.relayGatt.isCatalogReady {
-            central.relayGatt.readHandshakeCatalog { json in
+        if central.androidGatt.isCatalogReady {
+            central.androidGatt.readHandshakeCatalog { json in
                 if let json, let catalog = AndroidRemoteCatalog.parse(json), !catalog.transmitPresets.isEmpty {
                     onComplete(catalog)
                     return
@@ -525,12 +529,12 @@ final class AndroidRemoteClient {
         onDiagnostic: ((String) -> Void)?,
         onComplete: @escaping (AndroidRemoteCatalog?) -> Void
     ) {
-        guard central.relayGatt.isCommandReady else {
+        guard central.androidGatt.isCommandReady else {
             onDiagnostic?("BLE not ready")
             onComplete(nil)
             return
         }
-        central.relayGatt.refreshCatalogFromAndroid { refreshJson in
+        central.androidGatt.refreshCatalogFromAndroid { refreshJson in
             if let refreshJson,
                let catalog = AndroidRemoteCatalog.parse(refreshJson),
                !catalog.transmitPresets.isEmpty {
@@ -645,12 +649,12 @@ private enum CatalogChunkSync {
         onDiagnostic: ((String) -> Void)?,
         onComplete: @escaping (AndroidRemoteCatalog?) -> Void
     ) {
-        guard central.relayGatt.isCommandReady else {
+        guard central.androidGatt.isCommandReady else {
             onDiagnostic?("begin: command channel not ready")
             onComplete(nil)
             return
         }
-        central.relayGatt.sendRemoteCommandJson(["action": "catalog_sync_begin"]) { meta in
+        central.androidGatt.sendRemoteCommandJson(["action": "catalog_sync_begin"]) { meta in
             guard let meta, meta["ok"] as? Bool == true, jsonInt(meta["protocol"]) == 1 else {
                 let err = (meta?["error"] as? String) ?? "bad begin response"
                 onDiagnostic?("begin failed: \(err)")
@@ -739,7 +743,7 @@ private enum CatalogChunkSync {
             onComplete(accumulated)
             return
         }
-        central.relayGatt.sendRemoteCommandJson([
+        central.androidGatt.sendRemoteCommandJson([
             "action": "catalog_sync_chunk",
             "section": section,
             "index": index,
@@ -809,7 +813,7 @@ private enum CatalogChunkSync {
             onComplete(accumulated)
             return
         }
-        central.relayGatt.sendRemoteCommandJson([
+        central.androidGatt.sendRemoteCommandJson([
             "action": "catalog_sync_chunk",
             "section": "rules",
             "index": index,

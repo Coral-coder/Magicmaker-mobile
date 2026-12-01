@@ -447,7 +447,10 @@ enum VFDTxScreen: VFDScreen {
                         _ row: VFDTxRow, y: Int) {
         let L: VFDLayout = ctx.L
         let packet: MagicPacket = row.packet
-        let withSwatches: Bool = !row.swatches.isEmpty
+        // A packet with a playable effect shows it on a small live band face in front of the row
+        // (VFDRowFace) instead of the colour swatches; its subtitle is then plain text.
+        let faced: Bool = VFDRowFace.plays(packet.hex)
+        let withSwatches: Bool = !faced && !row.swatches.isEmpty
         // The row is narrower by the star column (row heights do not depend on the width).
         let rowW: Int = L.width - VFDStar.colW
         if withSwatches {
@@ -458,7 +461,7 @@ enum VFDTxScreen: VFDScreen {
             let x0: Int = L.left + 2 + VFDText.length(VFDW.upper(row.lead)) * VFDW.adv
             VFDTxSwatches.draw(fb, x0, sy, row.swatches, VFDW.upper(row.colorNames), L.left + rowW, VFDInk.dim)
         }
-        let end: Int = VFDW.packetRow(fb, L, L.left, y, rowW, packet.label, packet.hex,
+        let end: Int = VFDRowFace.packetRow(ctx, fb, L, L.left, y, rowW, packet.label, packet.hex,
                        subtitle: withSwatches ? row.lead : row.subtitle,
                        tag: row.favourite ? "FAV" : nil,
                        selected: packet.id == st.selectedId, hexColor: VFDInk.dim,
@@ -1297,7 +1300,8 @@ final class VFDTxHistoryFaces {
         var tl: BandTimeline? = timelines[hex]
         if tl == nil {
             if timelines.count > 260 { timelines.removeAll() }
-            tl = BandFrameGenerator.timeline(fromHex: hex)
+            if dark.count > 3000 { dark.removeAll() }
+            tl = BandTimelineCache.timeline(hex)
             if let made = tl { timelines[hex] = made } else { dark.insert(hex); return Array(repeating: nil, count: 5) }
         }
         guard let t = tl else { return Array(repeating: nil, count: 5) }
@@ -1308,6 +1312,95 @@ final class VFDTxHistoryFaces {
             let d = c.display
             return VFDColors.rgb(d.r, d.g, d.b)
         }
+    }
+}
+
+// MARK: - The small live band face of a packet row
+
+/// The small band face in front of a packet row whose packet has a playable effect (the TX
+/// library, SCAN's feed, LOGS, AUTO's rules): a dim rounded frame `box` cells square with the face
+/// playing inside it, in place of colour swatches. The timeline comes from BandTimelineCache
+/// (built once per packet); only rows inside the clip are drawn and only they ask for animation.
+/// These faces are always dot-matrix: they are cells of the grid, whatever SETTINGS → BAND
+/// DISPLAY says (the smooth face is a SwiftUI view laid over the grid, which a long scrolling
+/// list would have to move and cut for every row).
+@MainActor
+enum VFDRowFace {
+    /// The face itself, and its frame.
+    static let face: Int = 19
+    static let box: Int = 21
+    /// Columns a row's text moves right to make room for the frame.
+    static let inset: Int = 24
+    /// The shortest row a face fits in: label and hex (VFDW.packetRow's 25 rows).
+    static let minRowH: Int = 25
+
+    /// Whether a row of `hex` gets a face.
+    static func plays(_ hex: String) -> Bool {
+        return BandTimelineCache.plays(hex)
+    }
+
+    /// The frame and the face of `hex` for the row at (c, y) of `rowH` rows (rows y ..< y + rowH,
+    /// the divider last). The frame is always drawn, so a list's snapping window treats the row
+    /// as one block whether its face is lit or dark at that moment. `live` false (a scratch
+    /// buffer that only measures) draws the frame alone.
+    static func draw(_ fb: VFDFrameBuffer, _ c: Int, _ y: Int, rowH: Int, hex: String, time: Double, live: Bool) {
+        if rowH < minRowH { return }
+        let x: Int = c
+        let top: Int = y + 2 + (rowH - minRowH) / 2
+        let e: Int = box - 1
+        fb.hline(x + 4, top, box - 8, VFDInk.dim)
+        fb.hline(x + 4, top + e, box - 8, VFDInk.dim)
+        fb.vline(x, top + 4, box - 8, VFDInk.dim)
+        fb.vline(x + e, top + 4, box - 8, VFDInk.dim)
+        let corners: [(Int, Int)] = [(2, 1), (3, 1), (1, 2), (1, 3)]
+        for corner in corners {
+            let dx: Int = corner.0
+            let dy: Int = corner.1
+            fb.set(x + dx, top + dy, VFDInk.dim)
+            fb.set(x + e - dx, top + dy, VFDInk.dim)
+            fb.set(x + dx, top + e - dy, VFDInk.dim)
+            fb.set(x + e - dx, top + e - dy, VFDInk.dim)
+        }
+        if !live { return }
+        if VFDTxScreen.clippedRows(fb, top, box) <= 0 { return }
+        let leds: [VFDRGB?] = VFDRowFace.leds(hex, time)
+        VFDTxScreen.drawFace(fb, x + 1, top + 1, leds, size: face)
+        // The face plays: this row is on screen.
+        fb.wantsAnimation = true
+    }
+
+    /// The five LEDs of `hex` at `time`, looping with 0.6 s of dark; nil = off.
+    static func leds(_ hex: String, _ time: Double) -> [VFDRGB?] {
+        return BandTimelineCache.leds(hex, time: time, gapMs: 600).map { (c: BandRGB) -> VFDRGB? in
+            if c.isOff { return nil }
+            let d = c.display
+            return VFDColors.rgb(d.r, d.g, d.b)
+        }
+    }
+
+    /// VFDW.packetRow with the small live face in front when `hex` has a playable effect: the
+    /// text moves right by `inset`, the row keeps its height, its divider and its tap, hold and
+    /// swipes over the whole width. Any other packet is VFDW.packetRow as it is.
+    static func packetRow(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout, _ c: Int, _ r: Int, _ w: Int,
+                          _ labelText: String, _ hexText: String, subtitle: String = "", tag: String? = nil,
+                          selected: Bool = false, hexColor: UInt8 = VFDInk.highlight,
+                          action: (() -> Void)? = nil, long: (() -> Void)? = nil,
+                          swipeLeft: (() -> Void)? = nil, swipeRight: (() -> Void)? = nil) -> Int {
+        if hexText.isEmpty || w < inset + 60 || !plays(hexText) {
+            return VFDW.packetRow(fb, L, c, r, w, labelText, hexText, subtitle: subtitle, tag: tag, selected: selected,
+                                  hexColor: hexColor, action: action, long: long, swipeLeft: swipeLeft,
+                                  swipeRight: swipeRight)
+        }
+        let end: Int = VFDW.packetRow(fb, L, c + inset, r, w - inset, labelText, hexText, subtitle: subtitle, tag: tag,
+                                      selected: selected, hexColor: hexColor, action: action, long: long,
+                                      swipeLeft: swipeLeft, swipeRight: swipeRight)
+        let rowH: Int = end - r
+        // The row's divider and its touches carry on under the face.
+        fb.hline(c, end - 1, inset, VFDInk.dim, step: 2)
+        VFDW.tap(fb, c, r, inset, rowH - 1, "packet:face:" + VFDW.upper(labelText), action: action, long: long,
+                 swipeLeft: swipeLeft, swipeRight: swipeRight)
+        draw(fb, c, r, rowH: rowH, hex: hexText, time: ctx.time, live: fb === ctx.fb)
+        return end
     }
 }
 

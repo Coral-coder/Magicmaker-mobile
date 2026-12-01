@@ -830,6 +830,197 @@ do {
 for (name, problems) in [("MapHeat", MapHeat.selfCheck()), ("LabSummary", LabSummary.selfCheck()), ("TxQuick", TxQuick.selfCheck())] {
     expect(problems.isEmpty, "\(name): " + problems.joined(separator: "; "))
 }
+// 21. Our own transmissions (RecentTx): the repeat-guard marker and a widened CC record are not
+// part of a packet's identity, a noted send matches inside its window only, a relay's own loop
+// matches while it is listed, and a remote report is taken once.
+do {
+    let effect = "8301CC03000100E100E90C000F0F5D465BF005323748B0"
+    let turned = PacketFilters.rotatingGuard(effect, turn: 2)
+    expect(turned != effect && turned.contains("E200"), "the guard rotates: \(turned)")
+    expect(RecentTx.key(effect) == RecentTx.key(turned), "rotated guard, same key")
+    expect(RecentTx.key(effect) == RecentTx.key(PacketFilters.widenCC03(turned)), "widened CC03, same key: \(RecentTx.key(PacketFilters.widenCC03(turned)))")
+    expect(!RecentTx.key(effect).contains("E100"), "the marker is gone from the key: \(RecentTx.key(effect))")
+    expect(RecentTx.key("83 01 cc 03 00 01 00") == "CC03000100", "spaces and case: \(RecentTx.key("83 01 cc 03 00 01 00"))")
+    expect(RecentTx.key("CC03000100") == "CC03000100" && RecentTx.key("8301CC030001001") == "CC03000100", "a bare payload, an odd trailing digit")
+    expect(RecentTx.key("8301E100E9050102030405") == "E9050102030405", "the Android relay's example: \(RecentTx.key("8301E100E9050102030405"))")
+    expect(RecentTx.key("0AFF8301E100E9050102030405".replacingOccurrences(of: "0AFF", with: "0CFF")) == "E9050102030405", "a whole advertising header is removed: \(RecentTx.key("0CFF8301E100E9050102030405"))")
+    expect(RecentTx.key("09FF8301E100E9050102030405") != "E9050102030405", "a header whose length does not fit is not one")
+    expect(RecentTx.key("") == "" && RecentTx.key("zz") == "", "nothing has no key")
+    expect(RecentTx.key("8301E9") == "E9" && RecentTx.key("8301E905AA") == "E905AA", "a cut-off record is kept")
+    expect(RecentTx.key("8301E100E90500250EFBB0") != RecentTx.key("8301E100E90500250EFBB1"), "different effects differ")
+    expect(RecentTx.key(PacketBuilder.wakeupPing) == RecentTx.key("8301CC0400010080"), "the widened wake is the wake")
+    expect(RecentTx.takesWakeLead(effect) && !RecentTx.takesWakeLead(PacketBuilder.wakeupPing) && !RecentTx.takesWakeLead("8301CF0B00C020224EAC7807866F1D"), "only band commands get a wake lead")
+
+    let log = RecentTx()
+    log.note(hex: turned, nowMs: 100_000, durationMs: 2_000, source: "esp32")
+    expect(log.matches(hex: effect, nowMs: 100_000), "matches at the start")
+    expect(log.matches(hex: effect, nowMs: 99_500) && !log.matches(hex: effect, nowMs: 99_499), "500 ms before, no earlier")
+    expect(log.matches(hex: effect, nowMs: 103_500) && !log.matches(hex: effect, nowMs: 103_501), "1.5 s after, no later")
+    expect(!log.matches(hex: "8301E100E90500250EFBB0", nowMs: 100_500), "another packet does not match")
+    expect(!log.matches(hex: "", nowMs: 100_500), "an empty packet never matches")
+    expect(log.snapshot.count == 1 && log.snapshot[0].source == "esp32" && log.snapshot[0].endMs == 102_000, "snapshot holds it")
+
+    // A band command through a relay: the packet and the relay's wake ping, for lead + burst.
+    let sends = RecentTx()
+    sends.noteSend(hex: effect, nowMs: 50_000, durationMs: 2_000, wakeLeadMs: 520, source: "android")
+    expect(sends.snapshot.count == 2, "packet and wake noted: \(sends.snapshot.count)")
+    expect(sends.matches(hex: PacketBuilder.wakeupPing, nowMs: 50_100) && sends.matches(hex: "8301CC0400010080", nowMs: 52_000), "the wake ping is ours")
+    expect(sends.matches(hex: effect, nowMs: 52_520 + 1_500) && !sends.matches(hex: effect, nowMs: 52_520 + 1_501), "the window includes the lead")
+    sends.noteSend(hex: "8301CF0B00C020224EAC7807866F1D", nowMs: 60_000, durationMs: 500, wakeLeadMs: 520, source: "android")
+    expect(sends.snapshot.count == 3 && !sends.matches(hex: PacketBuilder.wakeupPing, nowMs: 60_100), "a wand colour has no wake")
+
+    // The ring keeps the newest 64.
+    let ring = RecentTx()
+    for n in 0..<80 { ring.note(hex: "8301E90200" + String(format: "%02X", n), nowMs: Int64(n) * 10, durationMs: 5, source: "esp32") }
+    expect(ring.snapshot.count == RecentTx.capacity, "capped at \(RecentTx.capacity): \(ring.snapshot.count)")
+    expect(!ring.matches(hex: "8301E9020000", nowMs: 0) && ring.matches(hex: "8301E902004F", nowMs: 790), "oldest dropped, newest kept")
+
+    // What another device reports, with a relative age: placed on our clock, taken once.
+    let remote = RecentTx()
+    remote.noteRemote(hex: effect, agoMs: 3_000, durationMs: 2_000, nowMs: 200_000, source: "android")
+    expect(remote.snapshot.count == 1 && remote.snapshot[0].startMs == 197_000 && remote.snapshot[0].endMs == 199_000, "placed at now - ago")
+    remote.noteRemote(hex: turned, agoMs: 5_100, durationMs: 2_500, nowMs: 202_000, source: "android")
+    expect(remote.snapshot.count == 1 && remote.snapshot[0].endMs == 199_400 && remote.snapshot[0].startMs == 196_900, "the same report again only extends it: \(remote.snapshot)")
+    remote.noteRemote(hex: effect, agoMs: 100, durationMs: 2_000, nowMs: 202_000, source: "android")
+    expect(remote.snapshot.count == 2, "a later send of the same packet is a new entry")
+    expect(remote.matches(hex: effect, nowMs: 200_000) && !remote.matches(hex: effect, nowMs: 195_000), "a reported send matches around its time only")
+    let list: [Any] = [
+        ["hex": "8301E100E90500250EFBB0", "agoMs": 1_000, "durationMs": 2_000, "source": "auto"] as [String: Any],
+        ["hex": "", "agoMs": 5] as [String: Any],
+        "junk",
+        ["hex": "8301CF0B00C020224EAC7807866F1D", "agoMs": 250.0, "durationMs": 500] as [String: Any]
+    ]
+    let parsed = RecentTx()
+    expect(parsed.noteRemoteList(list, nowMs: 300_000, source: "android") == 2, "two usable entries in the list")
+    expect(parsed.noteRemoteList(list, nowMs: 300_700, source: "android") == 2 && parsed.snapshot.count == 2, "polled again: still two entries")
+    expect(parsed.snapshot[0].source == "android:auto" && parsed.snapshot[1].source == "android", "sources: \(parsed.snapshot.map { $0.source })")
+    expect(parsed.noteRemoteList(nil, nowMs: 1, source: "android") == 0 && parsed.noteRemoteList("x", nowMs: 1, source: "android") == 0, "no list, nothing taken")
+    if let data = "{\"nowMs\":1765000000000,\"recentTx\":[{\"hex\":\"8301E100E90500250EFBB0\",\"agoMs\":1200,\"durationMs\":2000,\"source\":\"loop\"}]}".data(using: .utf8),
+       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        let fromJson = RecentTx()
+        expect(fromJson.noteRemoteList(json["recentTx"], nowMs: 10_000, source: "android") == 1, "parsed from real JSON")
+        expect(fromJson.snapshot.first?.startMs == 8_800 && fromJson.snapshot.first?.endMs == 10_800, "JSON numbers read: \(fromJson.snapshot)")
+        expect(RecentTx.int64(json["nowMs"]) == 1_765_000_000_000, "a wall clock in ms fits")
+    } else {
+        expect(false, "status JSON did not parse")
+    }
+
+    // A loop the relay runs by itself matches for as long as it is listed, then a short grace.
+    let standing = RecentTx()
+    let loopHexes = TransmitRouter.standingHexes(keepAwake: false, keepAwakeHex: nil, txLoop: true, txLoopHex: effect, wandLoop: false, wandLoopHex: "8301CF0B00C020224EAC7807866F1D")
+    expect(loopHexes == [effect, PacketBuilder.wakeupPing], "a band loop stands with its wake ping: \(loopHexes)")
+    standing.setStanding(source: "esp32", hexes: loopHexes, nowMs: 1_000)
+    expect(standing.matches(hex: turned, nowMs: 9_999_999) && standing.matches(hex: PacketBuilder.wakeupPing, nowMs: 5), "standing packets match at any time")
+    expect(standing.standingKeys(source: "esp32").count == 2 && standing.standingKeys(source: "android").isEmpty, "per source")
+    standing.setStanding(source: "esp32", hexes: [], nowMs: 20_000)
+    expect(standing.matches(hex: effect, nowMs: 25_000) && !standing.matches(hex: effect, nowMs: 25_501), "after the loop stops: 4 s grace + tail, then heard again")
+    expect(TransmitRouter.standingHexes(keepAwake: true, keepAwakeHex: nil, txLoop: false, txLoopHex: effect, wandLoop: true, wandLoopHex: "8301CF0B00C020224EAC7807866F1D") == [PacketBuilder.wakeupPing, "8301CF0B00C020224EAC7807866F1D"], "keep-awake defaults to the wake ping; a loop that is off is not listed")
+    expect(TransmitRouter.standingHexes(keepAwake: false, keepAwakeHex: effect, txLoop: false, txLoopHex: nil, wandLoop: false, wandLoopHex: nil).isEmpty, "nothing running, nothing standing")
+}
+
+// 22. The transmit router: AUTO prefers the ESP32, falls back to the Android phone, and only
+// returns to a link that dropped or failed after it has been back for 10 s. Pinned modes never move.
+do {
+    typealias L = TransmitRouter.LinkState
+    func inputs(_ mode: RelayMode, esp: Bool, android: Bool, current: RelayLinkKind, espBlocked: String? = nil) -> TransmitRouter.Inputs {
+        let e = L(ready: esp, blocked: espBlocked != nil, blockedReason: espBlocked ?? "")
+        return TransmitRouter.Inputs(mode: mode, esp32: e, android: L(ready: android), current: current)
+    }
+    // Stored values: an explicit mode wins, an older build's backend is pinned, nothing is AUTO.
+    expect(RelayMode.resolve(storedMode: nil, storedBackend: nil) == .auto, "new install: AUTO")
+    expect(RelayMode.resolve(storedMode: nil, storedBackend: "esp32") == .esp32 && RelayMode.resolve(storedMode: nil, storedBackend: "androidBle") == .androidBle, "saved backend stays pinned")
+    expect(RelayMode.resolve(storedMode: nil, storedBackend: "androidLocal") == .androidBle && RelayMode.resolve(storedMode: nil, storedBackend: "androidWifi") == .androidWifi, "older names too")
+    expect(RelayMode.resolve(storedMode: "auto", storedBackend: "esp32") == .auto && RelayMode.resolve(storedMode: "junk", storedBackend: "esp32") == .esp32, "a stored mode wins when valid")
+    expect(RelayMode.auto.pinnedLink == nil && RelayMode.esp32.pinnedLink == .esp32 && RelayMode.androidBle.pinnedLink == .android && !RelayMode.androidWifi.usesBleLinks && RelayMode.auto.usesBleLinks, "mode properties")
+    expect(RelayMode.allCases.first == .auto && RelayMode.allCases.count == 4, "AUTO is listed first")
+
+    var r = TransmitRouter()
+    // Both up from the start: the ESP32 at once.
+    var d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 1_000)
+    expect(d.link == .esp32 && d.usable, "both up: ESP32 (\(d.reason))")
+    // The ESP32 drops: the Android phone at once.
+    d = r.decide(inputs(.auto, esp: false, android: true, current: .esp32), nowMs: 20_000)
+    expect(d.link == .android && d.usable && d.reason == "ESP32 not linked", "ESP32 gone: Android (\(d.reason))")
+    // It comes back: not yet (hysteresis), with a countdown.
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 21_000)
+    expect(d.link == .android && d.reason == "ESP32 is back, switching in 10 s", "back for 0 s: stay (\(d.reason))")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 30_999)
+    expect(d.link == .android, "back for 9.999 s: stay")
+    // It flaps inside the hold: the 10 s start over.
+    d = r.decide(inputs(.auto, esp: false, android: true, current: .android), nowMs: 31_000)
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 32_000)
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 41_999)
+    expect(d.link == .android, "a flap restarts the hold")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 42_000)
+    expect(d.link == .esp32 && d.usable, "back for 10 s: ESP32 again (\(d.reason))")
+    // A failed send: avoided for 10 s, then preferred again.
+    r.noteSend(link: .esp32, ok: false, nowMs: 50_000)
+    expect(r.failures(.esp32) == 1, "failure counted")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .esp32), nowMs: 50_001, urgent: true)
+    expect(d.link == .android && d.reason.hasPrefix("ESP32 send failed"), "failed send: Android (\(d.reason))")
+    expect(r.retryLink(after: .esp32, inputs(.auto, esp: true, android: true, current: .esp32)) == .android, "retry once through the Android phone")
+    expect(r.retryLink(after: .esp32, inputs(.auto, esp: true, android: false, current: .esp32)) == nil, "no retry without the other link")
+    expect(r.retryLink(after: .esp32, inputs(.esp32, esp: true, android: true, current: .esp32)) == nil, "pinned: never retried elsewhere")
+    expect(r.retryLink(after: .android, inputs(.auto, esp: true, android: true, current: .android, espBlocked: "firmware update")) == nil, "never retried through a blocked link")
+    r.noteSend(link: .android, ok: true, nowMs: 50_500)
+    expect(r.lastOkMs(.android) == 50_500 && r.failures(.android) == 0, "the retry went out")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 59_999)
+    expect(d.link == .android, "still inside the hold after the failure")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 60_000)
+    expect(d.link == .esp32, "10 s after the failure: ESP32 again")
+    // The failed link is the only one up: it is still used rather than nothing.
+    r.noteSend(link: .esp32, ok: false, nowMs: 70_000)
+    d = r.decide(inputs(.auto, esp: true, android: false, current: .esp32), nowMs: 70_100)
+    expect(d.link == .esp32 && d.usable, "only link up is used (\(d.reason))")
+    // Neither up: stay where we are, not usable.
+    d = r.decide(inputs(.auto, esp: false, android: false, current: .android), nowMs: 90_000)
+    expect(d.link == .android && !d.usable, "nothing linked: \(d.reason)")
+    // Only the ESP32 comes back while the Android phone is away: used at once, and kept.
+    d = r.decide(inputs(.auto, esp: true, android: false, current: .android), nowMs: 91_000)
+    expect(d.link == .esp32 && d.usable, "ESP32 back, Android away: ESP32 (\(d.reason))")
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .esp32), nowMs: 92_000)
+    expect(d.link == .esp32, "no reason to leave a working ESP32 inside its hold (\(d.reason))")
+    // Blocked (a firmware update holds it): the Android phone, with the reason.
+    d = r.decide(inputs(.auto, esp: true, android: true, current: .esp32, espBlocked: "ESP32 firmware update"), nowMs: 120_000)
+    expect(d.link == .android && d.reason == "ESP32 firmware update", "blocked ESP32: \(d.reason)")
+
+    // Launch: the saved link has not come up yet. A periodic check waits; a send does not.
+    var launch = TransmitRouter()
+    d = launch.decide(inputs(.auto, esp: false, android: true, current: .esp32), nowMs: 500)
+    expect(d.link == .esp32 && !d.usable, "launch grace on a periodic check (\(d.reason))")
+    d = launch.decide(inputs(.auto, esp: false, android: true, current: .esp32), nowMs: 1_000, urgent: true)
+    expect(d.link == .android && d.usable, "a send does not wait for the grace")
+    d = launch.decide(inputs(.auto, esp: false, android: true, current: .esp32), nowMs: 500 + TransmitRouter.startupGraceMs)
+    expect(d.link == .android, "grace over: Android")
+    d = launch.decide(inputs(.auto, esp: true, android: true, current: .android), nowMs: 8_000)
+    expect(d.link == .esp32, "a link that never dropped is preferred as soon as it is up")
+
+    // Pinned and WiFi.
+    var pin = TransmitRouter()
+    d = pin.decide(inputs(.androidBle, esp: true, android: true, current: .android), nowMs: 1)
+    expect(d.link == .android && d.usable && d.reason == "pinned", "pinned Android stays with the ESP32 linked")
+    d = pin.decide(inputs(.esp32, esp: false, android: true, current: .esp32), nowMs: 2)
+    expect(d.link == .esp32 && !d.usable, "pinned ESP32 never moves to the Android phone (\(d.reason))")
+    d = pin.decide(inputs(.androidWifi, esp: false, android: false, current: .android), nowMs: 3)
+    expect(d.link == nil && d.usable, "WiFi has no Bluetooth link")
+    expect(TransmitRouter.viaLine(TransmitRouter.Decision(link: .esp32, usable: true, reason: "pinned")) == "TRANSMITTING VIA: ESP32 — pinned", "via line")
+    expect(TransmitRouter.viaLine(d).hasPrefix("TRANSMITTING VIA: WIFI HOTSPOT"), "via line on WiFi: \(TransmitRouter.viaLine(d))")
+    expect(TransmitRouter.esp32Row(wanted: true, linked: true, linking: false, battery: "82%") == "LINKED · 82%" && TransmitRouter.esp32Row(wanted: true, linked: false, linking: true, battery: nil) == "LINKING…" && TransmitRouter.esp32Row(wanted: true, linked: false, linking: false, battery: "5%") == "SEARCHING…" && TransmitRouter.esp32Row(wanted: false, linked: false, linking: false, battery: nil) == "OFF (WIFI MODE)", "ESP32 row")
+    expect(TransmitRouter.androidRow(wanted: true, linked: true, linking: false, scanning: true, name: " Pixel ") == "LINKED · SCANNING · Pixel" && TransmitRouter.androidRow(wanted: true, linked: true, linking: false, scanning: false, name: "") == "LINKED · SCAN OFF" && TransmitRouter.androidRow(wanted: true, linked: true, linking: false, scanning: nil, name: "") == "LINKED" && TransmitRouter.androidRow(wanted: true, linked: false, linking: false, scanning: true, name: "Pixel") == "SEARCHING…", "Android row")
+
+    // Healing: 2, 4, 8, 15, then every 30 s; back to 2 s after a link.
+    var backoff = LinkBackoff()
+    var fired: [Int64] = []
+    var t: Int64 = 0
+    while t <= 120_000 {
+        if backoff.due(nowMs: t) { fired.append(t) }
+        t += 500
+    }
+    expect(fired == [0, 2_000, 6_000, 14_000, 29_000, 59_000, 89_000, 119_000], "backoff schedule: \(fired)")
+    backoff.reset()
+    expect(backoff.due(nowMs: 120_500) && !backoff.due(nowMs: 122_000) && backoff.due(nowMs: 122_500), "reset starts over")
+}
+
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

@@ -379,11 +379,17 @@ enum VFDLogsScreen: VFDScreen {
         let L: VFDLayout = ctx.L
         let bw: Int = VFDText.width("NAME") + 12
         let bx: Int = c + w - bw
-        let tw: Int = bx - 6 - c
+        // A packet with a playable effect: its small live band face first, the text after it.
+        let faced: Bool = VFDRowFace.plays(row.hex) && bx - 6 - c >= VFDRowFace.inset + 60
+        let tc: Int = faced ? c + VFDRowFace.inset : c
+        let tw: Int = bx - 6 - tc
         let y: Int = r + 3
         let head: String = VFDW.upper("×\(row.count) · " + row.label)
-        fb.textFit(c, y, head, tw, .small, VFDInk.text)
-        fb.textFit(c, y + VFDW.line, row.hex, tw, .small, VFDInk.dim)
+        fb.textFit(tc, y, head, tw, .small, VFDInk.text)
+        fb.textFit(tc, y + VFDW.line, row.hex, tw, .small, VFDInk.dim)
+        if faced {
+            VFDRowFace.draw(fb, c, r, rowH: VFDRowFace.minRowH, hex: row.hex, time: ctx.time, live: fb === ctx.fb)
+        }
         VFDW.button(fb, L, bx, r + 5, bw, "NAME", name: "name:" + row.label, action: {
             VFDLogsScreen.askName(ctx, row)
         })
@@ -416,10 +422,11 @@ enum VFDLogsScreen: VFDScreen {
                 let label: String = VFDLogsText.packetLabel(packet)
                 let sub: String = VFDLogsText.packetSubtitle(packet, w - 2)
                 let tag: String? = packet.isBand ? "BAND" : nil
-                VFDW.packetRow(fb, L, c, y + i * rowH, w, label, packet.hex, subtitle: sub, tag: tag,
-                               hexColor: VFDInk.dim, action: {
-                                   tx.transmit(hex: packet.hex, label: label)
-                               })
+                // With its small live band face in front when the packet has a playable effect.
+                _ = VFDRowFace.packetRow(ctx, fb, L, c, y + i * rowH, w, label, packet.hex, subtitle: sub, tag: tag,
+                                         hexColor: VFDInk.dim, action: {
+                                             tx.transmit(hex: packet.hex, label: label)
+                                         })
             }
         }
         y += shown * rowH

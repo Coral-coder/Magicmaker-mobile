@@ -14,10 +14,15 @@ struct BandFaceView: View {
     /// Only the lights: the four corners and the core at full brightness on black, with no
     /// artwork or face layer (the watch with the wrist down).
     var lightsOnly: Bool = false
+    /// Always the smooth puck drawn below (diffuser ring, raised face, silhouette), whatever
+    /// style SETTINGS → BAND PREVIEW holds: the iPhone's SMOOTH band display. That style belongs
+    /// to the dot-matrix band (and to the watch, which leaves this off).
+    var classic: Bool = false
 
     var body: some View {
         Canvas { ctx, size in
-            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill, fill: fill, lightsOnly: lightsOnly)
+            BandFaceView.draw(ctx, size: size, leds: leds, spill: spill, fill: fill, lightsOnly: lightsOnly,
+                              classic: classic)
         }
     }
 
@@ -62,10 +67,16 @@ struct BandFaceView: View {
     }
 
     static func draw(_ ctx: GraphicsContext, size: CGSize, leds: [BandRGB], spill: Bool, fill: Bool = false,
-                     lightsOnly: Bool = false) {
+                     lightsOnly: Bool = false, classic: Bool = false) {
         // The watch always shows a diffused face: with FIVE DOTS chosen it uses the puck.
         var style: BandFaceStyle = BandFaceStyle.current
-        if fill && style.kind == .dots { style.kind = .puck }
+        if classic && !lightsOnly {
+            // The smooth puck below, not a BAND PREVIEW style.
+            style = BandFaceStyle()
+            style.kind = .dots
+        } else if fill && style.kind == .dots {
+            style.kind = .puck
+        }
         if lightsOnly {
             // Wrist down: everything black except the five lights themselves, as bright as they go.
             style = BandFaceStyle()
