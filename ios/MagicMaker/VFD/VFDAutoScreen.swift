@@ -350,12 +350,12 @@ extension VFDAutoScreen {
                 break
             }
         }
-        let tc: Int = faceHex.isEmpty ? c : c + VFDRowFace.inset - 2
-        let tw: Int = sx - 6 - tc
+        let textC: Int = faceHex.isEmpty ? c : c + VFDRowFace.inset - 2
+        let tw: Int = sx - 6 - textC
         let r1: Int = y + 3
         let r2: Int = y + 3 + VFDW.line
-        fb.textFit(tc + 2, r1, rule.name, tw - 2, .small, VFDInk.text)
-        fb.textFit(tc + 2, r2, describe(rule), tw - 2, .small, VFDInk.dim)
+        fb.textFit(textC + 2, r1, rule.name, tw - 2, .small, VFDInk.text)
+        fb.textFit(textC + 2, r2, describe(rule), tw - 2, .small, VFDInk.dim)
         if !faceHex.isEmpty {
             VFDRowFace.draw(fb, c, y, rowH: VFDRowFace.minRowH, hex: faceHex, time: ctx.time, live: fb === ctx.fb)
         }
