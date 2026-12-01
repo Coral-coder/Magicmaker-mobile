@@ -10,6 +10,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import com.magicmaker.android.MagicMakerApp
 import com.magicmaker.android.core.BandEffectModel
+import com.magicmaker.android.core.BandFaceRender
+import com.magicmaker.android.core.BandFaceStyle
+import com.magicmaker.android.core.BandRGB
+import com.magicmaker.android.core.BandTimeline
+import com.magicmaker.android.core.BandTimelineCache
 import com.magicmaker.android.data.MagicStore
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.BandLedAnimation
@@ -176,7 +181,7 @@ class VFDContext internal constructor(
      *  on both passes. Animations derive their phase from it. */
     var time: Double = 0.0
         private set
-    /** Key of the tab being drawn: "scan" "tx" "wand" "auto" "relay" "logs" "map" "diag" "lab"
+    /** Key of the tab being drawn: "scan" "tx" "wand" "auto" "relay" "logs" "imagine" "diag" "lab"
      *  "settings". */
     var tab: String = "scan"
         private set
@@ -673,6 +678,22 @@ object VFDColors {
         return rgb(led.display(), unlit)
     }
 
+    /** The five band LEDs (LED0..LED4) of packet [hex] at [time] (seconds): the band's exact
+     *  frames (BandFrameGenerator) from the shared BandTimelineCache, looped with a dark gap of
+     *  [gapMs]; null = off (draw the dim unlit ring). */
+    fun bandLEDs(hex: String, time: Double, gapMs: Int = 800): List<VFDRGB?> {
+        // From the shared cache: this runs every frame, and building a timeline runs the engine.
+        val tl: BandTimeline = BandTimelineCache.timeline(hex) ?: return List(5) { null }
+        return BandTimelineCache.leds(tl, time, gapMs).map { c: BandRGB -> ledRGB(c) }
+    }
+
+    /** One LED value as it looks on the band (perceived brightness, rich hue); null = off. */
+    fun ledRGB(c: BandRGB): VFDRGB? {
+        if (c.isOff) return null
+        val d: Triple<Double, Double, Double> = c.display()
+        return VFDRGB(unitRed = d.first, green = d.second, blue = d.third)
+    }
+
     /** Whether the BUZZ line is in its bright half at [time] (BandPreview's 6-per-loop blink). */
     fun buzzOn(time: Double): Boolean = BandLedAnimation.buzzOn(BandLedAnimation.phase(time))
 }
@@ -743,4 +764,53 @@ object VFDStub {
         })
         return y
     }
+}
+
+// MARK: - Band face in the chosen style
+
+/** The band preview's style (SETTINGS → BAND PREVIEW), read once and kept in step with changes.
+ *  Port of iOS VFDBandFace. */
+object VFDBandFace {
+    val style: BandFaceStyle get() = BandFaceStyle.current
+
+    /** Keeps the style for this run of the app (the SETTINGS screen also saves it to the store). */
+    fun set(s: BandFaceStyle) {
+        BandFaceStyle.setCurrent(s)
+    }
+
+    /** Draw the diffused face ([size] cells square, default BandFaceRender.size) at (x, y) for
+     *  five LED colours. Returns false for the dots style, which the caller draws as discs. */
+    fun draw(fb: VFDFrameBuffer, x: Int, y: Int, leds: List<VFDRGB?>, style: BandFaceStyle,
+             size: Int = BandFaceRender.size): Boolean {
+        if (style.kind == BandFaceStyle.Kind.dots) return false
+        val n: Int = size
+        if (n <= 0) return false
+        val unit = ArrayList<BandFaceRender.Led?>(5)
+        for (led in leds.take(5)) {
+            unit.add(if (led != null) BandFaceRender.Led(led.r / 255.0, led.g / 255.0, led.b / 255.0) else null)
+        }
+        while (unit.size < 5) unit.add(null)
+        val img: IntArray = BandFaceRender.render(unit, style, n)
+        if (img.size != n * n * 3) return false
+        // Six levels a channel: the frame has a limited table of true colours.
+        var i = 0
+        for (row in 0 until n) {
+            for (col in 0 until n) {
+                val r: Int = quantize(img[i])
+                val g: Int = quantize(img[i + 1])
+                val b: Int = quantize(img[i + 2])
+                i += 3
+                if (r == 0 && g == 0 && b == 0) continue
+                fb.set(x + col, y + row, fb.rgb(levels[(r / 51) * 36 + (g / 51) * 6 + b / 51]))
+            }
+        }
+        return true
+    }
+
+    /** The 216 colours a face can light (six levels a channel), made once: faces are drawn cell
+     *  by cell every frame. */
+    private val levels: Array<VFDRGB> = Array(216) { i -> VFDRGB((i / 36) * 51, (i / 6 % 6) * 51, (i % 6) * 51) }
+
+    /** A channel 0..255 on the frame's six levels (0, 51 ... 255). */
+    internal fun quantize(v: Int): Int = (VFDMath.clamp(v, 0, 255) * 5 + 127) / 255 * 51
 }

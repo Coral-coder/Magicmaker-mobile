@@ -653,7 +653,7 @@ object VFDWandScreen : VFDScreen {
     /** The quick button: MagicMakerForegroundService.transmit of the stored code. */
     private fun sendQuick(ctx: VFDContext) {
         val hex: String = ctx.ui.storedString("wand_quick_hex", DEFAULT_WAND_QUICK_HEX, prefs = VFDUIState.mainPrefs)
-        MagicMakerForegroundService.transmit(ctx.context, hex)
+        MagicMakerForegroundService.transmit(ctx.context, hex, "Wand quick")
     }
 
     /** The QUICK BUTTON dialog's two fields as two prompts (label, then the hex); SAVE stores the
@@ -699,7 +699,7 @@ object VFDWandScreen : VFDScreen {
             MagicMakerForegroundService.setStarlightLoop(ctx.context, enabled = true, packetId = packet.id,
                                                          intervalMs = millis(sec))
         } else {
-            MagicMakerForegroundService.transmit(ctx.context, packet.hex)
+            MagicMakerForegroundService.transmit(ctx.context, packet.hex, packet.label)
         }
     }
 

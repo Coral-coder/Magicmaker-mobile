@@ -415,11 +415,22 @@ object VFDAutoScreen : VFDScreen {
                         rule: AutoResponseRule, index: Int): Int {
         val trashX: Int = c + w - iconBtn
         val sx: Int = trashX - 4 - VFDW.switchW
-        val tw: Int = sx - 6 - c
+        // The first packet of the rule's answer with a playable effect plays on a small live band
+        // face in front of the row (VFDRowFace).
+        var faceHex = ""
+        if (sx - 6 - c >= VFDRowFace.inset + 60) {
+            val answers: List<String> = if (rule.responseHexes.isNotEmpty()) rule.responseHexes else listOf(rule.responseHex)
+            faceHex = answers.firstOrNull { VFDRowFace.plays(it) } ?: ""
+        }
+        val textC: Int = if (faceHex.isEmpty()) c else c + VFDRowFace.inset - 2
+        val tw: Int = sx - 6 - textC
         val r1: Int = y + 3
         val r2: Int = y + 3 + VFDW.line
-        fb.textFit(c + 2, r1, rule.name, tw - 2, VFDSize.small, VFDInk.text)
-        fb.textFit(c + 2, r2, describe(rule), tw - 2, VFDSize.small, VFDInk.dim)
+        fb.textFit(textC + 2, r1, rule.name, tw - 2, VFDSize.small, VFDInk.text)
+        fb.textFit(textC + 2, r2, describe(rule), tw - 2, VFDSize.small, VFDInk.dim)
+        if (faceHex.isNotEmpty()) {
+            VFDRowFace.draw(fb, c, y, VFDRowFace.minRowH, faceHex, ctx.time, live = fb === ctx.fb)
+        }
         val mid: Int = (r1 + r2 + 7) / 2
         val ruleId: Long = rule.id
         val enabled: Boolean = rule.enabled
