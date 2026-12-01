@@ -76,7 +76,7 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
                 onClick = {
                     app.store.saveLabHex(hex)
                     app.store.saveLabLabel(label)
-                    MagicMakerForegroundService.transmit(ctx, hex)
+                    MagicMakerForegroundService.transmit(ctx, hex, label.trim().ifEmpty { "Lab" })
                 },
                 onLongClick = { confirmReset = true },
             ),
@@ -102,8 +102,8 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
                 app.store.saveLabHex(built)
             },
             // A "store on the band" packet goes out the same way as the Lab's own packet, without
-            // replacing it (the label is for parity with iOS; Android's transmit takes none).
-            onSendOther = { other, _ -> MagicMakerForegroundService.transmit(ctx, other) },
+            // replacing it.
+            onSendOther = { other, what -> MagicMakerForegroundService.transmit(ctx, other, what) },
             onStoredChange = { app.store.saveStoredEffects(BandStored.snapshot()) },
             resetRequest = resetRequest,
         )
@@ -144,7 +144,7 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
             Button({
                 app.store.saveLabHex(hex)
                 app.store.saveLabLabel(label)
-                MagicMakerForegroundService.transmit(ctx, hex)
+                MagicMakerForegroundService.transmit(ctx, hex, label.trim().ifEmpty { "Lab" })
             }) { Text("SEND", style = techLabel()) }
             OutlinedButton({
                 app.store.saveLabHex(hex)
