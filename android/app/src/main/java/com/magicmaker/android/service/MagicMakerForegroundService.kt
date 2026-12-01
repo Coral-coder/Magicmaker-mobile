@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.magicmaker.android.MainActivity
 import com.magicmaker.android.MagicMakerApp
@@ -25,13 +26,13 @@ import com.magicmaker.android.ble.BleAdvertiser
 import com.magicmaker.android.ble.BleScanner
 import com.magicmaker.android.core.*
 import com.magicmaker.android.data.MagicStore
-import com.magicmaker.android.relay.BluetoothNameRepair
 import com.magicmaker.android.relay.HotspotManager
 import com.magicmaker.android.relay.RelayCommands
 import com.magicmaker.android.relay.RelayGattServer
 import com.magicmaker.android.relay.RelayHttpServer
 import com.magicmaker.android.relay.RelayPairingPayload
 import com.magicmaker.android.relay.RelayProtocol
+import com.magicmaker.android.relay.RelayStatusLayout
 import com.magicmaker.android.sync.SyncEngine
 import com.magicmaker.android.sync.SyncPorts
 import com.magicmaker.android.sync.SyncStatus
@@ -139,7 +140,7 @@ class MagicMakerForegroundService : Service() {
         }
 
         /**
-         * Keep the band awake: pause scanning and stream [hex] (a wake/control ping) continuously.
+         * Keep the band awake: stream [hex] (a wake/control ping) continuously.
          * A SEND while this is on goes out for the command interval with no wake preamble —
          * the band is already listening — and then the pings resume.
          */
@@ -263,6 +264,10 @@ class MagicMakerForegroundService : Service() {
     private var keepAwakeHex = PacketBuilder.WAKEUP_PING
     /** A keep-awake slice is sitting in the radio queue; prevents stacking duplicates. */
     private var keepAwakeQueued = false
+    /** Our own recent transmissions (this phone's bursts and tx_notice reports): echoes are not stored. */
+    private val recentTx = com.magicmaker.android.core.RecentTx()
+    /** Who asked for the burst now on air (main thread): local, relay, loop, show, auto, wake, replay. */
+    @Volatile private var txSource = "local"
     private var screenOn = true
     private var userWantsScan = true
     private var txRunning = false
@@ -521,14 +526,14 @@ class MagicMakerForegroundService : Service() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(PREF_SERVICE_STARTED, true)
             .apply()
-        // App start: put the phone's own Bluetooth name back if an older build renamed it.
-        val nameNotice: String? = repairPhoneBluetoothName()
 
         bleAdvertiser = BleAdvertiser(
             adapter.bluetoothLeAdvertiser,
             onStatus = { msg -> publishStatus(msg) },
             txPowerLevel = { store.getTxPowerLevel() },
             transmitFilter = { hex -> PacketFilters.forTransmit(hex, store.getStripCC03(), store.getWakeAllBands()) },
+            // Every Disney burst this phone advertises, with the hex as sent and its planned length.
+            onAir = { hex, durationMs -> recentTx.note(hex, SystemClock.elapsedRealtime(), durationMs.toLong(), txSource) },
         )
         transmitter = MagicTransmitter(
             bleAdvertiser!!,
@@ -558,7 +563,7 @@ class MagicMakerForegroundService : Service() {
         publishState {
             it.copy(
                 running = true,
-                status = nameNotice ?: "Scanning",
+                status = "Scanning",
                 scanActive = true,
                 relayMode = relayMode,
                 autoEnabled = autoEnabled,
@@ -702,6 +707,9 @@ class MagicMakerForegroundService : Service() {
             replaying = true
             replayCancel = false
             mainHandler.post {
+                // The scan stays paused for a local replay: its bursts go straight to the advertiser,
+                // not through the radio queue, so an auto-response to a heard packet would collide
+                // with them and shift the replay's timing. One stop and one start per replay.
                 pauseScanNow()
                 pauseGattForManufacturerTx()
                 publishState {
@@ -741,6 +749,7 @@ class MagicMakerForegroundService : Service() {
             finishReplay()
             return
         }
+        txSource = "replay"
         adv.burst(hex, durationMs.toInt()) {
             runReplayStep(steps, index + 1)
         }
@@ -806,8 +815,10 @@ class MagicMakerForegroundService : Service() {
         send: (onDone: () -> Unit) -> Unit,
         afterComplete: (() -> Unit)? = null,
         preempt: Boolean = false,
+        source: String = "local",
     ) {
         enqueueRadioWork(preempt) {
+            txSource = source
             pauseGattForManufacturerTx()
             publishStatus(status)
             // Small settle so the connectable GATT ADV slot frees before the manufacturer burst.
@@ -827,7 +838,7 @@ class MagicMakerForegroundService : Service() {
 
     /** Restart the scan only if it isn't currently running — avoids the startScan throttle. */
     private fun ensureScanning() {
-        if (userWantsScan && !keepAwakeEnabled && bleScanner?.isScanning != true) startScanNow()
+        if (userWantsScan && bleScanner?.isScanning != true) startScanNow()
     }
 
     // ---- Keep-awake ------------------------------------------------------------------------
@@ -845,14 +856,16 @@ class MagicMakerForegroundService : Service() {
                 stopRandomShow(); publishRandomShowState()
                 stopTxLoop()
                 stopStarlightLoop()
-                pauseScanNow()
+                // The scan keeps running, as it does around every other transmit: the pings go
+                // out through the same advertiser, and stopping and starting the scan is what
+                // costs scan-start quota. Echoes of the pings are dropped by recentTx.
                 pauseGattForManufacturerTx()
                 scheduleKeepAwake()
             } else {
                 // The slice in flight finishes on its own and does not re-arm.
                 keepAwakeQueued = false
                 resumeGattAfterManufacturerTx()
-                if (userWantsScan) scheduleResumeScan()
+                ensureScanning()
             }
             publishKeepAwakeState()
         }
@@ -868,6 +881,7 @@ class MagicMakerForegroundService : Service() {
                 finishRadioWork()
                 return@enqueueRadioWork
             }
+            txSource = "wake"
             adv.burst(keepAwakeHex, KEEP_AWAKE_SLICE_MS) {
                 finishRadioWork()
                 scheduleKeepAwake()
@@ -885,7 +899,7 @@ class MagicMakerForegroundService : Service() {
         }
     }
 
-    private fun queueSend(hex: String) {
+    private fun queueSend(hex: String, source: String = "local") {
         val txHex = HexUtils.canonicalHex(hex)
         val starlight = HexUtils.isStarlightPacket(txHex)
         if (starlight) {
@@ -917,6 +931,7 @@ class MagicMakerForegroundService : Service() {
             },
             // A tap supersedes whatever is in flight or queued, so it goes out right away.
             preempt = true,
+            source = source,
         )
     }
 
@@ -935,6 +950,7 @@ class MagicMakerForegroundService : Service() {
                 val adv = bleAdvertiser
                 if (adv != null && txHex.isNotEmpty()) adv.burst(txHex, ms, onDone) else onDone()
             },
+            source = "replay",
         )
     }
 
@@ -988,6 +1004,7 @@ class MagicMakerForegroundService : Service() {
                         mainHandler.postDelayed(starlightLoopRunnable!!, starlightIntervalMs)
                     }
                 },
+                source = "loop",
             )
         }
         starlightLoopRunnable = task
@@ -1045,6 +1062,7 @@ class MagicMakerForegroundService : Service() {
                         mainHandler.postDelayed(txLoopRunnable!!, txLoopGapMs())
                     }
                 },
+                source = "loop",
             )
         }
         txLoopRunnable = task
@@ -1135,6 +1153,7 @@ class MagicMakerForegroundService : Service() {
                         mainHandler.postDelayed(randomShowRunnable!!, showGapMs())
                     }
                 },
+                source = "show",
             )
         }
         randomShowRunnable = task
@@ -1162,7 +1181,14 @@ class MagicMakerForegroundService : Service() {
             .put("showControlOnly", store.getShowControlOnly())
         val status = ServiceState.statusJson()
         for (key in status.keys()) out.put(key, status.get(key))
-        return out
+        // nowMs and recentTx (our own transmissions, by age) let the iPhone drop the echoes of
+        // packets this phone sent by itself. RelayStatusLayout orders the fields so both arrive
+        // inside the 512 bytes one GATT value carries.
+        val fields = ArrayList<Pair<String, Any>>()
+        for (key in out.keys()) fields.add(key to out.get(key))
+        return RelayStatusLayout.toJson(
+            RelayStatusLayout.layout(fields, System.currentTimeMillis(), recentTx.snapshot(SystemClock.elapsedRealtime())),
+        )
     }
 
     private fun publishTimingState() {
@@ -1198,13 +1224,14 @@ class MagicMakerForegroundService : Service() {
     private fun onHeard(hex: String, rssi: Int, address: String = "") {
         // Guard the whole pipeline: a throw here would otherwise kill the single executor
         // thread, crashing the app AND silently stopping all further packet reception.
+        val heardAtMs = SystemClock.elapsedRealtime()
         executor.execute {
-            runCatching { handleHeard(hex, rssi, address) }
+            runCatching { handleHeard(hex, rssi, address, heardAtMs) }
                 .onFailure { CrashLog.record(it, "onHeard") }
         }
     }
 
-    private fun handleHeard(hex: String, rssi: Int, address: String) {
+    private fun handleHeard(hex: String, rssi: Int, address: String, heardAtMs: Long = SystemClock.elapsedRealtime()) {
         val loc = lastLocation
         val classified = runCatching { MagicClassifier.classify(HexUtils.canonicalHex(hex)) }.getOrNull()
         // Show-control filter: drop MagicBand/device noise + stationary beacon families (no live
@@ -1224,6 +1251,15 @@ class MagicMakerForegroundService : Service() {
         if (ownEsp32) {
             syncEngine?.onHubAir(address)
             ServiceState.appendLive(hex, (classified?.label ?: "?") + " (ESP32)", rssi, "Heard", address, false)
+            ServiceState.update { it.copy(packetsHeard = it.packetsHeard + 1) }
+            return
+        }
+        // The echo of a packet one of our devices is transmitting right now (this phone, or the
+        // ESP32 / iPhone as reported by tx_notice), whatever address it came from: the same
+        // treatment. This covers an ESP32 whose address is not known yet.
+        val ownSource = recentTx.sourceOf(hex, heardAtMs)
+        if (ownSource != null) {
+            ServiceState.appendLive(hex, (classified?.label ?: "?") + " (OWN TX)", rssi, "Own TX · $ownSource", address, false)
             ServiceState.update { it.copy(packetsHeard = it.packetsHeard + 1) }
             return
         }
@@ -1295,6 +1331,7 @@ class MagicMakerForegroundService : Service() {
                 send = { onDone ->
                     if (transmitter != null) transmitter?.sendSequence(responseHexes, onDone) else onDone()
                 },
+                source = "auto",
             )
         }
     }
@@ -1329,7 +1366,7 @@ class MagicMakerForegroundService : Service() {
                 hotspotManager?.startHotspot { info ->
                     httpServer = RelayHttpServer(
                         RelayProtocol.HTTP_PORT,
-                        onCommand = { hex -> queueSend(hex) },
+                        onCommand = { hex -> queueSend(hex, source = "relay") },
                         onVibrate = { queueVibrate() },
                         statusProvider = { relayStatusJson() },
                         commandHandlers = handlers,
@@ -1348,19 +1385,6 @@ class MagicMakerForegroundService : Service() {
                 }
             }
         }
-        // Relay start: also undo an older build's Bluetooth rename (a no-op once it has been done).
-        repairPhoneBluetoothName()?.let { publishStatus(it) }
-    }
-
-    /**
-     * Relay builds before RelayProtocol.RELAY_TAG renamed the phone's Bluetooth adapter to
-     * "MagicMaker-Android" (system-wide) and never put it back. Undo that once per process (see
-     * BluetoothNameRepair) and return the status-line notice to show, else null. Never renames
-     * anything that is not that legacy name.
-     */
-    private fun repairPhoneBluetoothName(): String? {
-        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
-        return BluetoothNameRepair.repairIfRenamed(this, adapter)?.let { BluetoothNameRepair.statusMessage(it) }
     }
 
     private fun startGattRelay(handlers: RelayCommands.Handlers) {
@@ -1371,7 +1395,7 @@ class MagicMakerForegroundService : Service() {
         runCatching {
             gattServer = RelayGattServer(
                 this, bt,
-                onTransmit = { hex, _ -> queueSend(hex) },
+                onTransmit = { hex, _ -> queueSend(hex, source = "relay") },
                 onStatus = { msg ->
                     publishStatus(msg)
                     when {
@@ -1421,9 +1445,12 @@ class MagicMakerForegroundService : Service() {
             gattServer?.refreshStatusCharacteristic()
         },
         rawBurst = { hex, ms -> queueRawBurst(hex, ms) },
-        transmit = { hex -> queueSend(hex) },
+        transmit = { hex -> queueSend(hex, source = "relay") },
+        txNotice = { hex, durationMs, source ->
+            recentTx.note(hex, SystemClock.elapsedRealtime(), durationMs.toLong(), source, remote = true)
+        },
         vibrate = { queueVibrate() },
-        interrogate = { queueSend(PacketBuilder.WAKEUP_PING) },
+        interrogate = { queueSend(PacketBuilder.WAKEUP_PING, source = "relay") },
         setScan = { enabled ->
             if (enabled) resumeScan() else pauseScan()
             gattServer?.refreshStatusCharacteristic()
@@ -1656,8 +1683,6 @@ class MagicMakerForegroundService : Service() {
         val cb = scanCallback ?: return
         val scanner = bleScanner ?: return
         if (!userWantsScan) return
-        // Keep-awake owns the radio; screen/Bluetooth/transmit restarts must not resume the scan.
-        if (keepAwakeEnabled) return
         runCatching {
             runCatching { s.stopScan(cb) }
             scanner.markStopped()

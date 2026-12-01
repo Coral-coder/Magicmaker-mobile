@@ -107,6 +107,8 @@ dependencies {
     // JVM unit tests: the VFD core golden check (src/test/.../ui/vfd/VFDGoldenTest.kt) replays
     // tools/vfd/golden/ops.txt and must match the Python reference's expected.txt.
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for JVM tests of the relay's JSON commands (android.jar only has stubs).
+    testImplementation("org.json:json:20231013")
 }
 
 // Unit tests print their summary line and, on failure, the whole assertion message (the VFD

@@ -196,9 +196,9 @@ object VFDLabScreen : VFDScreen {
     private const val extendedDetail: String =
         "Adds RGB sliders, single-LED masks and the Experiments list. Untested on a band."
     private const val awakeOnDetail: String =
-        "Scanning paused · streaming pings · SEND goes out for the command interval, then pings resume"
+        "Streaming pings · scan stays on · SEND goes out for the command interval, then pings resume"
     private const val awakeOffDetail: String =
-        "Pause scanning and stream wake pings so the band stays listening between sends."
+        "Stream wake pings so the band stays listening between sends. Scanning stays on."
     private const val builderIntro: String =
         "Pick what the band should do, set the colors, and the card below tells you exactly what you're sending."
     private const val pingFields: String =

@@ -997,8 +997,8 @@ private fun LabModeBar(ctx: Context, extended: Boolean, onExtendedChange: (Boole
             Column(Modifier.weight(1f)) {
                 Text("KEEP BAND AWAKE", style = techHeader(), color = if (svc.keepAwakeActive) AppColors.Cyan else AppColors.TextPrimary)
                 Text(
-                    if (svc.keepAwakeActive) "Scanning paused · streaming pings · SEND goes out for the command interval, then pings resume"
-                    else "Pause scanning and stream wake pings so the band stays listening between sends.",
+                    if (svc.keepAwakeActive) "Streaming pings · scan stays on · SEND goes out for the command interval, then pings resume"
+                    else "Stream wake pings so the band stays listening between sends. Scanning stays on.",
                     style = techLabel(), color = AppColors.TextDim,
                 )
             }

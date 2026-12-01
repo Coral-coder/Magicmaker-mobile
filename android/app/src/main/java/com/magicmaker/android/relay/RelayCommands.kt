@@ -36,7 +36,7 @@ object RelayCommands {
         val liveJson: () -> JSONObject,
         val pairingJson: () -> JSONObject,
         val mbleTap: (tokenHex: String, durationMs: Int) -> Unit,
-        /** Keep-awake: pause scanning, stream a wake ping, sends go out without a preamble. */
+        /** Keep-awake: stream a wake ping (the scan stays on), sends go out without a preamble. */
         val setKeepAwake: (enabled: Boolean, hex: String?) -> Unit = { _, _ -> },
         /** Radio and scan-filter settings the iPhone's Settings tab drives on this phone. */
         val setTxPower: (level: Int) -> Unit = { },
@@ -47,7 +47,15 @@ object RelayCommands {
         /** Loops by hex (HELLO caps bit5): the library row with that hex, else the hex as given. */
         val setTxLoopHex: ((enabled: Boolean, hex: String, label: String?, intervalMs: Long?) -> Unit)? = null,
         val setStarlightLoopHex: ((enabled: Boolean, hex: String, label: String?, intervalMs: Long?) -> Unit)? = null,
+        /**
+         * Another of our devices (the ESP32, the iPhone itself) is transmitting [hex] for durationMs.
+         * Nothing is sent: it is only remembered, so the echo this phone's scan hears is not stored.
+         */
+        val txNotice: (hex: String, durationMs: Int, source: String) -> Unit = { _, _, _ -> },
     )
+
+    /** Actions whose reply needs no long stay on the STATUS characteristic (they arrive often). */
+    fun isBriefReply(body: JSONObject?): Boolean = body?.optString("action", "")?.lowercase() == "tx_notice"
 
     /** SYNC v1 caps this relay serves (docs/SYNC_PROTOCOL.md §11.1): feed, events, transmitter, programs, loops by hex. */
     const val CAPS: Int = 0x003B
@@ -207,6 +215,14 @@ object RelayCommands {
                     val duration = body.optInt("durationMs", 5000)
                     handlers.mbleTap(token, duration)
                     ok().put("token", token).put("durationMs", duration)
+                }
+                "tx_notice" -> {
+                    val hex = HexUtils.canonicalHex(body.getString("hex"))
+                    require(hex.length > 4) { "Empty hex" }
+                    val ms = body.optInt("durationMs", 2000).coerceIn(0, 600_000)
+                    val source = body.optString("source", "").trim().take(12).ifEmpty { "remote" }
+                    handlers.txNotice(hex, ms, source)
+                    ok()
                 }
                 "raw_burst", "replay_burst" -> {
                     val hex = body.getString("hex")

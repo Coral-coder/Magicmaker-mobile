@@ -202,6 +202,10 @@ class RelayGattServer(
                 characteristic: BluetoothGattCharacteristic?,
             ) {
                 engage(device)
+                // A fresh status for every read: its nowMs and the ages in recentTx are as of now.
+                if (offset == 0 && characteristic?.uuid == STATUS_UUID && commandResponseBuffer.isEmpty()) {
+                    runCatching { statusBuffer = currentStatusBytes() }
+                }
                 val full = when (characteristic?.uuid) {
                     STATUS_UUID -> commandResponseBuffer.takeIf { it.isNotEmpty() } ?: statusBuffer
                     CATALOG_UUID -> catalogBuffer
@@ -511,11 +515,18 @@ class RelayGattServer(
         }
         // Keep command JSON on STATUS until iPhone reads it. Chunked catalog_sync_* needs multiple round-trips.
         val resetDelayMs = when {
+            RelayCommands.isBriefReply(json) -> 400L
             result.has("transmitPresets") -> 8000L
             result.has("protocol") -> 30000L
             else -> 3000L
         }
-        mainHandler.postDelayed({ clearCommandResponse() }, resetDelayMs)
+        val reply = commandResponseBuffer
+        if (RelayCommands.isBriefReply(json)) {
+            // Only its own reply: a later command's reply must stay for its full time.
+            mainHandler.postDelayed({ if (commandResponseBuffer === reply) clearCommandResponse() }, resetDelayMs)
+        } else {
+            mainHandler.postDelayed({ clearCommandResponse() }, resetDelayMs)
+        }
         if (responseNeeded) {
             gattServer?.sendResponse(
                 device,
@@ -528,9 +539,9 @@ class RelayGattServer(
     }
 
     /**
-     * Connectable relay advertising. No device name anywhere, and the phone's Bluetooth name is
-     * never changed (older builds called adapter.setName, renaming the phone system-wide; see
-     * BluetoothNameRepair). Primary ADV: flags + the relay service UUID. Scan response: service
+     * Connectable relay advertising. The phone's Bluetooth name is never changed: nothing in
+     * this app sets the adapter name (the scan response only reads it, see RelayAdvName).
+     * Primary ADV: flags + the relay service UUID + service
      * data on that UUID = RelayProtocol.RELAY_TAG ("MM_AND"), which the iPhone uses to tell this
      * relay apart from the ESP32 (same service, advertises the name "MM_ESP"). The UUID is
      * Bluetooth-Base derived, so the stack sends it in 32-bit form (service data 2 + 4 + 6 = 12

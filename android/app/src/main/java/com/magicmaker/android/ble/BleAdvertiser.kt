@@ -22,6 +22,8 @@ class BleAdvertiser(
     private val txPowerLevel: () -> Int = { AdvertiseSettings.ADVERTISE_TX_POWER_HIGH },
     /** Rewrites applied to every packet just before it goes on air (PacketFilters). */
     private val transmitFilter: (String) -> String = { it },
+    /** A Disney packet went on air (advertising started) for durationMs: the hex as sent. */
+    private val onAir: (hex: String, durationMs: Int) -> Unit = { _, _ -> },
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
@@ -42,10 +44,14 @@ class BleAdvertiser(
             payload = com.magicmaker.android.core.HexUtils.disneyAdvertisePayload(hex),
             durationMs = durationMs,
             onComplete = onComplete,
+            airHex = hex,
         )
     }
 
-    fun burstManufacturer(manufacturerId: Int, payload: ByteArray, durationMs: Int, onComplete: () -> Unit) {
+    fun burstManufacturer(manufacturerId: Int, payload: ByteArray, durationMs: Int, onComplete: () -> Unit) =
+        burstManufacturer(manufacturerId, payload, durationMs, onComplete, airHex = null)
+
+    private fun burstManufacturer(manufacturerId: Int, payload: ByteArray, durationMs: Int, onComplete: () -> Unit, airHex: String?) {
         if (advertiser == null) {
             onStatus("BLE advertise unavailable")
             onComplete()
@@ -56,7 +62,7 @@ class BleAdvertiser(
             onComplete()
             return
         }
-        attemptStart(manufacturerId, payload, durationMs, onComplete, tries = 0, busyWaits = 0)
+        attemptStart(manufacturerId, payload, durationMs, onComplete, tries = 0, busyWaits = 0, airHex = airHex)
     }
 
     private fun attemptStart(
@@ -66,6 +72,7 @@ class BleAdvertiser(
         onComplete: () -> Unit,
         tries: Int,
         busyWaits: Int,
+        airHex: String?,
     ) {
         // Wait (don't drop) if a previous burst is still settling.
         if (!busy.compareAndSet(false, true)) {
@@ -75,7 +82,7 @@ class BleAdvertiser(
                 return
             }
             handler.postDelayed(
-                { attemptStart(manufacturerId, payload, durationMs, onComplete, tries, busyWaits + 1) },
+                { attemptStart(manufacturerId, payload, durationMs, onComplete, tries, busyWaits + 1, airHex) },
                 BUSY_WAIT_MS,
             )
             return
@@ -104,6 +111,7 @@ class BleAdvertiser(
         val cb = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                 onStatus("TX ${durationMs}ms")
+                if (airHex != null) runCatching { onAir(airHex, durationMs) }
                 handler.postDelayed({ stop(onComplete) }, durationMs.toLong())
             }
 
@@ -113,7 +121,7 @@ class BleAdvertiser(
                 if (tries < MAX_START_RETRIES) {
                     onStatus("Advertise retry ($errorCode)")
                     handler.postDelayed(
-                        { attemptStart(manufacturerId, payload, durationMs, onComplete, tries + 1, 0) },
+                        { attemptStart(manufacturerId, payload, durationMs, onComplete, tries + 1, 0, airHex) },
                         START_RETRY_MS,
                     )
                 } else {
@@ -128,7 +136,7 @@ class BleAdvertiser(
             activeCallback = null
             if (tries < MAX_START_RETRIES) {
                 handler.postDelayed(
-                    { attemptStart(manufacturerId, payload, durationMs, onComplete, tries + 1, 0) },
+                    { attemptStart(manufacturerId, payload, durationMs, onComplete, tries + 1, 0, airHex) },
                     START_RETRY_MS,
                 )
             } else {
