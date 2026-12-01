@@ -39,6 +39,13 @@ class MagicStore(context: Context) {
     private val gson: Gson = GsonBuilder().create()
     private val prefs = appContext.getSharedPreferences(PREFS_MAIN, Context.MODE_PRIVATE)
 
+    init {
+        // Core logic keeps its own few settings (BandShowOptions, MapPrefs, BandDisplay) through
+        // CorePrefs: the same two preference files this store exports and restores.
+        CorePrefs.main = SharedPrefsKeyValueStore(prefs)
+        CorePrefs.ui = SharedPrefsKeyValueStore(appContext.getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE))
+    }
+
     // Where NEW capture logs are written. Prefer the user-accessible SD location
     // (/sdcard/MagicMaker/logs) when all-files access is granted (survives uninstall,
     // browsable on a computer), otherwise the app's external files dir.
@@ -444,6 +451,20 @@ class MagicStore(context: Context) {
             .apply()
         state.settings?.let { restorePrefs(PREFS_MAIN, it) }
         state.uiSettings?.let { restorePrefs(PREFS_UI, it) }
+        prefsRestored()
+    }
+
+    /** The preferences were replaced from a file: everything read from them is read again. */
+    @Synchronized
+    private fun prefsRestored() {
+        favouriteCache = null
+        folderCache = null
+        playlistCache = null
+        showHistoryCache = null
+        bandFaceStyleCache = null
+        BandShowOptions.resetCache()
+        BandFaceStyle.setCurrent(getBandFaceStyle())
+        publishTxPrefs()
     }
 
     // Recordings are not written to the library file. The CSV session log is their durable
@@ -641,6 +662,7 @@ class MagicStore(context: Context) {
 
     fun saveShowBuzzEnabled(on: Boolean) {
         prefs.edit().putBoolean("random_show_buzz", on).apply()
+        ServiceState.update { if (it.showBuzzEnabled == on) it else it.copy(showBuzzEnabled = on) }
     }
 
     /** Show pacing: false = a new effect every interval; true = when the current one ends. */
@@ -648,6 +670,7 @@ class MagicStore(context: Context) {
 
     fun saveShowWhenEffectEnds(on: Boolean) {
         prefs.edit().putBoolean("random_show_when_effect_ends", on).apply()
+        ServiceState.update { if (it.showWhenEffectEnds == on) it else it.copy(showWhenEffectEnds = on) }
     }
 
     /** Loop pacing: false = every interval; true = again as soon as the effect has played out. */
@@ -655,6 +678,206 @@ class MagicStore(context: Context) {
 
     fun saveLoopWhenEffectEnds(on: Boolean) {
         prefs.edit().putBoolean("tx_loop_when_effect_ends", on).apply()
+        ServiceState.update { if (it.loopWhenEffectEnds == on) it else it.copy(loopWhenEffectEnds = on) }
+    }
+
+    /** After the playlist's last entry: start over (true, the default) or stop. */
+    fun getPlaylistLoop(): Boolean = prefs.getBoolean(TxLibrary.playlistLoopKey, true)
+
+    fun savePlaylistLoop(on: Boolean) {
+        prefs.edit().putBoolean(TxLibrary.playlistLoopKey, on).apply()
+        ServiceState.update { if (it.playlistLoop == on) it else it.copy(playlistLoop = on) }
+    }
+
+    /**
+     * Put the stored transmit settings the screens read from ServiceState.UiState into it
+     * (showBuzzEnabled, showWhenEffectEnds, loopWhenEffectEnds, playlistLoop, playlistCount).
+     * Called at start, by the service when it boots, and after the preferences were restored.
+     */
+    fun publishTxPrefs() {
+        val buzz = getShowBuzzEnabled()
+        val showEnds = getShowWhenEffectEnds()
+        val loopEnds = getLoopWhenEffectEnds()
+        val loop = getPlaylistLoop()
+        val count = playlist().size
+        ServiceState.update {
+            it.copy(
+                showBuzzEnabled = buzz, showWhenEffectEnds = showEnds, loopWhenEffectEnds = loopEnds,
+                playlistLoop = loop, playlistCount = count,
+            )
+        }
+    }
+
+    // MARK: - Favourites, folders and the show playlist (TX tab)
+
+    // Kept in the preferences under plain keys, so they travel with the library file like the
+    // other settings (and to and from the iPhone app, which uses the same keys): favourites as
+    // canonical hexes, folders as "HEX|folder name", the playlist as one JSON string.
+    private var favouriteCache: Set<String>? = null
+    private var folderCache: Map<String, String>? = null
+    private var playlistCache: List<PlaylistEntry>? = null
+
+    private fun stringSet(key: String): Set<String> =
+        runCatching { prefs.getStringSet(key, null) }.getOrNull()?.toSet() ?: emptySet()
+
+    /** Canonical hexes of the packets starred as favourites. */
+    @Synchronized
+    fun favouriteHexes(): Set<String> {
+        favouriteCache?.let { return it }
+        return TxLibrary.favourites(stringSet(TxLibrary.favouritesKey)).also { favouriteCache = it }
+    }
+
+    fun isFavourite(hex: String): Boolean = favouriteHexes().contains(TxLibrary.canonical(hex))
+
+    @Synchronized
+    fun setFavourite(hex: String, on: Boolean) {
+        val next = TxLibrary.settingFavourite(favouriteHexes(), hex, on) ?: return
+        favouriteCache = next
+        prefs.edit().putStringSet(TxLibrary.favouritesKey, next.toSet()).apply()
+        save()
+        ServiceState.bumpStoreRevision()
+    }
+
+    /** The folder of each packet that is in one, by canonical hex. */
+    @Synchronized
+    fun packetFolders(): Map<String, String> {
+        folderCache?.let { return it }
+        return TxLibrary.folders(stringSet(TxLibrary.foldersKey)).also { folderCache = it }
+    }
+
+    /** The folders in use, by name (a folder exists while a packet is in it). */
+    fun folderNames(): List<String> = TxLibrary.folderNames(packetFolders())
+
+    fun folderOf(hex: String): String? = packetFolders()[TxLibrary.canonical(hex)]
+
+    /** The canonical hexes of the packets in `folder` (any case), sorted. */
+    fun hexesInFolder(folder: String): List<String> {
+        val name = TxLibrary.folderName(folder)
+        return packetFolders().filter { it.value.equals(name, ignoreCase = true) }.keys.sorted()
+    }
+
+    @Synchronized
+    private fun storeFolders(next: Map<String, String>) {
+        folderCache = next
+        prefs.edit().putStringSet(TxLibrary.foldersKey, TxLibrary.folderLines(next).toSet()).apply()
+        save()
+        ServiceState.bumpStoreRevision()
+    }
+
+    /**
+     * Puts the packet in `folder` (a name that only differs in case from an existing folder
+     * means that folder; a new name creates the folder), or takes it out of its folder when
+     * `folder` is null or blank.
+     */
+    @Synchronized
+    fun setFolder(hex: String, folder: String?) {
+        storeFolders(TxLibrary.settingFolder(packetFolders(), hex, folder) ?: return)
+    }
+
+    /** Moves every packet of folder `from` to `to` (Android only). False when nothing changed. */
+    @Synchronized
+    fun renameFolder(from: String, to: String): Boolean {
+        storeFolders(TxLibrary.renamingFolder(packetFolders(), from, to) ?: return false)
+        return true
+    }
+
+    /** Takes every packet out of `folder`, which ends the folder (Android only). */
+    @Synchronized
+    fun deleteFolder(folder: String): Boolean {
+        storeFolders(TxLibrary.renamingFolder(packetFolders(), folder, null) ?: return false)
+        return true
+    }
+
+    /** The show playlist: effects played in order, each with its own time (the service plays it). */
+    @Synchronized
+    fun playlist(): List<PlaylistEntry> {
+        playlistCache?.let { return it }
+        val text = runCatching { prefs.getString(TxLibrary.playlistKey, null) }.getOrNull()
+        return EffectPlaylist.decode(text).also { playlistCache = it }
+    }
+
+    @Synchronized
+    fun savePlaylist(list: List<PlaylistEntry>) {
+        val kept = list.take(EffectPlaylist.limit)
+        if (kept == playlist()) return
+        playlistCache = kept
+        prefs.edit().putString(TxLibrary.playlistKey, EffectPlaylist.encode(kept)).apply()
+        save()
+        val count = kept.size
+        ServiceState.update { it.copy(playlistCount = count, storeRevision = it.storeRevision + 1) }
+    }
+
+    /** Adds an effect at the end of the playlist. Returns why it was refused, or null. */
+    @Synchronized
+    fun addToPlaylist(label: String, hex: String, seconds: Int = EffectPlaylist.defaultSeconds): String? {
+        val before = playlist()
+        TxLibrary.playlistRefusal(before, hex)?.let { return it }
+        savePlaylist(EffectPlaylist.adding(before, label, HexUtils.canonicalHex(hex), seconds))
+        return null
+    }
+
+    // MARK: - The Lab's folded sections and its last packets ("LAST EDITS")
+
+    private fun strings(key: String): List<String> = CorePrefs.main.getStrings(key)
+
+    /** The Lab's last packets, oldest first, newest last (at most LabSummary.historyLimit). */
+    fun getLabHistory(): List<String> {
+        var kept: List<String> = emptyList()
+        for (item in strings(KEY_LAB_HISTORY)) kept = LabSummary.pushHistory(kept, item)
+        return kept
+    }
+
+    /**
+     * The Lab's packet changed from `before` to `next`: both go on the list (iOS
+     * VFDLabHistory.record). Returns the list as it is now.
+     */
+    @Synchronized
+    fun recordLabHistory(before: String, next: String): List<String> {
+        val was = getLabHistory()
+        val now = LabSummary.pushHistory(LabSummary.pushHistory(was, before), next)
+        if (now != was) CorePrefs.main.putStrings(KEY_LAB_HISTORY, now)
+        return now
+    }
+
+    fun clearLabHistory() = CorePrefs.main.putStrings(KEY_LAB_HISTORY, emptyList())
+
+    /** The Lab's numbered sections the user opened / folded (LabSummary.Section names). */
+    fun getLabSections(): LabSummary.Lists = LabSummary.Lists(strings(KEY_LAB_OPENED), strings(KEY_LAB_FOLDED))
+
+    fun isLabSectionOpen(section: LabSummary.Section): Boolean {
+        val lists = getLabSections()
+        return LabSummary.isOpen(section, lists.opened, lists.folded)
+    }
+
+    /** A Lab section was tapped: it folds or opens. Returns the stored lists as they are now. */
+    @Synchronized
+    fun toggleLabSection(section: LabSummary.Section): LabSummary.Lists {
+        val was = getLabSections()
+        val now = LabSummary.toggled(section, was.opened, was.folded)
+        CorePrefs.main.putStrings(KEY_LAB_OPENED, now.opened)
+        CorePrefs.main.putStrings(KEY_LAB_FOLDED, now.folded)
+        return now
+    }
+
+    // MARK: - TX view (the library as a grid of favourite tiles, folded groups)
+
+    /** The library shows the favourites as a grid of tiles. */
+    fun getTxLibraryGrid(): Boolean = CorePrefs.main.getBoolean(KEY_TX_GRID) ?: false
+
+    fun saveTxLibraryGrid(on: Boolean) = CorePrefs.main.putBoolean(KEY_TX_GRID, on)
+
+    /** The folded FAVOURITES / folder groups of the TX library, by their group keys. */
+    fun getTxCollapsedGroups(): Set<String> = strings(KEY_TX_GROUPS).toSet()
+
+    fun saveTxCollapsedGroups(groups: Set<String>) = CorePrefs.main.putStrings(KEY_TX_GROUPS, groups.sorted())
+
+    // MARK: - TUNE THE SHOW (what the random show may make)
+
+    fun getShowOptions(): BandShowOptions = BandShowOptions.load()
+
+    fun saveShowOptions(options: BandShowOptions) {
+        BandShowOptions.save(options)
+        ServiceState.bumpStoreRevision()
     }
 
     private var showHistoryCache: List<ShowHistoryEntry>? = null
@@ -725,6 +948,7 @@ class MagicStore(context: Context) {
     @Synchronized
     fun saveBandFaceStyle(style: BandFaceStyle) {
         bandFaceStyleCache = style
+        BandFaceStyle.setCurrent(style)
         val o = org.json.JSONObject()
         style.toMap().forEach { (k, v) -> o.put(k, v) }
         prefs.edit().putString("band.face.style.v1", o.toString()).apply()
@@ -1682,6 +1906,8 @@ class MagicStore(context: Context) {
         load()
         // What the Lab stored on the band earlier: the engine plays calls of it from the start.
         BandStored.load(getStoredEffects())
+        BandFaceStyle.setCurrent(getBandFaceStyle())
+        publishTxPrefs()
         if (presets.isEmpty()) {
             presets = PresetCatalog.asMagicPackets().mapIndexed { index, packet ->
                 packet.copy(id = index + 1L)
@@ -1742,6 +1968,15 @@ class MagicStore(context: Context) {
         private const val SESSION_HEADER =
             "timestamp_ms,hex,rssi,label,category,type_info,colors,note,source_address,is_band,lat,lng,accuracy\n"
         private const val PREFS_MAIN = "magicmaker"
+        /** The Lab's last packets, oldest first (iOS VFDLabKeys.history). */
+        const val KEY_LAB_HISTORY = "vfd_lab_last_edits"
+        /** The Lab's numbered sections the user opened / folded (iOS VFDLabKeys.sectionsOpened / sectionsFolded). */
+        const val KEY_LAB_OPENED = "vfd_lab_sections_opened"
+        const val KEY_LAB_FOLDED = "vfd_lab_sections_folded"
+        /** The TX library shows the favourites as a grid (iOS VFDTxScreen.libraryGridKey). */
+        const val KEY_TX_GRID = "tx_library_grid"
+        /** Folded FAVOURITES / folder groups (iOS VFDTxScreen.collapsedGroupsKey). */
+        const val KEY_TX_GROUPS = "tx_collapsed_groups"
         private const val PREFS_UI = "magicmaker_ui"
     }
 }

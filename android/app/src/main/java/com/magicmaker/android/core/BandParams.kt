@@ -430,6 +430,116 @@ object BandMotion {
     }
 }
 
+// MARK: - The four sequences as pictures: two on/off bit patterns, two value lists
+
+/**
+ * The engine's sequences read their steps from the parameter file itself: a "data at" pointer
+ * (06…09) says where, a length (0A…0D) how many steps. A bit pattern reads one BIT per step, the
+ * first step being the top bit of the first byte; a value list reads one BYTE per step. This
+ * turns them into rows of cells and back (the same reading as the engine's sequence drivers
+ * 68…6F). Mirror of iOS BandPattern.
+ */
+object BandPattern {
+    /** Sequence numbers: 0 and 1 are bit patterns 1 and 2, 2 and 3 are value lists 1 and 2. */
+    val names: List<String> = listOf("Bit pattern 1", "Bit pattern 2", "Value list 1", "Value list 2")
+    /** The free bytes patterns are meant to live in. */
+    val dataRange: IntRange = 0x24..0x2D
+
+    fun isBits(which: Int): Boolean = which == 0 || which == 1
+    fun pointerParam(which: Int): Int = 0x06 + which
+    fun lengthParam(which: Int): Int = 0x0A + which
+    fun speedParam(which: Int): Int = 0x51 + which
+    /** The driver a level follows to read this sequence in hard steps (68, 6A, 6C, 6E). */
+    fun driver(which: Int): Int = 0x68 + 2 * which
+
+    /** How many steps the sequence has (0...127) in parameter file `p`. */
+    fun length(p: IntArray, which: Int): Int {
+        if (which < 0 || which >= 4 || p.size <= lengthParam(which)) return 0
+        return p[lengthParam(which)] and 0x7F
+    }
+
+    /**
+     * The parameter that holds step `step` of the sequence (for a bit pattern: the byte the
+     * step's bit is in), or null when it lies outside the parameter file.
+     */
+    fun dataParam(p: IntArray, which: Int, step: Int): Int? {
+        if (which < 0 || which >= 4 || step < 0 || p.size <= pointerParam(which)) return null
+        val id = p[pointerParam(which)] + (if (isBits(which)) step shr 3 else step)
+        return if (id < BandParams.count && id < p.size) id else null
+    }
+
+    /**
+     * True when that step's byte is one of the free pattern bytes (24…2D), so changing it changes
+     * nothing else.
+     */
+    fun editable(p: IntArray, which: Int, step: Int): Boolean {
+        val id = dataParam(p, which, step) ?: return false
+        return id in dataRange
+    }
+
+    /** The mask of step `step`'s bit inside its byte: the first step is the top bit. */
+    fun bitMask(step: Int): Int = 0x80 shr (step and 7)
+
+    /** Bit pattern `which` (0 or 1) in parameter file `p`: one on/off per step. */
+    fun bits(p: IntArray, which: Int): List<Boolean> {
+        if (!isBits(which)) return emptyList()
+        return (0 until length(p, which)).map { step ->
+            val id = dataParam(p, which, step)
+            id != null && p[id] and bitMask(step) != 0
+        }
+    }
+
+    /** Value list `which` (2 or 3) in parameter file `p`: one byte 0...255 per step. */
+    fun values(p: IntArray, which: Int): List<Int> {
+        if (which != 2 && which != 3) return emptyList()
+        return (0 until length(p, which)).map { step ->
+            val id = dataParam(p, which, step)
+            if (id == null) 0 else p[id] and 0xFF
+        }
+    }
+
+    private fun file(hex: String): IntArray? {
+        val loc = BandComposer.locate(hex) ?: return null
+        return BandEngine.parameters(loc.body)
+    }
+
+    /** Bit pattern `which` of the packet's program (empty when the band ignores the packet). */
+    fun bits(hex: String, which: Int): List<Boolean> {
+        val p = file(hex) ?: return emptyList()
+        return bits(p, which)
+    }
+
+    /** Value list `which` of the packet's program. */
+    fun values(hex: String, which: Int): List<Int> {
+        val p = file(hex) ?: return emptyList()
+        return values(p, which)
+    }
+
+    /**
+     * The packet with step `step` of bit pattern `which` flipped: the byte that holds the bit is
+     * rewritten through `BandMotion.setting`. null when the step does not exist, its byte is not a
+     * free pattern byte, or the packet has no room.
+     */
+    fun togglingBit(hex: String, which: Int, step: Int): String? {
+        if (!isBits(which)) return null
+        val p = file(hex) ?: return null
+        if (step < 0 || step >= length(p, which)) return null
+        val id = dataParam(p, which, step) ?: return null
+        if (id !in dataRange) return null
+        return BandMotion.setting(hex, id, p[id] xor bitMask(step))
+    }
+
+    /** The packet with step `step` of value list `which` set to `value` (0...255). */
+    fun settingValue(hex: String, which: Int, step: Int, to: Int): String? {
+        if (which != 2 && which != 3) return null
+        val p = file(hex) ?: return null
+        if (step < 0 || step >= length(p, which)) return null
+        val id = dataParam(p, which, step) ?: return null
+        if (id !in dataRange) return null
+        return BandMotion.setting(hex, id, to and 0xFF)
+    }
+}
+
 // MARK: - The knobs of a built-in effect
 
 /** One argument of a built-in effect: the engine parameter(s) it ends up in. */

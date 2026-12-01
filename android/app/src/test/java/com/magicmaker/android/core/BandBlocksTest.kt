@@ -598,13 +598,62 @@ class BandBlocksTest {
         // The saved form round-trips (Android keeps it in MagicStore).
         assertEquals("style round-trips", style, BandFaceStyle.fromMap(style.toMap()))
         assertEquals("nothing saved is the default", BandFaceStyle(), BandFaceStyle.fromMap(emptyMap()))
-        // A picture with a dark shape on a light ground becomes a mask of the shape.
+        style = BandFaceStyle()
+        // A picture with a dark shape on a light ground: its brightness is how much light it lets through.
         val pix = IntArray(100 * 100) { 240 }
         for (y in 30 until 70) for (x in 30 until 70) pix[y * 100 + x] = 10
         val mask = BandFaceRender.mask(pix, IntArray(0), 100, 100)
-        assertTrue("mask from a picture", mask.size == n * n && mask[(n / 2) * n + n / 2] > 200 && mask[0] == 0)
+        assertTrue("mask from a picture: brightness is translucency",
+            mask.size == n * n && mask[(n / 2) * n + n / 2] < 40 && mask[0] > 200)
         val own = BandFaceStyle(kind = BandFaceStyle.Kind.glow, silhouette = BandFaceStyle.Silhouette.custom, customMask = mask)
         assertEquals("a style with a picture round-trips", own, BandFaceStyle.fromMap(own.toMap()))
+        // Puck: a ring from the corners, the artwork backlit by the centre, the plain face dark.
+        style = BandFaceStyle(kind = BandFaceStyle.Kind.puck, silhouette = BandFaceStyle.Silhouette.classic, silhouetteOpacity = 1.0)
+        val wbbbb = listOf(white, blue, blue, blue, blue)
+        val puck = BandFaceRender.render(wbbbb, style)
+        val ringCell = at(puck, n / 2, 6)
+        val artCell = at(puck, n / 2, n / 2 + 3)
+        val plainCell = at(puck, n / 2, n - 13)
+        assertTrue("puck: the ring is blue $ringCell", ringCell.third > 120 && ringCell.third > ringCell.first)
+        assertTrue("puck: the artwork is lit white $artCell", artCell.first > 120 && artCell.second > 120)
+        assertTrue("puck: the plain face is dark $plainCell", plainCell.first + plainCell.second + plainCell.third < 90)
+        // Three rings: lit on the outline, dark in the middle of the big circle; and it can get large.
+        style = style.copy(silhouette = BandFaceStyle.Silhouette.rings, silhouetteSize = 0.6)
+        val rings = BandFaceRender.render(wbbbb, style)
+        var brightest = 0
+        for (x in 0 until n) { val c = at(rings, x, n / 2 + 4); brightest = maxOf(brightest, c.first + c.second + c.third) }
+        val hollow = at(rings, n / 2, n / 2 + 4)
+        assertTrue("rings: outline lit ($brightest), middle hollow $hollow",
+            brightest > 300 && hollow.first + hollow.second + hollow.third < brightest / 2)
+        style = style.copy(silhouette = BandFaceStyle.Silhouette.classic, silhouetteSize = 1.0)
+        val large = BandFaceRender.render(wbbbb, style)
+        val far = at(large, n / 2, n - 14)
+        assertTrue("artwork at full size reaches the bottom of the face $far", far.first > 120)
+        style = style.copy(silhouetteSize = 0.25)
+        assertEquals("style survives packing", style, BandFaceStyle.fromPacked(style.packed()))
+        assertEquals("the puck style round-trips", style, BandFaceStyle.fromMap(style.toMap()))
+        style = style.copy(silhouetteOpacity = 0.3)
+        val seeThrough = BandFaceRender.render(wbbbb, style)
+        val lit = at(seeThrough, n / 2, n - 13)
+        assertTrue("puck: a thinner layer glows",
+            lit.first + lit.second + lit.third > plainCell.first + plainCell.second + plainCell.third + 60)
+        // An older saved size (before the slider's range grew) keeps the size it had.
+        val old = BandFaceStyle.fromMap(mapOf("silSize" to 0.5))
+        assertEquals("an older saved size is carried over", (0.05 + 0.9 * 0.5) / 2.4, old.silhouetteSize, 1e-12)
+        assertEquals("a new saved size is kept", 0.5, BandFaceStyle.fromMap(mapOf("silSize" to 0.5, "sizeV" to 2)).silhouetteSize, 1e-12)
+        // A picture's colours: kept at the face's size, and they round-trip with the style.
+        val rgb = IntArray(100 * 100 * 3) { if (it % 3 == 0) 200 else 20 }
+        val cols = BandFaceRender.colours(rgb, 100, 100)
+        assertTrue("colours of a picture", cols.size == n * n * 3 && cols[0] == 200 && cols[1] == 20)
+        val tinted = BandFaceStyle(kind = BandFaceStyle.Kind.puck, silhouette = BandFaceStyle.Silhouette.custom,
+            customMask = List(n * n) { 255 }, customRGB = cols, silhouetteOpacity = 1.0, tint = 1.0)
+        assertEquals("a style with a coloured picture round-trips", tinted, BandFaceStyle.fromMap(tinted.toMap()))
+        val through = at(BandFaceRender.render(listOf(white, null, null, null, null), tinted), n / 2, n / 2)
+        assertTrue("the picture's colour tints the light $through", through.first > through.second + 40)
+        // The style in use is shared.
+        BandFaceStyle.setCurrent(tinted)
+        assertEquals(tinted, BandFaceStyle.current)
+        BandFaceStyle.setCurrent(BandFaceStyle())
     }
 
     private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean =

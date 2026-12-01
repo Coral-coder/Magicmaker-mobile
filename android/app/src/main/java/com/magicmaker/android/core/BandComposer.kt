@@ -558,6 +558,104 @@ object BandComposer {
         return insertingStep(hex, byte, loc.bodyLength)
     }
 
+    // MARK: - Your gradients (opcode 29) and what a gradient selector shows
+
+    /**
+     * The last top-level `29` step that sets your gradient `which` (0 = A, 1 = B) with a usable
+     * count, and that count.
+     */
+    private fun gradientStep(hex: String, which: Int): Pair<ProgramStep, Int>? {
+        val loc = locate(hex) ?: return null
+        val body = loc.body
+        for (s in steps(hex).asReversed()) {
+            if (s.start < 2 || s.length < 3) continue
+            if ((body[s.start].toInt() and 0xFF) != 0x29) continue
+            val ctl = body[s.start + 1].toInt() and 0xFF
+            val n = ctl and 0x0F
+            if ((ctl and 0x10 != 0) == (which == 1) && n in 1..5 && s.length == n + 2) return Pair(s, n)
+        }
+        return null
+    }
+
+    /**
+     * Your gradient `which` (0 = A, 1 = B) as the program leaves it: its palette entries, as many
+     * as it has colours (five when the program never sets it; an entry of 1D is "off"). Empty when
+     * the band ignores the packet.
+     */
+    fun gradient(hex: String, which: Int): List<Int> {
+        if (which != 0 && which != 1) return emptyList()
+        val loc = locate(hex) ?: return emptyList()
+        val p = BandEngine.parameters(loc.body) ?: return emptyList()
+        val first = if (which == 0) 0x1A else 0x1F
+        if (p.size < first + 5) return emptyList()
+        val count = gradientStep(hex, which)?.second ?: 5
+        return (0 until count).map { p[first + it] }
+    }
+
+    /**
+     * The packet with your gradient `which` set to these palette entries (one to five, each
+     * 00...1D): the `29` step that sets it is rewritten, or one is added after the colours. null
+     * when it does not fit or the engine would not read it back.
+     */
+    fun settingGradient(hex: String, which: Int, colours: List<Int>): String? {
+        if (which != 0 && which != 1) return null
+        if (colours.isEmpty() || colours.size > 5 || !colours.all { it in 0..0x1D }) return null
+        val step = byteArrayOf(0x29, ((which shl 4) or colours.size).toByte()) + colours.map { it.toByte() }.toByteArray()
+        val candidates = ArrayList<String?>()
+        val old = gradientStep(hex, which)
+        if (old != null) {
+            candidates.add(replacingStep(hex, old.first, step))
+        } else {
+            motionRange(hex)?.let { candidates.add(insertingStep(hex, step, it.first)) }
+            candidates.add(appendingStep(hex, step))
+        }
+        for (made in candidates) {
+            if (made != null && gradient(made, which) == colours) return made
+        }
+        return null
+    }
+
+    /**
+     * The RGB gradient (selector 7F) as the program leaves it: one to three colours, each
+     * [red, green, blue] 0...255. It shares its bytes with your gradient B.
+     */
+    fun rgbGradient(hex: String): List<List<Int>> {
+        val loc = locate(hex) ?: return emptyList()
+        val p = BandEngine.parameters(loc.body) ?: return emptyList()
+        if (p.size < 0x1F + 9) return emptyList()
+        val body = loc.body
+        var count = 3
+        for (s in steps(hex).asReversed()) {
+            if (s.start < 2 || s.length < 3) continue
+            val op = body[s.start].toInt() and 0xFF
+            val n = body[s.start + 1].toInt() and 0x0F
+            if (op == 0x28 && n in 3..9) { count = n / 3; break }
+            if (op == 0x12 && n in 1..3) { count = n; break }
+        }
+        val out = ArrayList<List<Int>>()
+        for (k in 0 until count) {
+            val at = 0x1F + 3 * k
+            out.add(listOf(p[at], p[at + 1], p[at + 2]))
+        }
+        return out
+    }
+
+    /**
+     * The palette entries a gradient selector value stands for in this packet: a built-in
+     * gradient (80 | k), the whole palette (below 80), your gradient A (FF) or B (FE). null for the
+     * RGB gradient (7F), which is not made of palette entries — see `rgbGradient`.
+     */
+    fun gradientColours(hex: String, selector: Int): List<Int>? = when (selector and 0xFF) {
+        0x7F -> null
+        0xFF -> gradient(hex, 0)
+        0xFE -> gradient(hex, 1)
+        else ->
+            if (selector and 0x80 != 0) {
+                val k = selector and 0x7F
+                BandEngine.builtInGradient(if (k < BandEngine.builtInGradientCount) k else 0) ?: emptyList()
+            } else (0 until 30).toList()
+    }
+
     // MARK: - Timing
 
     data class Timing(
@@ -1164,6 +1262,143 @@ object BandStored {
         val last = BandComposer.steps(hex).lastOrNull()
         if (last != null && last.start >= 2 && BandComposer.isBuzz(last)) to = last.start
         return BandComposer.replacingBody(hex, 2, maxOf(2, to), byteArrayOf(0x48, (id and 0x7F).toByte()))
+    }
+
+    // MARK: A long effect: the first part stored, the rest in the packet that calls it
+
+    /**
+     * True for a program byte that opens a step which waits (44–47, Fx): a stored part does not
+     * carry on after a wait the way a packet does, so such programs are not split.
+     */
+    fun isWait(op: Int): Boolean {
+        val o = op and 0xFF
+        return o and 0xF0 == 0xF0 || o in 0x44..0x47
+    }
+
+    /**
+     * True for a step that can end the program early (a test, a band match, a refused call, a
+     * store): in a stored part it would only end that part.
+     */
+    private fun canStop(op: Int): Boolean {
+        val o = op and 0xFF
+        return o and 0xF0 == 0x80 || o == 0x32 || o == 0x33 || o == 0x14 || o == 0x49 || o == 0x4B
+    }
+
+    private val assumeLock = Any()
+
+    /**
+     * Run `work` as if `program` (17 bytes) were stored on the band as `id`; what the app really
+     * believes is stored is put back afterwards and nothing is saved.
+     */
+    fun <T> assuming(id: Int, program: ByteArray, work: () -> T): T = synchronized(assumeLock) {
+        val before = BandEngine.storedEffects()
+        val list = before.filter { it.id != id }.toMutableList()
+        if (program.size == size) list.add(BandEngine.StoredEffect(key, id, program))
+        BandEngine.setStoredEffects(list)
+        try {
+            work()
+        } finally {
+            BandEngine.setStoredEffects(before)
+        }
+    }
+
+    /** The verdict on `call` once `program` is stored on the band as `id`. */
+    fun check(call: String, id: Int, program: ByteArray, wakeAll: Boolean = true): BandCheck =
+        assuming(id, program) { BandCheck.check(call, wakeAll) }
+
+    /**
+     * The band keeps a received program in a 21-byte slot. It accepts up to 28 bytes, but bytes
+     * past the 21st spill into the engine's clock, so such a program does not play as written.
+     * (Split in two, each part fits its slot and it does.)
+     */
+    const val slotBytes: Int = 21
+
+    /** True when the packet's program is longer than the band's program slot. */
+    fun overflowsSlot(hex: String): Boolean {
+        val loc = BandComposer.locate(hex) ?: return false
+        return loc.bodyLength - 2 > slotBytes
+    }
+
+    /** Why `split` will not split this packet's program, or null when it can. */
+    fun splitRefusal(hex: String, id: Int = 0x60): String? {
+        val loc = BandComposer.locate(hex)
+        if (loc == null || loc.bodyLength <= 2) return "There is no program to split."
+        val body = loc.body
+        val all = BandComposer.steps(hex).filter { it.start >= 2 }
+        if (all.any { isWait(body[it.start].toInt()) }) {
+            return "This program waits (a scene sequence or a wait step). A stored part does not carry on after a wait, so it cannot be split."
+        }
+        if (body.size - 2 > 28) return "The program is over 28 bytes: the band cannot run it even in two parts. Remove a step."
+        if (BandEngine.parameters(body) == null) return "The band does not read this program, so there is nothing to compare the two parts with."
+        if (split(hex, id) == null) return "No step boundary gives two parts that play the same as the whole."
+        return null
+    }
+
+    /** A program split in two: the part to store on the band, and the packet that calls it. */
+    class Split(val store: ByteArray, val call: String)
+
+    /**
+     * Split the packet's program in two at a step boundary: `store` is the first part (at most 17
+     * bytes, padded) to keep on the band as `id`, `call` is the packet that runs it (`48 id`) and
+     * then the remaining steps (header, wake record, guard and buzz stay). The boundary is the
+     * latest one for which the band engine plays the two parts exactly as it plays the whole
+     * program — the same parameter file afterwards and the same frames — preferring one whose
+     * call packet fits a broadcast. A program over 21 bytes overflows the band's program slot and
+     * has no trustworthy frames of its own: for those the parameter file must match and the call
+     * packet must play. null when the program waits (44–47, Fx), is not read by the band, or no
+     * boundary works.
+     */
+    fun split(hex: String, id: Int = 0x60): Split? {
+        val loc = BandComposer.locate(hex) ?: return null
+        if (loc.bodyLength <= 2) return null
+        val body = loc.body
+        fun at(k: Int): Int = body[k].toInt() and 0xFF
+        val all = BandComposer.steps(hex).filter { it.start >= 2 }.toMutableList()
+        var to = body.size
+        val last = all.lastOrNull()
+        if (last != null && BandComposer.isBuzz(last)) { to = last.start; all.removeAt(all.size - 1) }
+        if (all.size < 2) return null
+        for (s in all) {
+            val op = at(s.start)
+            if (isWait(op)) return null
+            // A call of the id about to be overwritten would run the new part instead.
+            if ((op == 0x48 || op == 0x4A) && s.length >= 2 && at(s.start + 1) == (id and 0x7F)) return null
+        }
+        val wholeFile = BandEngine.parameters(body) ?: return null
+        val overflows = body.size - 2 > slotBytes
+        val whole: BandTimeline? = if (overflows) null else BandFrameGenerator.timeline(body)
+        if (!overflows && whole == null) return null
+        var fallback: Split? = null
+        for (n in all.size - 1 downTo 1) {
+            val cut = all[n].start
+            if (cut - 2 > size) continue
+            if (all.subList(0, n).any { canStop(at(it.start)) }) continue
+            val store = body.copyOfRange(2, cut).copyOf(size)
+            val rest = body.copyOfRange(cut, to)
+            val call = BandComposer.replacingBody(hex, 2, to, byteArrayOf(0x48, (id and 0x7F).toByte()) + rest) ?: continue
+            val callLoc = BandComposer.locate(call) ?: continue
+            if (callLoc.bodyLength - 2 > slotBytes) continue
+            val same = assuming(id, store) {
+                val played = BandFrameGenerator.timeline(callLoc.body)
+                if (played == null) false
+                else if (whole != null && played != whole) false
+                else BandEngine.parameters(callLoc.body)?.contentEquals(wholeFile) == true
+            }
+            if (!same) continue
+            if (HexUtils.legacyAdvertiseRejectReason(call) == null) return Split(store, call)
+            if (fallback == null) fallback = Split(store, call)
+        }
+        return fallback
+    }
+
+    /**
+     * The packet that stores a long effect's first part: as `storePacket`, with a repeat guard
+     * different from the call packet's so a band that just took the one does not ignore the other.
+     */
+    fun storePacket(program: ByteArray, id: Int, before: String): String? {
+        val plain = storePacket(program, id) ?: return null
+        if (BandComposer.channel(before) != 1) return plain
+        return BandComposer.settingChannel(plain, 2)
     }
 
     // What the app believes the band holds (what it has sent), kept across launches by MagicStore.

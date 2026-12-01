@@ -63,6 +63,22 @@ class MagicMakerForegroundService : Service() {
         const val ACTION_SET_TX_LOOP = "com.magicmaker.android.SET_TX_LOOP"
         const val ACTION_SET_RANDOM_SHOW = "com.magicmaker.android.SET_RANDOM_SHOW"
         const val ACTION_SET_KEEP_AWAKE = "com.magicmaker.android.SET_KEEP_AWAKE"
+        /** Send the last single packet again (the ON AIR bar's AGAIN). No extras. */
+        const val ACTION_RESEND_LAST = "com.magicmaker.android.RESEND_LAST"
+        /** SKIP: a newly generated show effect goes out now. No extras. */
+        const val ACTION_SKIP_SHOW = "com.magicmaker.android.SKIP_SHOW"
+        /** Whether the show's effects may buzz. Extra: EXTRA_ENABLED. */
+        const val ACTION_SET_SHOW_BUZZ = "com.magicmaker.android.SET_SHOW_BUZZ"
+        /** Loop pacing: again when the effect ends (true) or on the interval. Extra: EXTRA_ENABLED. */
+        const val ACTION_SET_LOOP_WHEN_EFFECT_ENDS = "com.magicmaker.android.SET_LOOP_WHEN_EFFECT_ENDS"
+        /** Show pacing: a new effect when the current one ends (true) or on the interval. Extra: EXTRA_ENABLED. */
+        const val ACTION_SET_SHOW_WHEN_EFFECT_ENDS = "com.magicmaker.android.SET_SHOW_WHEN_EFFECT_ENDS"
+        /** Start / stop the show playlist. Extras: EXTRA_PLAYLIST_ENABLED, EXTRA_PLAYLIST_START_AT (optional). */
+        const val ACTION_SET_PLAYLIST = "com.magicmaker.android.SET_PLAYLIST"
+        /** After the playlist's last entry: start over or stop. Extra: EXTRA_ENABLED. */
+        const val ACTION_SET_PLAYLIST_LOOP = "com.magicmaker.android.SET_PLAYLIST_LOOP"
+        /** STOP: the loops, the show, the playlist and the replay stop and the queue is emptied. No extras. */
+        const val ACTION_STOP_ALL = "com.magicmaker.android.STOP_ALL"
         const val EXTRA_KEEP_AWAKE_ENABLED = "keep_awake_enabled"
         const val EXTRA_KEEP_AWAKE_HEX = "keep_awake_hex"
         /** One wake slice. Short, because a manual SEND waits for the slice in flight to end. */
@@ -72,6 +88,13 @@ class MagicMakerForegroundService : Service() {
         const val ACTION_REPLAY_STOP = "com.magicmaker.android.REPLAY_STOP"
 
         const val EXTRA_HEX = "hex"
+        /** With ACTION_TRANSMIT: the packet's name, for the ON AIR bar and RESEND LAST (optional). */
+        const val EXTRA_LABEL = "label"
+        /** The on/off value of the simple switch actions. */
+        const val EXTRA_ENABLED = "enabled"
+        const val EXTRA_PLAYLIST_ENABLED = "playlist_enabled"
+        /** The playlist position to start from (0 = the first entry, the default). */
+        const val EXTRA_PLAYLIST_START_AT = "playlist_start_at"
         const val EXTRA_RELAY_MODE = "relay_mode"
         private const val PREF_STANDALONE_DEFAULT = "relay_standalone_default_v1"
         const val EXTRA_RECORDING = "recording"
@@ -101,8 +124,50 @@ class MagicMakerForegroundService : Service() {
             launch(context, ACTION_STOP)
         }
 
-        fun transmit(context: Context, hex: String) {
-            launch(context, ACTION_TRANSMIT) { putExtra(EXTRA_HEX, hex) }
+        fun transmit(context: Context, hex: String, label: String = "") {
+            launch(context, ACTION_TRANSMIT) {
+                putExtra(EXTRA_HEX, hex)
+                if (label.isNotEmpty()) putExtra(EXTRA_LABEL, label)
+            }
+        }
+
+        /** Sends the last single packet again (ServiceState lastSentHex / lastSentLabel). */
+        fun resendLast(context: Context) {
+            launch(context, ACTION_RESEND_LAST)
+        }
+
+        /** SKIP: a new show effect now. A running show starts its clock again from it; a stopped one sends one effect. */
+        fun skipShow(context: Context) {
+            launch(context, ACTION_SKIP_SHOW)
+        }
+
+        fun setShowBuzz(context: Context, enabled: Boolean) {
+            launch(context, ACTION_SET_SHOW_BUZZ) { putExtra(EXTRA_ENABLED, enabled) }
+        }
+
+        fun setLoopWhenEffectEnds(context: Context, enabled: Boolean) {
+            launch(context, ACTION_SET_LOOP_WHEN_EFFECT_ENDS) { putExtra(EXTRA_ENABLED, enabled) }
+        }
+
+        fun setShowWhenEffectEnds(context: Context, enabled: Boolean) {
+            launch(context, ACTION_SET_SHOW_WHEN_EFFECT_ENDS) { putExtra(EXTRA_ENABLED, enabled) }
+        }
+
+        /** Starts the stored playlist (from `startAt`, else its first entry) or stops it. */
+        fun setPlaylist(context: Context, enabled: Boolean, startAt: Int? = null) {
+            launch(context, ACTION_SET_PLAYLIST) {
+                putExtra(EXTRA_PLAYLIST_ENABLED, enabled)
+                startAt?.let { putExtra(EXTRA_PLAYLIST_START_AT, it) }
+            }
+        }
+
+        fun setPlaylistLoop(context: Context, enabled: Boolean) {
+            launch(context, ACTION_SET_PLAYLIST_LOOP) { putExtra(EXTRA_ENABLED, enabled) }
+        }
+
+        /** STOP: everything that keeps sending by itself stops (the ON AIR bar's STOP). */
+        fun stopAll(context: Context) {
+            launch(context, ACTION_STOP_ALL)
         }
 
         fun vibrate(context: Context) {
@@ -255,11 +320,34 @@ class MagicMakerForegroundService : Service() {
     private var txLoopPacketId = -1L
     private var txLoopIntervalMs = 3000L
     private var txLoopRunnable: Runnable? = null
+    /** Goes up whenever the TX loop starts or stops, so a burst of an earlier run does not re-arm it. */
+    private var txLoopGeneration = 0
     private var randomShowEnabled = false
     private var randomShowIntervalMs = 3000L
     private var randomShowLabel = ""
     private var lastShowHex = ""
     private var randomShowRunnable: Runnable? = null
+    /** Goes up whenever the show starts, stops or is skipped: a burst of an older run does not re-arm it. */
+    private var showGeneration = 0
+    /** A show burst is queued or on air. */
+    private var showJobPending = false
+    private var pendingShowLabel = ""
+    private var playlistEnabled = false
+    private var playlistRunnable: Runnable? = null
+    private var playlistGeneration = 0
+    /** A playlist entry is queued (not yet on air) / on air. */
+    private var playlistJobPending = false
+    private var playlistJobStarted = false
+    /** The position the playlist sends at its next tick, and the one it sent last. */
+    private var playlistNextIndex = 0
+    private var playlistIndex = -1
+    private var playlistLabel = ""
+    /** The time of the entry on air, and when it went to the radio (elapsedRealtime). */
+    private var playlistGapPendingMs = 0
+    private var playlistSentAt = 0L
+    /** The last single packet the user sent, for RESEND LAST. */
+    private var lastSentHex = ""
+    private var lastSentLabel = ""
     private var keepAwakeEnabled = false
     private var keepAwakeHex = PacketBuilder.WAKEUP_PING
     /** A keep-awake slice is sitting in the radio queue; prevents stacking duplicates. */
@@ -337,7 +425,55 @@ class MagicMakerForegroundService : Service() {
             }
             ACTION_TRANSMIT -> {
                 if (!booted) boot()
-                intent.getStringExtra(EXTRA_HEX)?.let { queueSend(it) }
+                intent.getStringExtra(EXTRA_HEX)?.let { queueSend(it, label = intent.getStringExtra(EXTRA_LABEL).orEmpty()) }
+                return START_STICKY
+            }
+            ACTION_RESEND_LAST -> {
+                if (!booted) boot()
+                resendLast()
+                return START_STICKY
+            }
+            ACTION_SKIP_SHOW -> {
+                if (!booted) boot()
+                skipShow()
+                return START_STICKY
+            }
+            ACTION_SET_SHOW_BUZZ -> {
+                if (!booted) boot()
+                store.saveShowBuzzEnabled(intent.getBooleanExtra(EXTRA_ENABLED, store.getShowBuzzEnabled()))
+                return START_STICKY
+            }
+            ACTION_SET_SHOW_WHEN_EFFECT_ENDS -> {
+                if (!booted) boot()
+                store.saveShowWhenEffectEnds(intent.getBooleanExtra(EXTRA_ENABLED, store.getShowWhenEffectEnds()))
+                return START_STICKY
+            }
+            ACTION_SET_LOOP_WHEN_EFFECT_ENDS -> {
+                if (!booted) boot()
+                store.saveLoopWhenEffectEnds(intent.getBooleanExtra(EXTRA_ENABLED, store.getLoopWhenEffectEnds()))
+                // A running loop takes the new pace at once.
+                if (txLoopEnabled) {
+                    startTxLoop()
+                    publishTxLoopState()
+                }
+                return START_STICKY
+            }
+            ACTION_SET_PLAYLIST -> {
+                if (!booted) boot()
+                setPlaylist(
+                    intent.getBooleanExtra(EXTRA_PLAYLIST_ENABLED, false),
+                    if (intent.hasExtra(EXTRA_PLAYLIST_START_AT)) intent.getIntExtra(EXTRA_PLAYLIST_START_AT, 0) else null,
+                )
+                return START_STICKY
+            }
+            ACTION_SET_PLAYLIST_LOOP -> {
+                if (!booted) boot()
+                store.savePlaylistLoop(intent.getBooleanExtra(EXTRA_ENABLED, store.getPlaylistLoop()))
+                return START_STICKY
+            }
+            ACTION_STOP_ALL -> {
+                if (!booted) boot()
+                stopAllTx()
                 return START_STICKY
             }
             ACTION_VIBRATE -> {
@@ -427,11 +563,14 @@ class MagicMakerForegroundService : Service() {
                 if (starlightLoopEnabled) {
                     stopTxLoop()
                     stopRandomShow()
+                    stopPlaylist()
                     startStarlightLoop()
                 } else {
                     stopStarlightLoop()
                 }
                 publishStarlightState()
+                publishRandomShowState()
+                publishPlaylistState()
                 return START_STICKY
             }
             ACTION_SET_TX_LOOP -> {
@@ -450,11 +589,14 @@ class MagicMakerForegroundService : Service() {
                 if (txLoopEnabled) {
                     stopStarlightLoop()
                     stopRandomShow()
+                    stopPlaylist()
                     startTxLoop()
                 } else {
                     stopTxLoop()
                 }
                 publishTxLoopState()
+                publishRandomShowState()
+                publishPlaylistState()
                 return START_STICKY
             }
             ACTION_SET_RANDOM_SHOW -> {
@@ -470,11 +612,13 @@ class MagicMakerForegroundService : Service() {
                 if (randomShowEnabled) {
                     stopStarlightLoop()
                     stopTxLoop()
+                    stopPlaylist()
                     startRandomShow()
                 } else {
                     stopRandomShow()
                 }
                 publishRandomShowState()
+                publishPlaylistState()
                 return START_STICKY
             }
             ACTION_SET_KEEP_AWAKE -> {
@@ -579,11 +723,14 @@ class MagicMakerForegroundService : Service() {
                 txLoopLabel = txLoopLabel(),
                 randomShowEnabled = randomShowEnabled,
                 randomShowIntervalMs = randomShowIntervalMs,
+                lastSentHex = lastSentHex,
+                lastSentLabel = lastSentLabel,
                 wakeupPreambleMs = store.getWakeupPreambleMs(),
                 commandBurstMs = store.getCommandBurstMs(),
                 starlightBurstMs = store.getStarlightBurstMs(),
             )
         }
+        store.publishTxPrefs()
         if (userWantsScan) ensureLoggingStarted()
         startLocationUpdates()
         if (starlightLoopEnabled) startStarlightLoop()
@@ -854,6 +1001,7 @@ class MagicMakerForegroundService : Service() {
             if (enabled) {
                 // One transmit loop at a time — the others would fight it for the radio.
                 stopRandomShow(); publishRandomShowState()
+                stopPlaylist(); publishPlaylistState()
                 stopTxLoop()
                 stopStarlightLoop()
                 // The scan keeps running, as it does around every other transmit: the pings go
@@ -899,7 +1047,11 @@ class MagicMakerForegroundService : Service() {
         }
     }
 
-    private fun queueSend(hex: String, source: String = "local") {
+    /**
+     * A single send. `label` names the packet for the ON AIR bar; a send asked for on this phone
+     * (`source` "local") is remembered as the last one sent (RESEND LAST).
+     */
+    private fun queueSend(hex: String, source: String = "local", label: String = "") {
         val txHex = HexUtils.canonicalHex(hex)
         val starlight = HexUtils.isStarlightPacket(txHex)
         if (starlight) {
@@ -907,9 +1059,22 @@ class MagicMakerForegroundService : Service() {
                 ?: MagicClassifier.starlightColorIndex(txHex)
             publishState { it.copy(wandDisplayColorIndex = idx) }
         }
+        val manual = source == "local" && txHex.isNotEmpty()
+        if (manual) {
+            lastSentHex = txHex
+            lastSentLabel = label
+            val now = System.currentTimeMillis()
+            publishState {
+                it.copy(
+                    lastSentHex = txHex, lastSentLabel = label, lastSentAtMs = now,
+                    transmitting = true, sendFailed = false,
+                )
+            }
+        }
         val doneStatus = when {
             txLoopEnabled -> "TX loop"
             randomShowEnabled -> "Random show"
+            playlistEnabled -> "Playlist"
             starlight && starlightLoopEnabled -> "Wand loop"
             else -> "Scanning"
         }
@@ -918,21 +1083,82 @@ class MagicMakerForegroundService : Service() {
             onCompleteStatus = if (keepAwakeEnabled) "Keeping band awake" else doneStatus,
             send = { onDone ->
                 val adv = bleAdvertiser
+                if (manual) {
+                    // What goes on air cannot be advertised, or there is no radio: it is not sent.
+                    val failed = (adv == null && transmitter == null) ||
+                        (!starlight && HexUtils.legacyAdvertiseRejectReason(
+                            PacketFilters.forTransmit(txHex, store.getStripCC03(), store.getWakeAllBands()),
+                        ) != null)
+                    if (failed) publishState { it.copy(sendFailed = true) }
+                }
+                noteOnAir(txHex)
                 if (keepAwakeEnabled && !starlight && adv != null) {
                     // The band is already awake: the packet alone, for the full command interval.
                     adv.burst(if (starlight) txHex else filterForSend(txHex), store.getCommandBurstMs(), onDone)
                 } else if (transmitter != null) transmitter?.send(txHex, onDone) else onDone()
             },
             afterComplete = {
+                if (manual) publishState { if (it.lastSentHex == txHex) it.copy(transmitting = false) else it }
                 // The preempt below may have dropped a queued show burst — put the show back
                 // on the clock so a manual send never silently kills the loop.
-                if (randomShowEnabled) scheduleRandomShowBurst(immediate = false)
+                if (randomShowEnabled) {
+                    showJobPending = false
+                    scheduleRandomShowBurst(immediate = false)
+                }
+                // The playlist too: its next entry follows one entry time after this send.
+                if (playlistEnabled) {
+                    if (playlistJobPending && !playlistJobStarted) {
+                        // Never sent (this send cleared the queue): it is that entry's turn again.
+                        playlistJobPending = false
+                        playlistNextIndex = maxOf(0, playlistIndex)
+                    }
+                    if (!playlistJobPending) schedulePlaylistBurst(playlistGapPendingMs.toLong())
+                }
                 if (keepAwakeEnabled) scheduleKeepAwake()
             },
             // A tap supersedes whatever is in flight or queued, so it goes out right away.
             preempt = true,
             source = source,
         )
+    }
+
+    /** Sends the last single packet again (the ON AIR bar's AGAIN). False when there is none yet. */
+    private fun resendLast(): Boolean {
+        val hex = lastSentHex
+        if (hex.isEmpty()) return false
+        queueSend(hex, label = lastSentLabel)
+        return true
+    }
+
+    /** `hex` goes on air now: what the status and the ON AIR bar name, and when its effect ends. */
+    private fun noteOnAir(hex: String) {
+        val canonical = HexUtils.canonicalHex(hex)
+        val length = TxPacing.effectLengthMs(canonical)
+        val endsAt = if (length > 0) System.currentTimeMillis() + length else 0L
+        ServiceState.update { it.copy(lastTransmitHex = canonical, onAirHex = canonical, onAirEndsAtMs = endsAt) }
+    }
+
+    /**
+     * STOP: the loops, the show, the playlist and the replay stop and the queue is emptied. A
+     * packet already on air still finishes its burst. iOS TxEngine.stopAll.
+     */
+    private fun stopAllTx() {
+        stopTxLoop()
+        stopStarlightLoop()
+        stopRandomShow()
+        stopPlaylist()
+        savePrefs()
+        if (replaying) replayCancel = true
+        txQueue.clear()
+        keepAwakeQueued = false
+        transmitter?.cancel()
+        publishTxLoopState()
+        publishStarlightState()
+        publishRandomShowState()
+        publishPlaylistState()
+        ServiceState.update { if (it.transmitting) it.copy(transmitting = false) else it }
+        if (keepAwakeEnabled) scheduleKeepAwake()
+        if (!txRunning) publishStatus(if (keepAwakeEnabled) "Keeping band awake" else if (scanActiveNow()) "Scanning" else "Idle")
     }
 
     /**
@@ -995,6 +1221,7 @@ class MagicMakerForegroundService : Service() {
                 status = "Wand loop…",
                 onCompleteStatus = "Wand loop",
                 send = { onDone ->
+                    noteOnAir(hex)
                     if (transmitter != null) transmitter?.send(hex, onDone) else onDone()
                 },
                 afterComplete = {
@@ -1025,11 +1252,13 @@ class MagicMakerForegroundService : Service() {
     private fun startTxLoop() {
         stopTxLoopSchedule()
         txLoopEnabled = true
+        txLoopGeneration += 1
         scheduleTxBurst(immediate = true)
     }
 
     private fun stopTxLoop() {
         txLoopEnabled = false
+        txLoopGeneration += 1
         stopTxLoopSchedule()
     }
 
@@ -1040,8 +1269,9 @@ class MagicMakerForegroundService : Service() {
 
     private fun scheduleTxBurst(immediate: Boolean) {
         stopTxLoopSchedule()
+        val generation = txLoopGeneration
         val task = Runnable {
-            if (!txLoopEnabled || !booted) return@Runnable
+            if (!txLoopEnabled || !booted || generation != txLoopGeneration) return@Runnable
             val hex = txLoopHex()
             if (hex == null) {
                 publishStatus("TX loop: pick a library row")
@@ -1053,11 +1283,13 @@ class MagicMakerForegroundService : Service() {
                 status = "TX loop…",
                 onCompleteStatus = "TX loop",
                 send = { onDone ->
+                    noteOnAir(hex)
                     if (transmitter != null) transmitter?.send(hex, onDone) else onDone()
                 },
                 afterComplete = {
                     publishTxLoopState()
-                    if (txLoopEnabled) {
+                    // A burst of an earlier run (the loop was restarted meanwhile) does not re-arm it.
+                    if (txLoopEnabled && generation == txLoopGeneration) {
                         txLoopRunnable = Runnable { scheduleTxBurst(immediate = true) }
                         mainHandler.postDelayed(txLoopRunnable!!, txLoopGapMs())
                     }
@@ -1080,39 +1312,26 @@ class MagicMakerForegroundService : Service() {
         }
     }
 
-    /** How long the band plays `hex`, in ms (0 when it would not play it). */
-    private fun effectLengthMs(hex: String?): Long {
-        if (hex.isNullOrEmpty()) return 0L
-        val v = BandCheck.check(hex)
-        return if (v.plays) v.durationMs.toLong() else 0L
-    }
-
     /** The gap between loop sends: the slider's interval, or the effect's own length. */
-    private fun txLoopGapMs(): Long {
-        if (store.getLoopWhenEffectEnds()) {
-            val length = effectLengthMs(txLoopHex())
-            if (length > 0) return (length + 150L).coerceIn(500L, 60_000L)
-        }
-        return txLoopIntervalMs
-    }
+    private fun txLoopGapMs(): Long =
+        TxPacing.gapMs(store.getLoopWhenEffectEnds(), txLoopHex(), txLoopIntervalMs.toInt()).toLong()
 
     /** The gap before the show's next effect. */
-    private fun showGapMs(): Long {
-        if (store.getShowWhenEffectEnds()) {
-            val length = effectLengthMs(lastShowHex)
-            if (length > 0) return (length + 150L).coerceIn(500L, 60_000L)
-        }
-        return randomShowIntervalMs
-    }
+    private fun showGapMs(): Long =
+        TxPacing.gapMs(store.getShowWhenEffectEnds(), lastShowHex, randomShowIntervalMs.toInt()).toLong()
 
     private fun startRandomShow() {
         stopRandomShowSchedule()
         randomShowEnabled = true
+        showGeneration += 1
+        showJobPending = false
         scheduleRandomShowBurst(immediate = true)
     }
 
     private fun stopRandomShow() {
         randomShowEnabled = false
+        showGeneration += 1
+        showJobPending = false
         stopRandomShowSchedule()
     }
 
@@ -1121,43 +1340,70 @@ class MagicMakerForegroundService : Service() {
         randomShowRunnable = null
     }
 
+    /**
+     * Makes the show's next effect, keeps it in the history and publishes it as the current one
+     * (randomShowLabel / randomShowHex). Mostly newly generated effects (BandShowGenerator, within
+     * TUNE THE SHOW); now and then one of the classic steps, which only join in when nothing is
+     * ruled out. iOS TxEngine.nextShowStep.
+     */
+    private fun nextShowStep(): BandShowGenerator.Made {
+        val made = TxPacing.nextShowStep(BandShowOptions.load(), store.getShowBuzzEnabled())
+        lastShowHex = made.hex
+        store.addShowHistory(made.label, made.hex)
+        randomShowLabel = made.label
+        ServiceState.update { it.copy(randomShowLabel = made.label, randomShowHex = made.hex) }
+        return made
+    }
+
+    /**
+     * SKIP: a newly generated effect goes out now. While the show runs, its clock starts again
+     * from this effect (the one waiting is dropped); while it is stopped, one effect is made,
+     * kept in the history and sent once, and the show stays stopped. iOS TxEngine.skipShow.
+     */
+    private fun skipShow() {
+        if (randomShowEnabled) {
+            startRandomShow()
+            return
+        }
+        val made = nextShowStep()
+        queueSend(made.hex, label = made.label)
+    }
+
     /** Random light show: a fresh surprise packet every burst, until stopped. */
     private fun scheduleRandomShowBurst(immediate: Boolean) {
         stopRandomShowSchedule()
-        val task = Runnable {
-            if (!randomShowEnabled || !booted) return@Runnable
-            // Mostly newly generated effects (BandShowGenerator); now and then one of the classic steps.
-            val step: Pair<String, String> = if (kotlin.random.Random.nextInt(5) == 0) {
-                LabPacketBuilder.buildRandomShow()
-            } else {
-                BandShowGenerator.next().let { it.label to it.hex }
-            }
-            val label = step.first
-            var hex = step.second
-            if (!store.getShowBuzzEnabled() && BandComposer.buzz(hex) != 0) {
-                BandComposer.settingBuzz(hex, 0)?.let { hex = it }
-            }
-            lastShowHex = hex
-            store.addShowHistory(label, hex)
-            randomShowLabel = label
-            runManufacturerTx(
-                status = "$label…",
-                onCompleteStatus = "Random show",
-                send = { onDone ->
-                    if (transmitter != null) transmitter?.send(hex, onDone) else onDone()
-                },
-                afterComplete = {
-                    publishRandomShowState()
-                    if (randomShowEnabled) {
-                        randomShowRunnable = Runnable { scheduleRandomShowBurst(immediate = true) }
-                        mainHandler.postDelayed(randomShowRunnable!!, showGapMs())
-                    }
-                },
-                source = "show",
-            )
-        }
+        val generation = showGeneration
+        val task = Runnable { randomShowTick(generation) }
         randomShowRunnable = task
         if (immediate) mainHandler.post(task) else mainHandler.postDelayed(task, showGapMs())
+    }
+
+    private fun randomShowTick(generation: Int) {
+        if (!randomShowEnabled || !booted || generation != showGeneration) return
+        if (showJobPending) return
+        val made = nextShowStep()
+        val label = made.label
+        val hex = made.hex
+        pendingShowLabel = label
+        showJobPending = true
+        runManufacturerTx(
+            status = "$label…",
+            onCompleteStatus = "Random show",
+            send = { onDone ->
+                if (generation == showGeneration) noteOnAir(hex)
+                if (transmitter != null && generation == showGeneration) transmitter?.send(hex, onDone) else onDone()
+            },
+            afterComplete = {
+                // A burst of an earlier run (the show was stopped, restarted or skipped) does not re-arm it.
+                if (generation == showGeneration) {
+                    showJobPending = false
+                    randomShowLabel = pendingShowLabel
+                    publishRandomShowState()
+                    if (randomShowEnabled) scheduleRandomShowBurst(immediate = false)
+                }
+            },
+            source = "show",
+        )
     }
 
     private fun publishRandomShowState() {
@@ -1166,6 +1412,137 @@ class MagicMakerForegroundService : Service() {
                 randomShowEnabled = randomShowEnabled,
                 randomShowIntervalMs = randomShowIntervalMs,
                 randomShowLabel = randomShowLabel,
+                randomShowHex = lastShowHex,
+            )
+        }
+    }
+
+    // ---- Show playlist (iOS TxEngine "Show playlist") ---------------------------------------
+
+    /**
+     * Starts the playlist (from `startAt`, else from its first entry) or stops it. Only one of
+     * the TX loop, the wand loop, the random show and the playlist runs at a time.
+     */
+    private fun setPlaylist(enabled: Boolean, startAt: Int?) {
+        if (enabled) {
+            if (store.playlist().isEmpty()) {
+                stopPlaylist()
+                publishPlaylistState()
+                publishStatus("Playlist is empty")
+                return
+            }
+            stopStarlightLoop()
+            stopTxLoop()
+            stopRandomShow()
+            startPlaylist(startAt ?: 0)
+        } else {
+            stopPlaylist()
+        }
+        savePrefs()
+        publishStarlightState()
+        publishTxLoopState()
+        publishRandomShowState()
+        publishPlaylistState()
+    }
+
+    private fun startPlaylist(index: Int) {
+        stopPlaylistSchedule()
+        playlistEnabled = true
+        playlistNextIndex = maxOf(0, index)
+        playlistGapPendingMs = 0
+        playlistGeneration += 1
+        playlistJobPending = false
+        playlistJobStarted = false
+        schedulePlaylistBurst(0L)
+    }
+
+    private fun stopPlaylist() {
+        playlistEnabled = false
+        playlistIndex = -1
+        playlistGeneration += 1
+        playlistJobPending = false
+        playlistJobStarted = false
+        stopPlaylistSchedule()
+    }
+
+    private fun stopPlaylistSchedule() {
+        playlistRunnable?.let { mainHandler.removeCallbacks(it) }
+        playlistRunnable = null
+    }
+
+    private fun schedulePlaylistBurst(delayMs: Long) {
+        stopPlaylistSchedule()
+        val generation = playlistGeneration
+        val task = Runnable { playlistTick(generation) }
+        playlistRunnable = task
+        if (delayMs <= 0L) mainHandler.post(task) else mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun playlistTick(generation: Int) {
+        if (!playlistEnabled || !booted || generation != playlistGeneration) return
+        if (playlistJobPending) return
+        // Read again every time, so entries added, moved or removed while it plays count.
+        val list = store.playlist()
+        val index = when (val step = TxPacing.playlistStep(playlistNextIndex, list.size, store.getPlaylistLoop())) {
+            is TxPacing.PlaylistStep.Stop -> {
+                stopPlaylist()
+                publishPlaylistState()
+                publishStatus(step.status)
+                return
+            }
+            is TxPacing.PlaylistStep.Play -> step.index
+        }
+        val entry = list[index]
+        val hex = entry.hex
+        val label = entry.label
+        playlistNextIndex = index + 1
+        playlistIndex = index
+        playlistLabel = label
+        playlistGapPendingMs = TxPacing.playlistGapMs(entry)
+        playlistSentAt = SystemClock.elapsedRealtime()
+        playlistJobPending = true
+        playlistJobStarted = false
+        publishPlaylistState()
+        runManufacturerTx(
+            status = "Playlist ${index + 1}/${list.size}: $label…",
+            onCompleteStatus = "Playlist",
+            send = { onDone ->
+                if (generation == playlistGeneration) {
+                    playlistJobStarted = true
+                    // The entry's time counts from here, when it goes to the radio.
+                    playlistSentAt = SystemClock.elapsedRealtime()
+                    noteOnAir(hex)
+                    val endsAt = System.currentTimeMillis() + playlistGapPendingMs
+                    ServiceState.update { it.copy(onAirEndsAtMs = endsAt) }
+                    if (transmitter != null) transmitter?.send(hex, onDone) else onDone()
+                } else onDone()
+            },
+            afterComplete = { playlistJobEnded(generation) },
+            source = "playlist",
+        )
+    }
+
+    /** An entry's burst finished: the next entry goes out when this one's time, counted from its send, is up. */
+    private fun playlistJobEnded(generation: Int) {
+        if (generation != playlistGeneration) return
+        playlistJobPending = false
+        playlistJobStarted = false
+        if (playlistEnabled) {
+            val elapsed = (SystemClock.elapsedRealtime() - playlistSentAt).coerceIn(0L, 3_600_000L)
+            schedulePlaylistBurst(maxOf(0L, playlistGapPendingMs - elapsed))
+        }
+    }
+
+    private fun publishPlaylistState() {
+        val count = store.playlist().size
+        val loop = store.getPlaylistLoop()
+        publishState {
+            it.copy(
+                playlistEnabled = playlistEnabled,
+                playlistIndex = playlistIndex,
+                playlistLabel = playlistLabel,
+                playlistLoop = loop,
+                playlistCount = count,
             )
         }
     }
@@ -1493,11 +1870,13 @@ class MagicMakerForegroundService : Service() {
             if (starlightLoopEnabled) {
                 stopTxLoop()
                 stopRandomShow()
+                stopPlaylist()
                 startStarlightLoop()
             } else {
                 stopStarlightLoop()
             }
             publishStarlightState()
+            publishPlaylistState()
             gattServer?.refreshStatusCharacteristic()
             gattServer?.refreshCatalogBuffer()
         },
@@ -1531,11 +1910,13 @@ class MagicMakerForegroundService : Service() {
             if (txLoopEnabled) {
                 stopStarlightLoop()
                 stopRandomShow()
+                stopPlaylist()
                 startTxLoop()
             } else {
                 stopTxLoop()
             }
             publishTxLoopState()
+            publishPlaylistState()
             gattServer?.refreshStatusCharacteristic()
             gattServer?.refreshCatalogBuffer()
         },
@@ -1729,6 +2110,7 @@ class MagicMakerForegroundService : Service() {
         stopStarlightLoop()
         stopTxLoop()
         stopRandomShow()
+        stopPlaylist()
         pauseScanNow()
         httpServer?.stop()
         gattServer?.stop()
@@ -1740,6 +2122,7 @@ class MagicMakerForegroundService : Service() {
         releaseWakeLock()
         booted = false
         ServiceState.update { ServiceState.UiState() }
+        store.publishTxPrefs()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

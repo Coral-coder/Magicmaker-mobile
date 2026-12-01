@@ -6,6 +6,7 @@ import com.magicmaker.android.core.MagicCategory
 import com.magicmaker.android.core.LivePacketSort
 import com.magicmaker.android.core.MagicClassifier
 import com.magicmaker.android.core.TransmitTiming
+import com.magicmaker.android.core.TxQuick
 import com.magicmaker.android.relay.RelayCommands
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +83,45 @@ object ServiceState {
         val randomShowEnabled: Boolean = false,
         val randomShowIntervalMs: Long = 3000L,
         val randomShowLabel: String = "",
+        /**
+         * The packet of the show effect made last (the one [randomShowLabel] names): what IMAGINE's
+         * NOW PLAYING card plays. Empty until the show, or SKIP, has made one.
+         */
+        val randomShowHex: String = "",
+        /** Whether the show's effects may buzz (MagicStore "random_show_buzz"). */
+        val showBuzzEnabled: Boolean = true,
+        /** Show pacing: false = a new effect every [randomShowIntervalMs]; true = when the current one ends. */
+        val showWhenEffectEnds: Boolean = false,
+        /** Loop pacing: false = every [txLoopIntervalMs]; true = again as soon as the effect has played out. */
+        val loopWhenEffectEnds: Boolean = false,
+        /** The show playlist is playing: the store's playlist entries in order, each for its own time. */
+        val playlistEnabled: Boolean = false,
+        /** The position of the entry sent last while the playlist plays, else -1. */
+        val playlistIndex: Int = -1,
+        /** The label of the playlist entry sent last. */
+        val playlistLabel: String = "",
+        /** After the playlist's last entry: start over (true) or stop. */
+        val playlistLoop: Boolean = true,
+        /** How many entries the stored playlist has (MagicStore.playlist().size). */
+        val playlistCount: Int = 0,
+        /**
+         * The last single packet the user sent (ACTION_TRANSMIT): its canonical hex, its label and
+         * when (System.currentTimeMillis(); 0 = never). ACTION_RESEND_LAST sends it again.
+         */
+        val lastSentHex: String = "",
+        val lastSentLabel: String = "",
+        val lastSentAtMs: Long = 0L,
+        /** That single send is on air (or waiting for the radio) right now. */
+        val transmitting: Boolean = false,
+        /** That single send did not go out (Bluetooth off, or a packet too long to advertise). */
+        val sendFailed: Boolean = false,
+        /**
+         * The packet on air now (or sent last) by a single send, the loop, the show or the
+         * playlist, and when its effect ends on the band (System.currentTimeMillis(); 0 = not
+         * known, e.g. a packet the band does not play). See [ServiceState.onAirTimeLeftMs].
+         */
+        val onAirHex: String = "",
+        val onAirEndsAtMs: Long = 0L,
         /** Goes up whenever the show history changes (MagicStore.getShowHistory). */
         val showHistoryRevision: Int = 0,
         val wandDisplayColorIndex: Int = 0x1B,
@@ -100,6 +140,48 @@ object ServiceState {
         /** The ESP32 transmitter's battery, from its heartbeat adverts (null = not heard lately). */
         val esp32Battery: com.magicmaker.android.ble.Esp32Heartbeat? = null,
     )
+
+    /**
+     * What is on air now, for the ON AIR bar (`TxQuick.onAirText` / `onAirLine` / `running`):
+     * what is playing, and the loop / show / playlist / replay state. iOS TxEngine.onAirState.
+     * `nowMs` is System.currentTimeMillis(); call it again as time passes (a single send leaves
+     * the bar TxQuick.lastSendSeconds after it was asked for).
+     */
+    fun onAirState(s: UiState = _state.value, nowMs: Long = System.currentTimeMillis()): TxQuick.OnAirState =
+        TxQuick.OnAirState(
+            // Only a single send asked for by the user counts here: auto-responses, VIBRATE and
+            // the loops' own bursts do not bring the bar up as a send.
+            transmitting = s.transmitting && s.lastSentHex.isNotEmpty() && s.lastTransmitHex == s.lastSentHex,
+            sendFailed = s.sendFailed,
+            loopOn = s.txLoopEnabled,
+            loopLabel = s.txLoopLabel,
+            loopIntervalMs = s.txLoopIntervalMs.toInt(),
+            loopWhenEffectEnds = s.loopWhenEffectEnds,
+            wandLoopOn = s.starlightLoopEnabled,
+            wandLoopLabel = s.starlightLoopLabel,
+            wandLoopIntervalMs = s.starlightIntervalMs.toInt(),
+            showOn = s.randomShowEnabled,
+            showLabel = s.randomShowLabel,
+            playlistOn = s.playlistEnabled,
+            playlistIndex = s.playlistIndex,
+            playlistCount = s.playlistCount,
+            playlistLabel = s.playlistLabel,
+            replayOn = s.replayActive,
+            replayProgress = s.replayProgress,
+            replayTotal = s.replayTotal,
+            lastLabel = s.lastSentLabel,
+            lastAge = if (s.lastSentAtMs > 0) (nowMs - s.lastSentAtMs) / 1000.0 else -1.0,
+        )
+
+    /**
+     * How long (ms) until the effect on air ends, or null when that is not known: the playlist
+     * entry's time, the show's or the loop's effect when they wait for the effect to end, or the
+     * length of the single effect sent last. For the ON AIR bar's "time left".
+     */
+    fun onAirTimeLeftMs(s: UiState = _state.value, nowMs: Long = System.currentTimeMillis()): Long? {
+        if (s.onAirEndsAtMs <= 0L) return null
+        return maxOf(0L, s.onAirEndsAtMs - nowMs)
+    }
 
     fun setCloudSyncStatus(status: String) {
         update { it.copy(cloudSyncStatus = status) }
