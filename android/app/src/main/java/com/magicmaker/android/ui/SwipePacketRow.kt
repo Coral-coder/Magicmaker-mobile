@@ -104,9 +104,8 @@ fun SwipePacketRow(
                 ) {
                     if (face) {
                         // The effect itself, playing on a loop, where a colour chip would be.
-                        val timeline = rememberRowFaceTimeline(hex)
-                        if (timeline != null) {
-                            PacketRowFace(timeline, Modifier.padding(end = 6.dp))
+                        if (rememberPacketPlays(hex)) {
+                            PacketRowFace(hex, modifier = Modifier.padding(end = 6.dp))
                         }
                     }
                     Column(Modifier.weight(1f)) {

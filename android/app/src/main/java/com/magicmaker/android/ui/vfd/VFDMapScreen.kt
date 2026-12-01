@@ -13,6 +13,7 @@ import com.magicmaker.android.data.MagicStore
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.CapturePoint
 import com.magicmaker.android.ui.MapData
+import com.magicmaker.android.ui.MapPrefsState
 import com.magicmaker.android.ui.TxEstimate
 import com.magicmaker.android.ui.loadMapData
 import java.lang.ref.WeakReference
@@ -115,6 +116,7 @@ object VFDMapScreen {
             if (index in 0..2) {
                 select(ctx, null)
                 MapPrefs.mode = index
+                MapPrefsState.changed()
                 ctx.redraw()
             }
         })
@@ -126,6 +128,7 @@ object VFDMapScreen {
         y = VFDW.toggle(fb, L, c, y, w, "HEATMAP", heatOn, name = "toggle:MAP HEATMAP",
                         labelColor = if (heatOn) VFDInk.highlight else VFDInk.dim, action = {
                             MapPrefs.heatOn = !MapPrefs.heatOn
+                            MapPrefsState.changed()
                             ctx.redraw()
                         })
         val pinsOn: Boolean = MapPrefs.pinsOn
@@ -133,12 +136,14 @@ object VFDMapScreen {
                         labelColor = if (pinsOn) VFDInk.highlight else VFDInk.dim, action = {
                             select(ctx, null)
                             MapPrefs.pinsOn = !MapPrefs.pinsOn
+                            MapPrefsState.changed()
                             ctx.redraw()
                         })
         val byIndex: Int = if (MapPrefs.heatBy == MapHeatMetric.signal) 1 else 0
         y = VFDW.options(fb, L, c, y, w, heatBy, selected = byIndex, label = "HEAT BY", enabled = heatOn,
                          name = "option:MAP HEAT BY", onSelect = { index ->
                              MapPrefs.heatBy = if (index == 1) MapHeatMetric.signal else MapHeatMetric.packets
+                             MapPrefsState.changed()
                              ctx.redraw()
                          })
         val radii: Array<MapHeatRadius> = MapHeatRadius.values()
@@ -147,6 +152,7 @@ object VFDMapScreen {
                              val next: MapHeatRadius? = radii.getOrNull(index)
                              if (next != null) {
                                  MapPrefs.heatRadius = next
+                                 MapPrefsState.changed()
                                  ctx.redraw()
                              }
                          })

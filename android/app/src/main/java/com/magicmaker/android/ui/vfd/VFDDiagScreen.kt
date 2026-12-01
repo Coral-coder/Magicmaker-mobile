@@ -10,6 +10,7 @@ import com.magicmaker.android.core.CrashLog
 import com.magicmaker.android.core.MapPrefs
 import com.magicmaker.android.core.RelayControlMode
 import com.magicmaker.android.service.ServiceState
+import com.magicmaker.android.ui.MapPrefsState
 
 /**
  * DIAG tab in the VFD theme: tools/vfd/screens/diag.py on the live service state (port of
@@ -66,6 +67,7 @@ object VFDDiagScreen : VFDScreen {
     private fun toggleMap(ctx: VFDContext) {
         val folded: Boolean = MapPrefs.diagMapCollapsed
         MapPrefs.diagMapCollapsed = !folded
+        MapPrefsState.changed()
         if (folded) {
             VFDMapScreen.onShow(ctx)
         }

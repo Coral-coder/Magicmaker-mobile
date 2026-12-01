@@ -222,9 +222,8 @@ private fun TxTile(packet: MagicPacket, selected: Boolean, onTap: () -> Unit, on
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val timeline = rememberRowFaceTimeline(packet.hex)
-        if (timeline != null) {
-            PacketRowFace(timeline, side = 48.dp)
+        if (rememberPacketPlays(packet.hex)) {
+            PacketRowFace(packet.hex, size = 48.dp)
         } else {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Star, contentDescription = null, tint = AppColors.Amber, modifier = Modifier.size(22.dp))

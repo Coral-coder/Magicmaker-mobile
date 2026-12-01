@@ -371,6 +371,21 @@ fun BandTimelineFace(
     }
 }
 
+/**
+ * Whether the band can play packet [hex] (`BandTimelineCache.plays`), for deciding whether a row
+ * gets a [PacketRowFace]. False until known: the first look at a packet runs the effect engine
+ * off the main thread, so a long list never waits for it.
+ */
+@Composable
+fun rememberPacketPlays(hex: String): Boolean {
+    val key = remember(hex) { LoopFaceTimelines.key(hex) }
+    val first = remember(key) { LoopFaceTimelines.peek(key) }
+    val plays: Boolean by produceState(initialValue = first.second != null, key) {
+        value = if (first.first) first.second != null else withContext(Dispatchers.Default) { LoopFaceTimelines.load(key) } != null
+    }
+    return plays
+}
+
 /** The side of [PacketRowFace] by default (iOS PacketRowFace.side). */
 val PacketRowFaceSide: Dp = 26.dp
 

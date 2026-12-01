@@ -8,19 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,21 +31,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.magicmaker.android.MagicMakerApp
-import com.magicmaker.android.core.BandDisplayMode
 import com.magicmaker.android.core.MapHeatMetric
 import com.magicmaker.android.core.MapHeatRadius
 import com.magicmaker.android.core.MapPrefs
 import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
-import com.magicmaker.android.ui.vfd.VFDSettings
-import com.magicmaker.android.ui.vfd.VFDTheme
 
 // SETTINGS in the Standard theme: the sections the iPhone's settings have and Android lacked
-// (STORY THEME, BAND DISPLAY, MAP, KEEP BAND AWAKE with its explanation, the app's version), as
-// one page next to the settings that were already there (theme, band preview, transmission,
-// cloud). Each section is its own public composable, so it can be placed inside another page.
+// (STORY THEME, MAP, KEEP BAND AWAKE with its explanation, the app's version). Each section is
+// its own public composable; SettingsTabScreen (LabPacketBuilderPanel.kt) places them on the one
+// settings page, between the sections that were already there (theme, BAND DISPLAY / BAND
+// PREVIEW in BandFacePreviewSettings.kt, transmission, cloud).
 // iOS: SettingsScreen.swift (SettingsAppearanceSection, SettingsMapSection, keepAwakeRow).
 
 @Composable
@@ -143,23 +135,6 @@ private fun SkinSwatches(skin: MMSkin) {
 }
 
 /**
- * BAND DISPLAY: how every band face is drawn, in both themes — the dot-matrix band or the smooth
- * band. Until one is picked it shows what this theme drew before the setting.
- */
-@Composable
-fun BandDisplaySettingsSection() {
-    val mode: BandDisplayMode = BandDisplayState.mode
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("BAND DISPLAY", style = techHeader())
-        SettingsChoiceRow(BandDisplayMode.values().map { it to it.label }, mode) { next -> BandDisplayState.set(next) }
-        Text(
-            "HOW EVERY BAND FACE IS DRAWN, IN BOTH THEMES: THE VFD DOT-MATRIX BAND (IN THE VFD THEME'S BAND PREVIEW STYLE) OR THE SMOOTH BAND.",
-            style = techLabel(), color = AppColors.TextDim,
-        )
-    }
-}
-
-/**
  * MAP: the capture map's heatmap (the map is a section of DIAG): on / off, the pins, what the
  * heat stands for and how far one cell spreads. Both themes' maps follow these (MapPrefs).
  */
@@ -238,38 +213,4 @@ fun AppVersionLine() {
         }.getOrDefault("MAGICMAKER")
     }
     Text(text, style = techLabel(), color = AppColors.TextDim)
-}
-
-/** The page of sections this file adds. */
-@Composable
-fun LookSettingsPage(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val vfd = remember { VFDSettings.shared(ctx) }
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppDimens.pad),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // The story theme belongs to the standard screens.
-        if (vfd.theme == VFDTheme.standard) StorySkinSettingsSection()
-        BandDisplaySettingsSection()
-        MapSettingsSection()
-        KeepBandAwakeSettingsSection()
-        AppVersionLine()
-    }
-}
-
-/**
- * The SETTINGS tab of the Standard theme: two pages under a fixed chooser. LOOK · MAP · BAND is
- * [LookSettingsPage]; THEME · TX · CLOUD is the settings page that was already there.
- */
-@Composable
-fun StandardSettingsScreen(app: MagicMakerApp, storeRev: Int) {
-    var page by rememberSaveable { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(horizontal = AppDimens.pad, vertical = 4.dp)) {
-            SettingsChoiceRow(listOf(0 to "LOOK · MAP · BAND", 1 to "THEME · TX · CLOUD"), page) { page = it }
-        }
-        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-        if (page == 0) LookSettingsPage(Modifier.weight(1f)) else Box(Modifier.weight(1f)) { SettingsTabScreen(app, storeRev) }
-    }
 }

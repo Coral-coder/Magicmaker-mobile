@@ -169,9 +169,6 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
         }
 
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-        RandomLightShowSection(ctx)
-
-        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         LabControlsSection(hex = hex, onAdd = { built ->
             hex = built
             previewHex = built
@@ -215,81 +212,6 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
     }
 }
 
-/**
- * Random light show — the service loops surprise packets (random type + colors, occasional
- * buzz) at a configurable interval until stopped. Runs in the foreground service, so it keeps
- * playing across tab switches and with the screen off.
- */
-@Composable
-private fun RandomLightShowSection(ctx: Context) {
-    val svc by ServiceState.state.collectAsState()
-    var intervalMs by remember { mutableFloatStateOf(ServiceState.state.value.randomShowIntervalMs.toFloat()) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("RANDOM LIGHT SHOW", style = techHeader())
-        Text(
-            "Shoots a surprise packet — colors, duals, fades, rainbows, effects — on a loop until stopped.",
-            style = techLabel(),
-            color = AppColors.TextDim,
-        )
-        SettingSlider(
-            committedValue = intervalMs,
-            label = { displayMs ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("INTERVAL", style = techLabel())
-                    Text("${displayMs.toInt()}ms", style = techLabel(), color = AppColors.Cyan)
-                }
-            },
-            onCommit = { ms ->
-                intervalMs = ms
-                // Live-adjust the pace mid-show; otherwise just remembered for START.
-                if (svc.randomShowEnabled) {
-                    MagicMakerForegroundService.setRandomShow(ctx, true, ms.toLong())
-                }
-            },
-            valueRange = 500f..30_000f,
-            step = 250f,
-        )
-        Text(
-            "Pause between packets (each packet also plays for the command burst time).",
-            style = techLabel(),
-            color = AppColors.TextDim,
-        )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = {
-                    MagicMakerForegroundService.setRandomShow(
-                        ctx,
-                        enabled = !svc.randomShowEnabled,
-                        intervalMs = intervalMs.toLong(),
-                    )
-                },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                modifier = Modifier.height(32.dp),
-            ) { Text(if (svc.randomShowEnabled) "STOP SHOW" else "START SHOW", style = techLabel()) }
-            if (svc.randomShowEnabled) {
-                Text(
-                    svc.randomShowLabel.ifBlank { "Rolling the dice…" }.uppercase(),
-                    style = techLabel(),
-                    color = AppColors.Cyan,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        // Pacing (the interval above, or as soon as the effect has played out) and the buzz.
-        (ctx.applicationContext as? MagicMakerApp)?.let { ShowOptionSwitches(it.store) }
-    }
-}
-
 /** RESET THE PACKET? — the confirm behind a press and hold on the Lab's band. */
 @Composable
 private fun ResetPacketDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -305,7 +227,8 @@ private fun ResetPacketDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** Dedicated Settings page — global transmission tuning lives here, not scattered in tabs. */
+/** The one SETTINGS page of the Standard theme (and the VFD theme's "standard settings" sheet):
+ *  look, band display and preview, map, keep-awake, transmission tuning, cloud, version. */
 @Composable
 fun SettingsTabScreen(app: MagicMakerApp, storeRev: Int = 0) {
     val scroll = rememberScrollState()
@@ -317,15 +240,15 @@ fun SettingsTabScreen(app: MagicMakerApp, storeRev: Int = 0) {
         verticalArrangement = Arrangement.spacedBy(AppDimens.gap),
     ) {
         Text("SETTINGS", style = techHeader())
-        Text(
-            "Global transmission tuning — applies to every TX.",
-            style = techLabel(),
-            color = AppColors.TextDim,
-        )
         SettingsAppearanceSection()
+        StorySkinSettingsSection()
+        // BAND DISPLAY (the chooser with the two playing faces) is the top of this section.
         BandPreviewSettingsSection()
+        MapSettingsSection()
+        KeepBandAwakeSettingsSection()
         TransmissionSettingsSection(app.store, storeRev = storeRev)
         CloudTokenSettingsSection(app)
+        AppVersionLine()
     }
 }
 

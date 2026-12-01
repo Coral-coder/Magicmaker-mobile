@@ -8,6 +8,7 @@ import com.magicmaker.android.core.BandLayout
 import com.magicmaker.android.core.BandPattern
 import com.magicmaker.android.core.BandRGB
 import com.magicmaker.android.core.HexUtils
+import com.magicmaker.android.ui.BandBuzzPlayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,7 +42,7 @@ class VFDLabPartsTest {
     fun everyStartingLookPlaysAndLightsAtSomeTime() {
         for (look in BandBlocks.looks) {
             val hex: String = HexUtils.canonicalHex(look.hex).uppercase()
-            assertTrue(look.name, VFDLabFaces.plays(hex))
+            assertTrue(look.name, VFDRowFace.plays(hex))
             var lit = false
             var t = 0.0
             while (t < 30.0 && !lit) {
@@ -55,7 +56,7 @@ class VFDLabPartsTest {
 
     @Test
     fun aPacketTheBandDoesNotPlayIsDark() {
-        assertFalse(VFDLabFaces.plays(""))
+        assertFalse(VFDRowFace.plays(""))
         assertEquals(listOf<VFDRGB?>(null, null, null, null, null), VFDLabFaces.leds("", 1.0))
         assertEquals(listOf<VFDRGB?>(null, null, null, null, null), VFDLabFaces.leds("8301CC03000100", 1.0))
     }
@@ -67,7 +68,7 @@ class VFDLabPartsTest {
         val fb = VFDFrameBuffer(80, 80)
         val green = VFDRGB(0, 255, 0)
         val leds: List<VFDRGB?> = listOf(green, null, green, null, green)
-        assertFalse(VFDLabFaces.draw(fb, 0, 0, leds, dots))
+        assertFalse(VFDBandFace.draw(fb, 0, 0, leds, dots))
         BandFaceStyle.setCurrent(dots)
         VFDLabFaces.smallFace(fb, 10, 10, leds, size = 29)
         // 29 cells: a 7-cell disc every 9 cells; the disc's centre is 3 cells in.
@@ -88,7 +89,7 @@ class VFDLabPartsTest {
         val glow = BandFaceStyle(kind = BandFaceStyle.Kind.glow)
         val fb = VFDFrameBuffer(80, 80)
         val leds: List<VFDRGB?> = listOf(VFDRGB(255, 0, 0), VFDRGB(0, 0, 255), null, null, null)
-        assertTrue(VFDLabFaces.draw(fb, 5, 5, leds, glow, size = 29))
+        assertTrue(VFDBandFace.draw(fb, 5, 5, leds, glow, size = 29))
         var painted = 0
         for (row in 5 until 34) {
             for (col in 5 until 34) {
@@ -103,24 +104,24 @@ class VFDLabPartsTest {
         // Nothing outside the face.
         assertEquals(VFDInk.unlit, fb.get(4, 20))
         assertEquals(VFDInk.unlit, fb.get(34, 20))
-        assertEquals(0, VFDLabFaces.quantize(0))
-        assertEquals(255, VFDLabFaces.quantize(255))
-        assertEquals(153, VFDLabFaces.quantize(140))
+        assertEquals(0, VFDBandFace.quantize(0))
+        assertEquals(255, VFDBandFace.quantize(255))
+        assertEquals(153, VFDBandFace.quantize(140))
     }
 
     // MARK: buzz
 
     @Test
     fun noBuzzHasNoWaveform() {
-        assertEquals(0, VFDLabBuzz.waveform(0).first.size)
-        assertEquals(0, VFDLabBuzz.waveform(12).first.size)
+        assertEquals(0, BandBuzzPlayer.waveform(0).first.size)
+        assertEquals(0, BandBuzzPlayer.waveform(12).first.size)
     }
 
     @Test
     fun aWaveformFollowsThePatternPulseForPulse() {
         for (pattern in 1..11) {
             val pulses: List<BandBlocks.BuzzPulse> = BandBlocks.buzzPulses(pattern).filter { it.ms > 0 }
-            val wave: Pair<LongArray, IntArray> = VFDLabBuzz.waveform(pattern)
+            val wave: Pair<LongArray, IntArray> = BandBuzzPlayer.waveform(pattern)
             assertEquals("pattern $pattern", pulses.size, wave.first.size)
             assertEquals(wave.first.size, wave.second.size)
             assertEquals(pulses.sumOf { it.ms }.toLong(), wave.first.sum())
@@ -131,7 +132,7 @@ class VFDLabPartsTest {
             }
         }
         // Two short taps with a pause between them.
-        val two: Pair<LongArray, IntArray> = VFDLabBuzz.waveform(2)
+        val two: Pair<LongArray, IntArray> = BandBuzzPlayer.waveform(2)
         assertEquals(listOf(85L, 250L, 85L), two.first.toList())
         assertEquals(listOf(255, 0, 255), two.second.toList())
     }

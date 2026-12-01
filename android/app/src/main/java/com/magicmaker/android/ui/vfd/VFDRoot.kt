@@ -104,6 +104,7 @@ import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.AppColors
 import com.magicmaker.android.ui.AutoTab
 import com.magicmaker.android.ui.DiagnosticsTab
+import com.magicmaker.android.ui.ImagineTab
 import com.magicmaker.android.ui.LabTabScreen
 import com.magicmaker.android.ui.LogsTab
 import com.magicmaker.android.ui.MapTab
@@ -493,6 +494,7 @@ internal fun VFDStandardScreen(tab: String, scope: VFDSheetScope) {
         "auto" -> AutoTab(app, state)
         "relay" -> RelayTab(state, host.coreGranted, host.wifiGranted, host.requestWifiPermission)
         "logs" -> LogsTab(app, state)
+        "imagine" -> ImagineTab(app, state, host.loadInLab)
         "map" -> MapTab(app, state.storeRevision)
         "diag" -> DiagnosticsTab(state)
         "lab" -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
@@ -655,9 +657,10 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         /** The Android tabs in tab-bar order (MagicMakerScreens AppTab). */
         val tabKeys: List<String> = listOf("scan", "tx", "wand", "auto", "relay", "logs", "imagine", "diag", "lab", "settings")
 
-        /** The key of the tab the host names: IMAGINE took MAP's place in the tab bar (the map is
-         *  a section of DIAG now), so a host that still says "map" means "imagine". */
-        fun tabKey(key: String): String = if (key == "map") "imagine" else key
+        /** The key of the tab a caller names. The map is a section of DIAG now (IMAGINE has its
+         *  place in the tab bar), so "map" means "diag", as on the Standard side
+         *  (MagicMakerScreens appTabForVfdKey). */
+        fun tabKey(key: String): String = if (key == "map") "diag" else key
 
         fun screen(key: String): VFDScreen = when (key) {
             "scan" -> VFDScanScreen
@@ -666,8 +669,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
             "auto" -> VFDAutoScreen
             "relay" -> VFDRelayScreen
             "logs" -> VFDLogsScreen
-            "imagine", "map" -> VFDImagineScreen
-            "diag" -> VFDDiagScreen
+            "imagine" -> VFDImagineScreen
+            "diag", "map" -> VFDDiagScreen
             "lab" -> VFDLabScreen
             else -> VFDSettingsScreen
         }
@@ -1135,10 +1138,6 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
             session.setPageScroll(key, 0)
         }
         inp.onSelectTab(key)
-        if (key == "imagine" && inputs?.tab != key) {
-            // A host that knows this tab by its old key only (it ignores keys it does not know).
-            inp.onSelectTab("map")
-        }
         requestRedraw()
     }
 

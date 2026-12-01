@@ -1,6 +1,5 @@
 package com.magicmaker.android.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,11 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.magicmaker.android.core.AnimagictotlFrame
-import com.magicmaker.android.core.BandLayout
+import com.magicmaker.android.core.BandRGB
 import com.magicmaker.android.core.MagicBandSample
 import com.magicmaker.android.core.MagicBandSamples
 import com.magicmaker.android.core.RGB8
@@ -87,7 +85,13 @@ fun MagicBandTab(modifier: Modifier = Modifier) {
             style = techLabel(), color = AppColors.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(8.dp))
-        BandFace(leds, Modifier.weight(1f).fillMaxWidth().aspectRatio(1f, matchHeightConstraintsFirst = false))
+        // The shared face, so the emulator follows SETTINGS → BAND DISPLAY and the BAND PREVIEW style.
+        // The sequences hold the values the LEDs are driven with, which is what BandRGB is.
+        BandFace(
+            leds.map { it.scaled(BRIGHTNESS_PCT) }.map { BandRGB(it.r, it.g, it.b) },
+            Modifier.weight(1f).fillMaxWidth().aspectRatio(1f, matchHeightConstraintsFirst = false),
+            spill = true,
+        )
         Spacer(Modifier.height(6.dp))
         Text(sample.name, style = techHeader(), color = AppColors.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -118,25 +122,5 @@ fun MagicBandTab(modifier: Modifier = Modifier) {
             style = techLabel(), color = AppColors.TextDim,
         )
         Spacer(Modifier.height(8.dp))
-    }
-}
-
-/**
- * The band face as it looks lit: the diffuser ring + Mickey-head silhouette of [drawBandFace],
- * with the five LEDs placed by [BandLayout] (LED0 centre core, LED1…4 the corners clockwise from
- * top-right) and coloured through the band's display mapping ([display]).
- */
-@Composable
-fun BandFace(leds: List<RGB8>, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        // The display colour of the LED at a BandLayout grid spot, or null when off / absent.
-        fun at(col: Int, row: Int): Color? {
-            val i = BandLayout.spot.indexOfFirst { it.col == col && it.row == row }
-            val raw = leds.getOrNull(i)?.scaled(BRIGHTNESS_PCT) ?: return null
-            return if (raw.lit) raw.display() else null
-        }
-        drawBandFace(
-            tr = at(2, 0), br = at(2, 2), bl = at(0, 2), tl = at(0, 0), core = at(1, 1),
-        )
     }
 }

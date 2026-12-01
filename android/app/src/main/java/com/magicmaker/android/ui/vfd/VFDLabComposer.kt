@@ -21,6 +21,7 @@ import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.core.ProgramStep
 import com.magicmaker.android.core.StarlightColors
 import com.magicmaker.android.core.StepField
+import com.magicmaker.android.ui.BandBuzzPlayer
 import com.magicmaker.android.ui.vfd.VFDLabScreen.Keys
 import com.magicmaker.android.ui.vfd.VFDLabScreen.LabLegend
 import com.magicmaker.android.ui.vfd.VFDLabScreen.LabLine
@@ -564,20 +565,20 @@ internal object VFDLabComposer {
         val buzzChoices: List<Pair<Int, String>> = BandBlocks.buzzOptions
         val buzzStep: LabStepper = VFDLabScreen.stepper(ctx, "Buzz", buzzChoices, current) { picked ->
             // The phone plays the pattern as it is stepped to, pulse for pulse.
-            VFDLabBuzz.play(ctx.context, picked)
+            BandBuzzPlayer.play(ctx.context, picked)
             BandComposer.settingBuzz(hex, picked)
         }
         y = VFDLabScreen.pickerRow(fb, c, y, w, "BUZZ", BandBlocks.buzzLabel(current), hint = buzzStep.hint,
                                    swipeLeft = buzzStep.left, swipeRight = buzzStep.right, action = {
             VFDLabScreen.openPicker(ctx, "BUZZ", buzzChoices, current) { picked ->
                 // The phone plays the pattern as it is picked, pulse for pulse.
-                VFDLabBuzz.play(ctx.context, picked)
+                BandBuzzPlayer.play(ctx.context, picked)
                 VFDLabScreen.setPacket(ctx, BandComposer.settingBuzz(hex, picked))
             }
         })
         if (current in 1..11) {
             VFDLabScreen.ghostButton(fb, c, y, "FEEL THIS BUZZ ON THE PHONE", action = {
-                VFDLabBuzz.play(ctx.context, current)
+                BandBuzzPlayer.play(ctx.context, current)
             })
             y += VFDW.ctrlH + VFDW.gap
         }
@@ -865,7 +866,7 @@ internal object VFDLabComposer {
             val value: Int = o.value
             items.add(VFDMenuItem(label, rgb = swatch) {
                 if (field.kind == StepField.Kind.buzz) {
-                    VFDLabBuzz.play(ctx.context, value)
+                    BandBuzzPlayer.play(ctx.context, value)
                 }
                 VFDLabScreen.setPacket(ctx, BandComposer.setting(hex, step, field, value))
             })

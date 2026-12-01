@@ -16,6 +16,7 @@ import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.sync.PacketSync
 import com.magicmaker.android.ui.BandFaceUi
 import com.magicmaker.android.ui.CLOUD_TOKEN_EXPLANATION
+import com.magicmaker.android.ui.MapPrefsState
 import com.magicmaker.android.ui.UiPrefs
 import com.magicmaker.android.ui.cloudTokenStateText
 import kotlin.math.roundToInt
@@ -115,6 +116,7 @@ object VFDSettingsScreen : VFDScreen {
         y = VFDW.toggle(fb, L, c, y, w, "HEATMAP", heatOn, name = "toggle:MAP HEATMAP",
                         labelColor = if (heatOn) VFDInk.highlight else VFDInk.dim, action = {
                             MapPrefs.heatOn = !MapPrefs.heatOn
+                            MapPrefsState.changed()
                             ctx.redraw()
                         })
         val metrics: Array<MapHeatMetric> = MapHeatMetric.values()
@@ -123,6 +125,7 @@ object VFDSettingsScreen : VFDScreen {
                              val next: MapHeatMetric? = metrics.getOrNull(index)
                              if (next != null) {
                                  MapPrefs.heatBy = next
+                                 MapPrefsState.changed()
                                  ctx.redraw()
                              }
                          })
@@ -132,6 +135,7 @@ object VFDSettingsScreen : VFDScreen {
                              val next: MapHeatRadius? = radii.getOrNull(index)
                              if (next != null) {
                                  MapPrefs.heatRadius = next
+                                 MapPrefsState.changed()
                                  ctx.redraw()
                              }
                          })

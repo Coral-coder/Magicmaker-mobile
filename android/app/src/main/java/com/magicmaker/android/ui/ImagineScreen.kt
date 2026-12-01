@@ -308,9 +308,8 @@ private fun ImagineHistoryRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val timeline = rememberRowFaceTimeline(entry.hex)
-                if (timeline != null) {
-                    PacketRowFace(timeline, side = 34.dp)
+                if (rememberPacketPlays(entry.hex)) {
+                    PacketRowFace(entry.hex, size = 34.dp)
                 } else {
                     Spacer(Modifier.size(34.dp))
                 }

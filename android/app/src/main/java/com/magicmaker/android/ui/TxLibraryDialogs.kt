@@ -180,8 +180,7 @@ internal fun PlaylistDialog(app: MagicMakerApp, state: ServiceState.UiState, onD
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(String.format("%02d", index + 1), style = techLabel(), color = AppColors.TextDim)
-                                val timeline = rememberRowFaceTimeline(entry.hex)
-                                if (timeline != null) PacketRowFace(timeline, side = 30.dp) else Spacer(Modifier.size(30.dp))
+                                if (rememberPacketPlays(entry.hex)) PacketRowFace(entry.hex, size = 30.dp) else Spacer(Modifier.size(30.dp))
                                 Text(
                                     entry.label.uppercase(), style = techLabel(), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = if (playing) AppColors.Cyan else AppColors.TextPrimary,
@@ -379,8 +378,7 @@ internal fun EffectLinkImportDialog(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val timeline = rememberRowFaceTimeline(found.hex)
-                        if (timeline != null) PacketRowFace(timeline, side = 48.dp)
+                        if (rememberPacketPlays(found.hex)) PacketRowFace(found.hex, size = 48.dp)
                         Column(Modifier.weight(1f)) {
                             Text(name.uppercase(), style = techHeader(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(found.hex, style = techLabel(), color = AppColors.CyanDim, maxLines = 2, overflow = TextOverflow.Ellipsis)

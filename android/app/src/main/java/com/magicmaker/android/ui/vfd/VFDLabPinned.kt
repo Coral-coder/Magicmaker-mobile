@@ -87,7 +87,7 @@ internal object VFDLabPinned {
 
         // The VFD theme always draws the band as dot-matrix cells.
         VFDLabFaces.smallFace(fb, c, faceTop, VFDLabFaces.leds(hex, ctx.time), face)
-        if (VFDLabFaces.plays(hex)) {
+        if (VFDRowFace.plays(hex)) {
             // The face plays.
             fb.wantsAnimation = true
         }
@@ -138,7 +138,7 @@ internal object VFDLabPinned {
             val room: Int = maxOf(1, (c + w - x) / pitch)
             for ((index, item) in edits.takeLast(room).withIndex()) {
                 VFDLabFaces.smallFace(fb, x, sy, VFDLabFaces.leds(item, ctx.time), size)
-                if (VFDLabFaces.plays(item)) {
+                if (VFDRowFace.plays(item)) {
                     // The faces play.
                     fb.wantsAnimation = true
                 }

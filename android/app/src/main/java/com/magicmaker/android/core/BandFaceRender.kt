@@ -50,7 +50,7 @@ data class BandFaceStyle(
     val backlight: Double = 0.6,
     /**
      * The faint tone of the unlit puck. Off for a face that must be black wherever no light falls
-     * (not saved: a drawing choice, not a setting).
+     * Saved with the style ("body"); a style saved without it shows the body.
      */
     val showBody: Boolean = true,
 ) {
@@ -80,7 +80,7 @@ data class BandFaceStyle(
         d["kind"] = kind.rawValue; d["spread"] = spread; d["ring"] = ring; d["gain"] = gain
         d["sil"] = silhouette.rawValue; d["silOpacity"] = silhouetteOpacity; d["silSize"] = silhouetteSize
         d["stencil"] = stencil; d["invert"] = invert; d["cut"] = cut; d["hardness"] = hardness
-        d["tint"] = tint; d["backlight"] = backlight; d["sizeV"] = 2
+        d["tint"] = tint; d["backlight"] = backlight; d["body"] = showBody; d["sizeV"] = 2
         val cells = BandFaceRender.size * BandFaceRender.size
         if (customMask.size == cells) d["mask"] = hexOf(customMask)
         if (customRGB.size == cells * 3) d["rgb"] = hexOf(customRGB)
@@ -135,6 +135,7 @@ data class BandFaceStyle(
             num("hardness")?.let { s = s.copy(hardness = it) }
             num("tint")?.let { s = s.copy(tint = it) }
             num("backlight")?.let { s = s.copy(backlight = it) }
+            (d["body"] as? Boolean)?.let { s = s.copy(showBody = it) }
             val cells = BandFaceRender.size * BandFaceRender.size
             (d["mask"] as? String)?.let { text -> bytesOf(text, cells)?.let { s = s.copy(customMask = it) } }
             (d["rgb"] as? String)?.let { text -> bytesOf(text, cells * 3)?.let { s = s.copy(customRGB = it) } }
@@ -152,7 +153,7 @@ data class BandFaceStyle(
                 val value = pair.substring(eq + 1)
                 d[key] = when (key) {
                     "mask", "rgb" -> value
-                    "stencil", "invert" -> value == "true"
+                    "stencil", "invert", "body" -> value == "true"
                     "kind", "sil", "sizeV" -> value.toIntOrNull()
                     else -> value.toDoubleOrNull()
                 }

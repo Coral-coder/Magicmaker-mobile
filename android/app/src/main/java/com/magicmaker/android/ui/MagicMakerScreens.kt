@@ -95,9 +95,9 @@ private fun vfdKey(t: AppTab): String = when (t) {
     AppTab.Settings -> "settings"
 }
 
-/** The tab of a key. "map" and "band" (tabs that are sections of DIAG now) give DIAG. */
+/** The tab of a key. "map" (a section of DIAG now) gives DIAG. */
 private fun appTabForVfdKey(key: String): AppTab? = when (key) {
-    "map", "band" -> AppTab.Diagnostics
+    "map" -> AppTab.Diagnostics
     else -> AppTab.entries.firstOrNull { vfdKey(it) == key }
 }
 
@@ -288,7 +288,7 @@ fun MagicMakerAppRoot() {
                     AppTab.Imagine -> ImagineTab(app, state, loadInLab)
                     AppTab.Diagnostics -> DiagnosticsTab(state)
                     AppTab.Lab -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
-                    AppTab.Settings -> StandardSettingsScreen(app, state.storeRevision)
+                    AppTab.Settings -> SettingsTabScreen(app, state.storeRevision)
                 }
             }
         }
@@ -1093,7 +1093,7 @@ internal fun LogsTab(app: MagicMakerApp, state: ServiceState.UiState) {
                                 ) {
                                     // The effect itself, playing, when the band can play it.
                                     // This list is not lazy: only its first rows get a face.
-                                    if (rowIndex < 40) PacketRowFaceOrNothing(row.hex, Modifier.padding(end = 6.dp))
+                                    if (rowIndex < 40 && rememberPacketPlays(row.hex)) PacketRowFace(row.hex, modifier = Modifier.padding(end = 6.dp))
                                     Column(
                                         Modifier.weight(1f).clickable {
                                             MagicMakerForegroundService.transmit(ctx, row.hex, row.label)
@@ -2140,7 +2140,8 @@ internal fun AutoTab(app: MagicMakerApp, state: ServiceState.UiState) {
         items(autoRules, key = { it.id }) { rule ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // What the rule answers with, playing (its first response the band can play).
-                PacketRowFaceOrNothing(rule.responseHexes.firstOrNull().orEmpty(), Modifier.padding(end = 6.dp))
+                val faceHex: String = rule.responseHexes.firstOrNull().orEmpty()
+                if (rememberPacketPlays(faceHex)) PacketRowFace(faceHex, modifier = Modifier.padding(end = 6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(rule.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                     val stackSize = rule.responseHexes.size.coerceAtLeast(1)

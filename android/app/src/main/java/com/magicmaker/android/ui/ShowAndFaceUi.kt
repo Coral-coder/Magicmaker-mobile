@@ -5,40 +5,22 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.magicmaker.android.MagicMakerApp
 import com.magicmaker.android.core.BandBlocks
-import com.magicmaker.android.core.BandComposer
 import com.magicmaker.android.core.BandFaceRender
 import com.magicmaker.android.core.BandFaceStyle
-import com.magicmaker.android.core.ShowHistoryEntry
 import com.magicmaker.android.data.MagicStore
-import com.magicmaker.android.service.MagicMakerForegroundService
-import com.magicmaker.android.service.ServiceState
-import kotlin.math.roundToInt
 
-// The show history, the show's switches, the buzz played on the phone and the band preview styles:
-// the Compose side of iOS TxEngine's show history, BandBuzzPlayer and SETTINGS → BAND PREVIEW.
+// The buzz played on the phone (both themes) and the band preview styles: iOS BandBuzzPlayer and
+// the drawing side of SETTINGS → BAND PREVIEW. (The show and its history are the IMAGINE tab.)
 
 // MARK: - A buzz, felt on the phone
 
@@ -47,9 +29,24 @@ import kotlin.math.roundToInt
  * `BandBlocks.buzzPulses`), so a buzz can be felt before it is sent.
  */
 object BandBuzzPlayer {
+    /** The pattern's pulses as a vibrator waveform: (timings ms, amplitudes 0…255), one entry per
+     *  pulse; a pulse of no strength is a pause. Empty for "no buzz". Pure (unit-tested). */
+    fun waveform(pattern: Int): Pair<LongArray, IntArray> {
+        val timings = ArrayList<Long>()
+        val levels = ArrayList<Int>()
+        for (p in BandBlocks.buzzPulses(pattern)) {
+            if (p.ms <= 0) continue
+            timings.add(p.ms.toLong())
+            levels.add(if (p.strength > 0) minOf(255, maxOf(13, p.strength)) else 0)
+        }
+        if (levels.none { it > 0 }) return Pair(LongArray(0), IntArray(0))
+        return Pair(timings.toLongArray(), levels.toIntArray())
+    }
+
+    /** Feel [pattern] now. Does nothing for "no buzz" or on a phone without a vibrator. */
     fun play(context: Context, pattern: Int) {
-        val pulses = BandBlocks.buzzPulses(pattern).filter { it.ms > 0 }
-        if (pulses.isEmpty()) return
+        val wave = waveform(pattern)
+        if (wave.first.isEmpty()) return
         runCatching {
             val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -58,16 +55,15 @@ object BandBuzzPlayer {
                 context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (vibrator == null || !vibrator.hasVibrator()) return
-            val timings = LongArray(pulses.size) { pulses[it].ms.toLong() }
             // Strengths as they are when the motor can do them; otherwise every pulse at the
             // phone's own strength.
             val strengths = vibrator.hasAmplitudeControl()
-            val amplitudes = IntArray(pulses.size) {
-                val s = pulses[it].strength.coerceIn(0, 255)
+            val amplitudes = IntArray(wave.second.size) {
+                val s = wave.second[it]
                 if (s == 0) 0 else if (strengths) s else VibrationEffect.DEFAULT_AMPLITUDE
             }
             vibrator.cancel()
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            vibrator.vibrate(VibrationEffect.createWaveform(wave.first, amplitudes, -1))
         }
     }
 }
@@ -136,125 +132,6 @@ fun DrawScope.drawStyledBandFace(leds: List<Color?>, style: BandFaceStyle, spill
             if (r == 0 && g == 0 && b == 0) continue
             drawRect(Color(r, g, b), topLeft = Offset(ox + x * cell, oy + y * cell), size = cellSize)
         }
-    }
-}
-
-// MARK: - The show's switches
-
-@Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = techLabel(), color = if (checked) AppColors.Cyan else AppColors.TextDim)
-        Switch(checked, onChange, modifier = Modifier.height(32.dp))
-    }
-}
-
-/**
- * NEXT WHEN EFFECT ENDS and SHOW BUZZES: the show's pacing and whether its effects may buzz. The
- * service reads both from the store at every show step, so a change takes hold with the next one.
- */
-@Composable
-fun ShowOptionSwitches(store: MagicStore) {
-    // Read again whenever the show history changes too, so two open copies stay in step.
-    val svc by ServiceState.state.collectAsState()
-    var whenEnds by remember(svc.showHistoryRevision) { mutableStateOf(store.getShowWhenEffectEnds()) }
-    var buzzes by remember(svc.showHistoryRevision) { mutableStateOf(store.getShowBuzzEnabled()) }
-    Column {
-        SwitchRow("NEXT WHEN EFFECT ENDS", whenEnds) { on ->
-            whenEnds = on
-            store.saveShowWhenEffectEnds(on)
-        }
-        SwitchRow("SHOW BUZZES", buzzes) { on ->
-            buzzes = on
-            store.saveShowBuzzEnabled(on)
-        }
-    }
-}
-
-// MARK: - SHOW HISTORY
-
-/**
- * SHOW HISTORY: every effect the show has made, newest first. Each row plays its effect; a tap
- * sends it, SAVE puts it in the Transmit library as a preset.
- */
-@Composable
-fun ShowHistoryDialog(app: MagicMakerApp, state: ServiceState.UiState, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val items: List<ShowHistoryEntry> = remember(state.showHistoryRevision) { app.store.getShowHistory() }
-    var note by remember { mutableStateOf("") }
-    var confirmClear by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.92f).clip(RoundedCornerShape(10.dp)).background(AppColors.Navy)
-                .border(1.dp, AppColors.PanelLine, RoundedCornerShape(10.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.gap), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) { Text("← BACK", style = techLabel()) }
-                Button(onClick = {
-                    if (!state.randomShowEnabled && !state.running) MagicMakerForegroundService.start(ctx)
-                    MagicMakerForegroundService.setRandomShow(ctx, enabled = !state.randomShowEnabled)
-                }, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
-                    Text(if (state.randomShowEnabled) "STOP SHOW" else "START SHOW", style = techLabel())
-                }
-                OutlinedButton(onClick = { confirmClear = true }, enabled = items.isNotEmpty(), modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) { Text("CLEAR", style = techLabel()) }
-            }
-            ShowOptionSwitches(app.store)
-            Text(
-                if (note.isEmpty()) "SHOW HISTORY · ${items.size} · TAP SENDS · SAVE KEEPS" else note.uppercase(),
-                style = techLabel(), color = if (note.isEmpty()) AppColors.TextDim else AppColors.Cyan,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-            if (items.isEmpty()) {
-                Text("NOTHING YET — START THE SHOW", style = techLabel(), color = AppColors.TextDim)
-                Text("EVERY EFFECT IT MAKES LANDS HERE", style = techLabel(), color = AppColors.TextDim)
-            } else {
-                LazyColumn(Modifier.weight(1f)) {
-                    items(items, key = { it.id }) { item ->
-                        val name = item.label.removePrefix("Show: ")
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                MagicMakerForegroundService.transmit(ctx, item.hex)
-                                note = "SENT: " + item.label
-                            }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            // The same face as the Lab's, at row size, playing the effect.
-                            LabBandTile(item.hex, Modifier.size(40.dp))
-                            Text(name.uppercase(), Modifier.weight(1f), style = techLabel(), color = AppColors.TextPrimary,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            OutlinedButton(onClick = {
-                                val refusal = app.store.saveCustomPreset(name, item.hex)
-                                note = refusal ?: ("SAVED TO THE LIBRARY: $name")
-                            }, modifier = Modifier.height(30.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                                Text("SAVE", style = techLabel(), color = AppColors.Cyan)
-                            }
-                        }
-                        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-                    }
-                }
-            }
-        }
-    }
-
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            confirmButton = {
-                TextButton(onClick = { confirmClear = false; app.store.clearShowHistory(); note = "" }) {
-                    Text("CLEAR", style = techLabel(), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("CANCEL", style = techLabel()) } },
-            title = { Text("CLEAR THE SHOW HISTORY?", style = techHeader(), color = AppColors.Cyan) },
-            text = { Text("Saved presets stay in the library.", style = techLabel(), color = AppColors.TextPrimary) },
-            containerColor = AppColors.Navy,
-        )
     }
 }
 

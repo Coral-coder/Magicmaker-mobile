@@ -37,10 +37,10 @@ class VFDPhase2Test {
         assertEquals(10, VFDRenderer.tabKeys.size)
         assertEquals("imagine", VFDRenderer.tabKeys[6])
         assertFalse("map" in VFDRenderer.tabKeys)
-        assertEquals("imagine", VFDRenderer.tabKey("map"))
+        assertEquals("diag", VFDRenderer.tabKey("map"))
         assertEquals("diag", VFDRenderer.tabKey("diag"))
         assertTrue(VFDRenderer.screen("imagine") === VFDImagineScreen)
-        assertTrue(VFDRenderer.screen("map") === VFDImagineScreen)
+        assertTrue(VFDRenderer.screen("map") === VFDDiagScreen)
         assertTrue(VFDRenderer.screen("diag") === VFDDiagScreen)
         val L = VFDLayout(78, 170, 0, 0)
         val labels: List<String> = VFDRenderer.androidTabs(L).map { it.label }

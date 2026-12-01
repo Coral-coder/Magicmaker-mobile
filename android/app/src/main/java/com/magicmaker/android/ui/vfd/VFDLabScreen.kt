@@ -13,7 +13,6 @@ import com.magicmaker.android.core.MagicPacket
 import com.magicmaker.android.core.PacketBuilder
 import com.magicmaker.android.core.StarlightColors
 import com.magicmaker.android.service.MagicMakerForegroundService
-import kotlin.math.roundToInt
 
 /**
  * LAB tab in the VFD theme: tools/vfd/screens/lab.py drawn from the Lab's real state. Port of
@@ -34,8 +33,8 @@ import kotlin.math.roundToInt
  * INSPECTOR, SEND / SAVE / TAG, ALL BAND CONTROLS and MY PRESETS. The band is always drawn as
  * dot-matrix cells here (the iPhone's smooth SwiftUI embed is not ported), and the band's verdict
  * comes from the band engine (Android has no firmware runner). MBLE TAP and HAWKEYE THEMES are
- * iPhone-only; KEEP BAND AWAKE and the RANDOM LIGHT SHOW stay at the end of the Android Lab,
- * because this phone is the transmitter.
+ * iPhone-only; KEEP BAND AWAKE (with its PING picker) stays at the end of the Android Lab,
+ * because this phone is the transmitter. The random light show is the IMAGINE tab.
  *
  * The working state lives in this tab's VFDUIState (see LabState), synced from the store on first
  * entry and whenever another screen sends a packet to the Lab (UiState.labLoadTick): the builder
@@ -130,9 +129,6 @@ object VFDLabScreen : VFDScreen {
         val presets: List<MagicPacket>,
         val pingHex: String,
         val inspectorOpen: Boolean,
-        val intervalMs: Double,
-        val intervalDragging: Boolean,
-        val intervalDraft: Double,
     )
 
     /** One legend entry under the preview text: a true-colour swatch (null = off ring) and the
@@ -167,9 +163,6 @@ object VFDLabScreen : VFDScreen {
         const val inspector: String = "inspectorOpen"
         const val segment: String = "segment"
         const val segmentHex: String = "segmentHex"
-        const val interval: String = "intervalMs"
-        const val intervalDrag: String = "intervalDrag"
-        const val intervalDraft: String = "intervalDraft"
         /** The builder's packet before its last change (UNDO), and which "?" explanation is open. */
         const val composerUndo: String = "composerUndo"
         const val help: String = "help"
@@ -219,10 +212,6 @@ object VFDLabScreen : VFDScreen {
         "Stream wake pings so the band stays listening between sends. Scanning stays on."
     internal const val byteHint: String =
         "Color bytes use low 5 bits (00–1F). E0=preset · 80/80=dual · A0×5=rainbow · 40/40=xfade · tail B0|vib."
-    internal const val showText: String =
-        "Shoots a surprise packet — colors, duals, fades, rainbows, effects — on a loop until stopped."
-    internal const val intervalHint: String =
-        "Pause between packets (each packet also plays for the command burst time)."
     internal const val savedMsg: String = "Saved preset — see TX + Auto tabs"
 
     internal const val beaconPingHex: String = "8301CC03000000"
@@ -659,36 +648,6 @@ object VFDLabScreen : VFDScreen {
         ))
     }
 
-    // MARK: random show
-
-    internal fun intervalValue(ctx: VFDContext): Double {
-        val ui: VFDUIState = labUI(ctx)
-        if (ui.has(Keys.interval)) {
-            return ui.double(Keys.interval, 3000.0)
-        }
-        return ctx.state.randomShowIntervalMs.toDouble()
-    }
-
-    /** The INTERVAL slider's onCommit: a new pace applies to a running show at once. */
-    internal fun commitInterval(ctx: VFDContext, ms: Double) {
-        labUI(ctx).setDouble(Keys.interval, ms)
-        if (ctx.state.randomShowEnabled) {
-            MagicMakerForegroundService.setRandomShow(ctx.context, true, ms.toLong())
-        }
-    }
-
-    internal fun toggleShow(ctx: VFDContext) {
-        MagicMakerForegroundService.setRandomShow(ctx.context, enabled = !ctx.state.randomShowEnabled,
-                                                  intervalMs = intervalValue(ctx).toLong())
-    }
-
-    /** SettingSlider.snap: the nearest multiple of step, kept inside the range. */
-    internal fun snap(v: Double, low: Double, high: Double, step: Double): Double {
-        if (!v.isFinite()) return low
-        if (step <= 0) return minOf(maxOf(v, low), high)
-        return minOf(maxOf(Math.round(v / step).toDouble() * step, low), high)
-    }
-
     // MARK: pickers
 
     /** PaletteDropdown's dialog as a VFD menu: one row per option, the current one ticked and drawn
@@ -797,7 +756,6 @@ object VFDLabScreen : VFDScreen {
         val presets: List<MagicPacket> = ctx.cached("lab.presets", ctx.state.storeRevision) {
             ctx.store.customPresets.sortedBy { it.label.lowercase() }
         }
-        val interval: Double = intervalValue(ctx)
         return LabModel(
             ui = ui,
             state = st,
@@ -812,9 +770,6 @@ object VFDLabScreen : VFDScreen {
             presets = presets,
             pingHex = ui.string(Keys.ping, PacketBuilder.WAKEUP_PING),
             inspectorOpen = ui.bool(Keys.inspector),
-            intervalMs = interval,
-            intervalDragging = ui.bool(Keys.intervalDrag),
-            intervalDraft = ui.double(Keys.intervalDraft, interval),
         )
     }
 
@@ -852,7 +807,7 @@ object VFDLabScreen : VFDScreen {
             }
         })
         // The band's frames play, fade and loop, so any packet with an effect keeps redrawing.
-        if ((!hasEffect && animates(model)) || VFDLabFaces.plays(canonical) ||
+        if ((!hasEffect && animates(model)) || VFDRowFace.plays(canonical) ||
             (hasEffect && VFDLabComposer.facts(ctx, canonical).buzz > 0)) {
             fb.wantsAnimation = true
         }
@@ -937,7 +892,7 @@ object VFDLabScreen : VFDScreen {
             fb.set(x + dx, y + e - dy, VFDInk.dim)
             fb.set(x + e - dx, y + e - dy, VFDInk.dim)
         }
-        if (!VFDLabFaces.plays(hex)) {
+        if (!VFDRowFace.plays(hex)) {
             // Not a program the engine plays (a wand code, a classic shape): the decoded model.
             val model: BandEffectModel = VFDColors.bandModel(hex)
             for ((z, spot) in ZONE_SPOT.withIndex()) {
@@ -954,7 +909,7 @@ object VFDLabScreen : VFDScreen {
         }
         val leds: List<VFDRGB?> = VFDLabFaces.leds(hex, time, gapMs = 800)
         // A diffused style (SETTINGS → BAND PREVIEW) paints the whole face; dots are drawn below.
-        if (VFDLabFaces.draw(fb, x, y, leds, VFDLabFaces.style)) return
+        if (VFDBandFace.draw(fb, x, y, leds, VFDBandFace.style)) return
         for ((z, spot) in VFDLabFaces.zoneSpot.withIndex()) {
             val lx: Int = x + LED_AT[spot.col]
             val ly: Int = y + LED_AT[spot.row]
@@ -1552,71 +1507,10 @@ object VFDLabScreen : VFDScreen {
         var y: Int = hairline(fb, c, top, w)
         y = VFDLabComposer.controlsSection(ctx, fb, L, m, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w)
         y = presetsSection(ctx, fb, L, m, c, y, w)
-        // Android only: the phone is the transmitter, so keep-awake and the random show stay here.
+        // Android only: the phone is the transmitter, so keep-awake (with its PING picker) stays
+        // here. The random light show is the IMAGINE tab.
         y = hairline(fb, c, y, w)
-        y = awakeBar(ctx, fb, L, m, c, y, w)
-        y = hairline(fb, c, y - 1, w)
-        return randomShow(ctx, fb, L, m, c, y - (VFDW.sectionGap - VFDW.gap) + 3, w)
-    }
-
-    /** RANDOM LIGHT SHOW: the text, INTERVAL MS (SettingSlider 500..30000 step 250, committed on
-     *  release), START / STOP SHOW and the current packet's label while it runs. */
-    internal fun randomShow(ctx: VFDContext, fb: VFDFrameBuffer, L: VFDLayout, m: LabModel, c: Int, top: Int,
-                           w: Int): Int {
-        var y: Int = VFDW.section(fb, L, c, top, w, "RANDOM LIGHT SHOW")
-        y = note(fb, c, y, w, showText)
-        y = intervalSlider(ctx, fb, L, m, c, y, w)
-        val running: Boolean = ctx.state.randomShowEnabled
-        val lab: String = if (running) "STOP SHOW" else "START SHOW"
-        val bw: Int = VFDText.width(lab) + 12
-        VFDW.button(fb, L, c, y + 1, bw, lab, primary = true, action = { toggleShow(ctx) })
-        if (running) {
-            val shown: String = ctx.state.randomShowLabel.ifBlank { "Rolling the dice…" }
-            fb.textFit(c + bw + 8, y + 1 + VFDW.ctrlText, VFDW.upper(shown), w - bw - 8, VFDSize.small,
-                       VFDInk.highlight)
-        }
-        return y + 1 + VFDW.ctrlH + VFDW.gap
-    }
-
-    internal fun intervalSlider(ctx: VFDContext, fb: VFDFrameBuffer, L: VFDLayout, m: LabModel, c: Int, top: Int,
-                               w: Int): Int {
-        val ui: VFDUIState = m.ui
-        val low = 500.0
-        val high = 30000.0
-        val step = 250.0
-        val value: Double = m.intervalMs
-        val raw: Double = if (m.intervalDragging) m.intervalDraft else value
-        val shown: Double = snap(raw, low, high, step)
-        val frac: Double = (shown - low) / (high - low)
-        val end: Int = VFDW.slider(fb, L, c, top, w, "INTERVAL MS", shown.roundToInt().toString(), frac,
-                                   hint = intervalHint, name = "slider:INTERVAL", canDec = value > low,
-                                   canInc = value < high,
-                                   onDec = {
-                                       ui.setBool(Keys.intervalDrag, false)
-                                       commitInterval(ctx, snap(value - step, low, high, step))
-                                   },
-                                   onInc = {
-                                       ui.setBool(Keys.intervalDrag, false)
-                                       commitInterval(ctx, snap(value + step, low, high, step))
-                                   })
-        // The bar's drag: the value follows the finger and is committed on release.
-        val barRow: Int = VFDW.groupTop(L, top) + VFDW.labelH
-        val bx: Int = c + VFDW.stepW + 4
-        val bw: Int = w - 2 * (VFDW.stepW + 4)
-        VFDW.tap(fb, bx - 2, barRow, bw + 4, VFDW.ctrlH, "slider:INTERVAL:bar", drag = { fraction: Double, ended: Boolean ->
-            val span: Double = (bw + 4).toDouble()
-            val barW: Double = maxOf(1, bw).toDouble()
-            val f: Double = minOf(maxOf((fraction * span - 2.0) / barW, 0.0), 1.0)
-            val ms: Double = low + f * (high - low)
-            if (ended) {
-                ui.setBool(Keys.intervalDrag, false)
-                commitInterval(ctx, snap(ms, low, high, step))
-            } else {
-                ui.setDouble(Keys.intervalDraft, ms)
-                ui.setBool(Keys.intervalDrag, true)
-            }
-        })
-        return end
+        return awakeBar(ctx, fb, L, m, c, y, w)
     }
 
     /** MY PRESETS (n): one row per user preset (tap loads it, the bin deletes it after a confirm,

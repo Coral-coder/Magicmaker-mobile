@@ -637,6 +637,13 @@ class BandBlocksTest {
         val lit = at(seeThrough, n / 2, n - 13)
         assertTrue("puck: a thinner layer glows",
             lit.first + lit.second + lit.third > plainCell.first + plainCell.second + plainCell.third + 60)
+        // SHOW THE BAND'S BODY is saved with the style; a style saved without it shows the body.
+        val noBody = style.copy(showBody = false)
+        assertEquals("the body switch is saved", false, noBody.toMap()["body"])
+        assertEquals("a style without the body round-trips", noBody, BandFaceStyle.fromMap(noBody.toMap()))
+        assertEquals("and as packed text", noBody, BandFaceStyle.fromPacked(noBody.packed()))
+        assertTrue("nothing saved: the body shows", BandFaceStyle.fromMap(mapOf("kind" to 4)).showBody)
+        assertTrue("a wrong type keeps the default", BandFaceStyle.fromMap(mapOf("body" to "no")).showBody)
         // An older saved size (before the slider's range grew) keeps the size it had.
         val old = BandFaceStyle.fromMap(mapOf("silSize" to 0.5))
         assertEquals("an older saved size is carried over", (0.05 + 0.9 * 0.5) / 2.4, old.silhouetteSize, 1e-12)
