@@ -49,6 +49,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A tapped effect link (magicmaker://effect?hex=…&name=…): the app opens and offers
+                 to save, load or send the effect. Nothing is sent without a tap. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="magicmaker" android:host="effect" />
+            </intent-filter>
         </activity>
 
         <service

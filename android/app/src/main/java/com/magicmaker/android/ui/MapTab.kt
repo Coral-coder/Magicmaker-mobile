@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +18,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.magicmaker.android.MagicMakerApp
+import com.magicmaker.android.core.MapHeat
+import com.magicmaker.android.core.MapHeatCell
+import com.magicmaker.android.core.MapHeatMetric
+import com.magicmaker.android.core.MapHeatRadius
+import com.magicmaker.android.core.MapPrefs
 import com.magicmaker.android.data.MagicStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,9 +57,42 @@ internal data class TxEstimate(
     val label: String,
 )
 
-internal data class MapData(val captures: List<CapturePoint>, val transmitters: List<TxEstimate>)
+internal data class MapData(
+    val captures: List<CapturePoint>,
+    val transmitters: List<TxEstimate>,
+    /** The heatmap's cells, made from the same logged rows (MapHeat). */
+    val heat: List<MapHeatCell> = emptyList(),
+)
 
-private enum class MapMode(val label: String) { CAPTURES("CAPTURES"), TRANSMITTERS("TRANSMITTERS"), BOTH("BOTH") }
+private enum class MapMode(val label: String) {
+    CAPTURES("CAPTURES"), TRANSMITTERS("TRANSMITTERS"), BOTH("BOTH");
+
+    companion object {
+        /** MapPrefs.mode: 0 CAPTURES / 1 TRANSMITTERS / 2 BOTH. */
+        fun from(raw: Int): MapMode = entries.getOrElse(raw) { CAPTURES }
+    }
+}
+
+/** How much of the map's own chrome a [MapPanel] shows (iOS MapPanelStyle). */
+enum class MapPanelStyle {
+    /** A whole screen: the CAPTURE MAP title, the mode bar, the heatmap bar, the map. */
+    screen,
+    /** A section of another screen (DIAG): the counts and REFRESH, the mode bar, the heatmap bar, the map. */
+    section,
+}
+
+/**
+ * The map's choices are plain preferences ([MapPrefs]), shared by both themes and by SETTINGS →
+ * MAP. Whoever writes one calls [changed], and every map and settings row on screen reads again.
+ */
+object MapPrefsState {
+    var revision: Int by mutableIntStateOf(0)
+        private set
+
+    fun changed() {
+        revision += 1
+    }
+}
 
 private const val MAX_MARKERS = 1000
 
@@ -63,16 +102,44 @@ private const val CAPTURE_COLOR = Color.CYAN
 private val TX_COLOR = Color.rgb(255, 140, 0)
 
 /**
- * Plots capture locations (where we heard packets) and, optionally, estimated transmitter
- * positions triangulated from RSSI. OpenStreetMap tiles via osmdroid — no API key.
+ * The capture map as a whole screen (the VFD theme's OPEN STREET MAP page). In the Standard theme
+ * the map is a section of DIAG ([MapPanel] with [MapPanelStyle.section]).
  */
 @Composable
 fun MapTab(app: MagicMakerApp, storeRev: Int) {
+    MapPanel(app, storeRev, MapPanelStyle.screen, Modifier.fillMaxSize())
+}
+
+@Composable
+private fun MapBarButton(text: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        style = techLabel(),
+        color = if (on) AppColors.Cyan else AppColors.TextDim,
+        maxLines = 1,
+        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+    )
+}
+
+/**
+ * Plots capture locations (where we heard packets), estimated transmitter positions triangulated
+ * from RSSI, and the heatmap (HEAT on / off, PINS on / off, what the heat stands for and how far
+ * a cell spreads). OpenStreetMap tiles via osmdroid — no API key. The mode and the heatmap
+ * choices are [MapPrefs], so every place the map shows, in either theme, follows the same ones.
+ */
+@Composable
+fun MapPanel(app: MagicMakerApp, storeRev: Int, style: MapPanelStyle, modifier: Modifier = Modifier) {
     var data by remember { mutableStateOf<MapData?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var mode by remember { mutableStateOf(MapMode.CAPTURES) }
+    var loadTick by remember { mutableIntStateOf(0) }
+    val prefsRev: Int = MapPrefsState.revision
+    val mode: MapMode = remember(prefsRev) { MapMode.from(MapPrefs.mode) }
+    val heatOn: Boolean = remember(prefsRev) { MapPrefs.heatOn }
+    val pinsOn: Boolean = remember(prefsRev) { MapPrefs.pinsOn }
+    val heatBy: MapHeatMetric = remember(prefsRev) { MapPrefs.heatBy }
+    val heatRadius: MapHeatRadius = remember(prefsRev) { MapPrefs.heatRadius }
 
-    LaunchedEffect(storeRev) {
+    LaunchedEffect(storeRev, loadTick) {
         data = null
         error = null
         // runCatching guarantees we always resolve out of the LOADING state, even on error.
@@ -81,13 +148,14 @@ fun MapTab(app: MagicMakerApp, storeRev: Int) {
         result.onFailure { error = it.message ?: it.javaClass.simpleName }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("CAPTURE MAP", style = techHeader())
+            if (style == MapPanelStyle.screen) Text("CAPTURE MAP", style = techHeader())
+            Spacer(Modifier.weight(1f))
             Text(
                 when {
                     error != null -> "ERROR"
@@ -96,19 +164,45 @@ fun MapTab(app: MagicMakerApp, storeRev: Int) {
                 },
                 style = techLabel(),
                 color = AppColors.TextDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            MapBarButton("REFRESH", on = data != null || error != null) {
+                if (data != null || error != null) loadTick += 1
+            }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
+            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MapMode.entries.forEach { m ->
-                Text(
-                    m.label,
-                    style = techLabel(),
-                    color = if (m == mode) AppColors.Cyan else AppColors.TextDim,
-                    modifier = Modifier.clickable { mode = m }.padding(vertical = 2.dp),
-                )
+                MapBarButton(m.label, on = m == mode) {
+                    MapPrefs.mode = m.ordinal
+                    MapPrefsState.changed()
+                }
+            }
+        }
+        // HEAT and PINS on / off, what the heat stands for and how far a cell spreads (a tap on
+        // either of the last two steps to the next choice).
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MapBarButton(if (heatOn) "HEAT: ON" else "HEAT: OFF", on = heatOn) {
+                MapPrefs.heatOn = !heatOn
+                MapPrefsState.changed()
+            }
+            MapBarButton(if (pinsOn) "PINS: ON" else "PINS: OFF", on = pinsOn) {
+                MapPrefs.pinsOn = !pinsOn
+                MapPrefsState.changed()
+            }
+            MapBarButton("BY " + heatBy.label, on = heatOn) {
+                MapPrefs.heatBy = if (heatBy == MapHeatMetric.packets) MapHeatMetric.signal else MapHeatMetric.packets
+                MapPrefsState.changed()
+            }
+            MapBarButton(heatRadius.label, on = heatOn) {
+                MapPrefs.heatRadius = nextHeatRadius(heatRadius)
+                MapPrefsState.changed()
             }
         }
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
@@ -134,13 +228,25 @@ fun MapTab(app: MagicMakerApp, storeRev: Int) {
                     modifier = Modifier.padding(AppDimens.pad),
                 )
             }
-            else -> OsmMap(current, mode, Modifier.fillMaxSize())
+            else -> {
+                val spots: List<MapHeatSpot> = remember(current, heatOn, heatBy) {
+                    if (heatOn) mapHeatSpots(current.heat, heatBy) else emptyList()
+                }
+                OsmMap(current, mode, pinsOn, spots, heatRadius.meters, Modifier.fillMaxSize())
+            }
         }
     }
 }
 
 @Composable
-private fun OsmMap(data: MapData, mode: MapMode, modifier: Modifier = Modifier) {
+private fun OsmMap(
+    data: MapData,
+    mode: MapMode,
+    showPins: Boolean,
+    heat: List<MapHeatSpot>,
+    heatMeters: Double,
+    modifier: Modifier = Modifier,
+) {
     var centered by remember(data) { mutableStateOf(false) }
 
     AndroidView(
@@ -161,7 +267,19 @@ private fun OsmMap(data: MapData, mode: MapMode, modifier: Modifier = Modifier) 
             val ctx = map.context
             map.overlays.clear()
 
-            if (mode != MapMode.TRANSMITTERS) {
+            // The heat first, so it always draws under the pins.
+            heat.forEach { spot ->
+                map.overlays.add(
+                    Polygon().apply {
+                        points = Polygon.pointsAsCircle(GeoPoint(spot.lat, spot.lng), heatMeters)
+                        fillPaint.color = mapHeatArgb(spot.weight)
+                        outlinePaint.color = Color.TRANSPARENT
+                        outlinePaint.strokeWidth = 0f
+                    },
+                )
+            }
+
+            if (showPins && mode != MapMode.TRANSMITTERS) {
                 val icon = tintedPin(ctx, CAPTURE_COLOR)
                 data.captures.forEach { p ->
                     map.overlays.add(
@@ -176,7 +294,7 @@ private fun OsmMap(data: MapData, mode: MapMode, modifier: Modifier = Modifier) 
                 }
             }
 
-            if (mode != MapMode.CAPTURES) {
+            if (showPins && mode != MapMode.CAPTURES) {
                 val icon = tintedPin(ctx, TX_COLOR)
                 data.transmitters.forEach { t ->
                     // Uncertainty halo first, so the pin draws on top.
@@ -263,12 +381,14 @@ private class TxAccum {
 internal fun loadMapData(store: MagicStore): MapData {
     val captureAgg = HashMap<String, CapturePoint>()
     val byAddress = HashMap<String, TxAccum>()
+    val heat = MapHeat.Builder()
 
     store.forEachLoggedLocation { lat, lng, rssi, address, label, category ->
         if (lat.isNaN() || lng.isNaN()) return@forEachLoggedLocation
         if (lat == 0.0 && lng == 0.0) return@forEachLoggedLocation
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return@forEachLoggedLocation
 
+        heat.add(lat, lng, rssi)
         val key = "${(lat * 1e5).roundToInt()},${(lng * 1e5).roundToInt()}"
         val existing = captureAgg[key]
         captureAgg[key] = existing?.copy(count = existing.count + 1)
@@ -286,5 +406,5 @@ internal fun loadMapData(store: MagicStore): MapData {
         .sortedByDescending { it.count }
         .take(MAX_MARKERS)
 
-    return MapData(captures, transmitters)
+    return MapData(captures, transmitters, heat.build())
 }

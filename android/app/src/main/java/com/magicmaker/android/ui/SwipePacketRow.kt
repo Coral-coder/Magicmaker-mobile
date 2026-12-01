@@ -27,6 +27,10 @@ fun SwipePacketRow(
     onPromote: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     dismissOnDelete: Boolean = false,
+    /** The small live band face in front, when the packet has a playable effect (iOS PacketRow). */
+    face: Boolean = true,
+    /** Something at the row's right edge with its own tap (the favourite star). */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { direction ->
@@ -94,12 +98,29 @@ fun SwipePacketRow(
                     MaterialTheme.colorScheme.surface
                 },
             ) {
-                Column(Modifier.padding(horizontal = AppDimens.cardPad, vertical = 3.dp)) {
-                    Text(label.uppercase(), style = techLabel(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(hex, style = techLabel(), color = AppColors.CyanDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (!subtitle.isNullOrEmpty()) {
-                        Text(subtitle.uppercase(), style = techLabel(), color = AppColors.TextDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Row(
+                    Modifier.padding(horizontal = AppDimens.cardPad, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (face) {
+                        // The effect itself, playing on a loop, where a colour chip would be.
+                        val timeline = rememberRowFaceTimeline(hex)
+                        if (timeline != null) {
+                            PacketRowFace(timeline, Modifier.padding(end = 6.dp))
+                        }
                     }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            label.uppercase(), style = techLabel(), maxLines = 1,
+                            color = if (selected) AppColors.Cyan else AppColors.TextPrimary,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        Text(hex, style = techLabel(), color = AppColors.CyanDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (!subtitle.isNullOrEmpty()) {
+                            Text(subtitle.uppercase(), style = techLabel(), color = AppColors.TextDim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                    trailing?.invoke()
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = AppColors.PanelLine)
