@@ -1,6 +1,11 @@
 package com.magicmaker.android.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.remember
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -11,15 +16,23 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * Colours of the standard screens: those of the story skin in use ([MMSkin]; CLASSIC is the
+ * original look). Getters over Compose state ([MMSkinState]), so a skin change recomposes.
+ */
 object AppColors {
-    val Navy = Color(0xFF060D18)
-    val Panel = Color(0xFF0C1E36)
-    val PanelLine = Color(0xFF1E3A5F)
-    val Cyan = Color(0xFF5CE1E6)
-    val CyanDim = Color(0xFF2A8FA0)
-    val Amber = Color(0xFFFFB81C)
-    val TextPrimary = Color(0xFFE8F4FF)
-    val TextDim = Color(0xFF7FA3C4)
+    val Navy: Color get() = MMSkinState.palette.navy
+    val Panel: Color get() = MMSkinState.palette.panel
+    val PanelLine: Color get() = MMSkinState.palette.panelLine
+    val Cyan: Color get() = MMSkinState.palette.cyan
+    val CyanDim: Color get() = MMSkinState.palette.cyanDim
+    val Amber: Color get() = MMSkinState.palette.amber
+    val TextPrimary: Color get() = MMSkinState.palette.textPrimary
+    val TextDim: Color get() = MMSkinState.palette.textDim
+    val Error: Color get() = MMSkinState.palette.error
+
+    /** Corner radius of buttons and tab cells in the skin in use. */
+    val Radius: androidx.compose.ui.unit.Dp get() = MMSkinState.palette.radius.dp
 }
 
 object AppDimens {
@@ -34,22 +47,57 @@ val TechMono = FontFamily.Monospace
 
 val LocalTechMono = staticCompositionLocalOf { TechMono }
 
-private val imagineeringScheme = darkColorScheme(
-    primary = AppColors.Cyan,
-    onPrimary = AppColors.Navy,
-    primaryContainer = AppColors.Panel,
-    onPrimaryContainer = AppColors.Cyan,
-    secondary = AppColors.Amber,
-    onSecondary = AppColors.Navy,
-    background = AppColors.Navy,
-    onBackground = AppColors.TextPrimary,
-    surface = AppColors.Navy,
-    onSurface = AppColors.TextPrimary,
-    surfaceVariant = AppColors.Panel,
-    onSurfaceVariant = AppColors.TextDim,
-    outline = AppColors.PanelLine,
-    error = Color(0xFFFF6B6B),
-)
+/** The Material colours of a skin. CLASSIC is the scheme the app always had. */
+private fun skinScheme(skin: MMSkin): ColorScheme {
+    val p: MMPalette = skin.palette
+    if (skin == MMSkin.classic) {
+        return darkColorScheme(
+            primary = p.cyan,
+            onPrimary = p.navy,
+            primaryContainer = p.panel,
+            onPrimaryContainer = p.cyan,
+            secondary = p.amber,
+            onSecondary = p.navy,
+            background = p.navy,
+            onBackground = p.textPrimary,
+            surface = p.navy,
+            onSurface = p.textPrimary,
+            surfaceVariant = p.panel,
+            onSurfaceVariant = p.textDim,
+            outline = p.panelLine,
+            error = p.error,
+        )
+    }
+    val base: ColorScheme = if (p.light) lightColorScheme() else darkColorScheme()
+    return base.copy(
+        primary = p.cyan,
+        onPrimary = p.navy,
+        primaryContainer = p.panel,
+        onPrimaryContainer = p.cyan,
+        secondary = p.amber,
+        onSecondary = p.navy,
+        secondaryContainer = p.panel,
+        onSecondaryContainer = p.textPrimary,
+        tertiary = p.amber,
+        onTertiary = p.navy,
+        background = p.navy,
+        onBackground = p.textPrimary,
+        surface = p.navy,
+        onSurface = p.textPrimary,
+        surfaceVariant = p.panel,
+        onSurfaceVariant = p.textDim,
+        surfaceTint = p.cyan,
+        surfaceContainerLowest = p.navy,
+        surfaceContainerLow = p.panel,
+        surfaceContainer = p.panel,
+        surfaceContainerHigh = p.panel,
+        surfaceContainerHighest = p.panel,
+        outline = p.panelLine,
+        outlineVariant = p.panelLine,
+        error = p.error,
+        onError = p.navy,
+    )
+}
 
 private val appTypography = Typography(
     titleMedium = Typography().titleMedium.copy(fontSize = 13.sp, fontFamily = TechMono, letterSpacing = 0.8.sp),
@@ -69,5 +117,12 @@ fun techHeader(): TextStyle = MaterialTheme.typography.labelMedium.copy(color = 
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = imagineeringScheme, typography = appTypography, content = content)
+    val skin: MMSkin = MMSkinState.skin
+    val scheme: ColorScheme = remember(skin) { skinScheme(skin) }
+    val corner = RoundedCornerShape(skin.palette.radius.dp)
+    // CLASSIC keeps Material's own shapes (the look the app always had).
+    val shapes: Shapes = remember(skin) {
+        if (skin == MMSkin.classic) Shapes() else Shapes(extraSmall = corner, small = corner, medium = corner)
+    }
+    MaterialTheme(colorScheme = scheme, typography = appTypography, shapes = shapes, content = content)
 }

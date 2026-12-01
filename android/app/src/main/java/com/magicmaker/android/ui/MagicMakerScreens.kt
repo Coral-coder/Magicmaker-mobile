@@ -37,7 +37,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +63,11 @@ import com.magicmaker.android.ui.vfd.VFDSettings
 import com.magicmaker.android.ui.vfd.VFDTheme
 import kotlinx.coroutines.launch
 
+/**
+ * The ten tabs, in the iPhone's order (MainTab in ContentView.swift; RELAY is this phone's side of
+ * the iPhone's LINK). IMAGINE (the light show and its history) has the slot the MAP tab had; the
+ * map is a section of DIAG now, and so is the MagicBand+ emulator that had a tab of its own.
+ */
 private enum class AppTab(val label: String) {
     Scan("SCAN"),
     Transmit("TX"),
@@ -65,9 +75,8 @@ private enum class AppTab(val label: String) {
     Auto("AUTO"),
     Relay("RELAY"),
     Logs("LOGS"),
-    Map("MAP"),
+    Imagine("IMAGINE"),
     Diagnostics("DIAG"),
-    Band("BAND"),
     Lab("LAB"),
     Settings("SETTINGS"),
 }
@@ -80,14 +89,17 @@ private fun vfdKey(t: AppTab): String = when (t) {
     AppTab.Auto -> "auto"
     AppTab.Relay -> "relay"
     AppTab.Logs -> "logs"
-    AppTab.Map -> "map"
+    AppTab.Imagine -> "imagine"
     AppTab.Diagnostics -> "diag"
-    AppTab.Band -> "band"
     AppTab.Lab -> "lab"
     AppTab.Settings -> "settings"
 }
 
-private fun appTabForVfdKey(key: String): AppTab? = AppTab.entries.firstOrNull { vfdKey(it) == key }
+/** The tab of a key. "map" and "band" (tabs that are sections of DIAG now) give DIAG. */
+private fun appTabForVfdKey(key: String): AppTab? = when (key) {
+    "map", "band" -> AppTab.Diagnostics
+    else -> AppTab.entries.firstOrNull { vfdKey(it) == key }
+}
 
 private fun tabIcon(t: AppTab): ImageVector = when (t) {
     AppTab.Scan -> Icons.Default.BluetoothSearching
@@ -96,9 +108,8 @@ private fun tabIcon(t: AppTab): ImageVector = when (t) {
     AppTab.Auto -> Icons.Default.AutoMode
     AppTab.Relay -> Icons.Default.Wifi
     AppTab.Logs -> Icons.Default.History
-    AppTab.Map -> Icons.Default.Place
+    AppTab.Imagine -> Icons.Default.AutoFixHigh
     AppTab.Diagnostics -> Icons.Default.Insights
-    AppTab.Band -> Icons.Default.Lightbulb
     AppTab.Lab -> Icons.Default.Science
     AppTab.Settings -> Icons.Default.Settings
 }
@@ -179,9 +190,37 @@ fun MagicMakerAppRoot() {
         tab = AppTab.Lab
     }
 
+    // A tapped magicmaker://effect link (MainActivity): shown with what the band would do with
+    // it; nothing is saved or sent until a button is tapped. In either theme.
+    PendingEffectLink.text?.let { link ->
+        EffectLinkImportDialog(
+            app = app,
+            initialText = link,
+            onLoadInLab = loadInLab,
+            onDismiss = { PendingEffectLink.text = null },
+            onDone = { text ->
+                PendingEffectLink.text = null
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
     // Theme (Settings -> APPEARANCE): only the visible content swaps; the permission launchers,
     // the service start and the listener above stay the same for both.
     val vfdSettings = remember { VFDSettings.shared(context) }
+    // A light story theme (STORYBOOK) needs dark status and navigation bar icons; the VFD theme
+    // and every other story theme are dark.
+    val lightBars: Boolean = vfdSettings.theme != VFDTheme.vfd && MMSkinState.skin.palette.light
+    val rootView = LocalView.current
+    if (!rootView.isInEditMode) {
+        SideEffect {
+            (rootView.context as? android.app.Activity)?.window?.let { window ->
+                val bars = WindowCompat.getInsetsController(window, rootView)
+                bars.isAppearanceLightStatusBars = lightBars
+                bars.isAppearanceLightNavigationBars = lightBars
+            }
+        }
+    }
     if (vfdSettings.theme == VFDTheme.vfd) {
         VFDRoot(
             app = app,
@@ -199,42 +238,31 @@ fun MagicMakerAppRoot() {
         return
     }
 
+    val skin: MMSkin = MMSkinState.skin
+    val tabItems: List<GridTabItem> = remember { AppTab.entries.map { GridTabItem(it.label, tabIcon(it)) } }
+
     Scaffold(
         containerColor = AppColors.Navy,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text("MAGICMAKER · ${tab.label}", style = techHeader()) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = AppColors.Panel,
-                        titleContentColor = AppColors.Cyan,
-                    ),
+            // The telemetry line, then the story theme's strip with the tab's name (nothing for CLASSIC).
+            Column(Modifier.background(AppColors.Navy).statusBarsPadding()) {
+                TelemetryLine(state)
+                MMSkinHeader(skin, tab.label)
+            }
+        },
+        bottomBar = {
+            // What is on air (every tab), then the fixed tab bar: two rows of five, never scrolling.
+            Column(Modifier.background(AppColors.Panel).navigationBarsPadding()) {
+                if (coreGranted) OnAirBar(state)
+                MMGridTabBar(
+                    tabs = tabItems,
+                    selectedIndex = AppTab.entries.indexOf(tab),
+                    onSelect = { index -> AppTab.entries.getOrNull(index)?.let { tab = it } },
                 )
-                ScrollableTabRow(
-                    selectedTabIndex = AppTab.entries.indexOf(tab).coerceAtLeast(0),
-                    containerColor = AppColors.Panel,
-                    contentColor = AppColors.Cyan,
-                    edgePadding = 4.dp,
-                    divider = { HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp) },
-                ) {
-                    AppTab.entries.forEach { t ->
-                        LeadingIconTab(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            selectedContentColor = AppColors.Cyan,
-                            unselectedContentColor = AppColors.TextDim,
-                            icon = {
-                                Icon(tabIcon(t), contentDescription = t.label, modifier = Modifier.size(AppDimens.icon))
-                            },
-                            text = { Text(t.label, style = techLabel(), maxLines = 1) },
-                        )
-                    }
-                }
             }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            TelemetryLine(state)
             if (!coreGranted) {
                 Column(Modifier.padding(AppDimens.pad)) {
                     Text("PERMS REQUIRED: BT · LOC · NOTIFY", style = techLabel(), color = AppColors.Amber)
@@ -257,11 +285,10 @@ fun MagicMakerAppRoot() {
                     AppTab.Auto -> AutoTab(app, state)
                     AppTab.Relay -> RelayTab(state, coreGranted, wifiGranted) { wifiPermLauncher.launch(wifiPerms.toTypedArray()) }
                     AppTab.Logs -> LogsTab(app, state)
-                    AppTab.Map -> MapTab(app, state.storeRevision)
+                    AppTab.Imagine -> ImagineTab(app, state, loadInLab)
                     AppTab.Diagnostics -> DiagnosticsTab(state)
-                    AppTab.Band -> MagicBandTab()
                     AppTab.Lab -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
-                    AppTab.Settings -> SettingsTabScreen(app, state.storeRevision)
+                    AppTab.Settings -> StandardSettingsScreen(app, state.storeRevision)
                 }
             }
         }
@@ -320,7 +347,7 @@ private enum class ScanViewMode(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SectionFilterDropdown(
+internal fun SectionFilterDropdown(
     visible: Set<LivePacketSection>,
     onToggle: (LivePacketSection) -> Unit,
 ) {
@@ -364,7 +391,7 @@ private fun SectionFilterDropdown(
 }
 
 @Composable
-private fun TxLoopSettingsSection(
+internal fun TxLoopSettingsSection(
     collapsed: Boolean,
     onToggleCollapsed: () -> Unit,
     loopOn: Boolean,
@@ -438,7 +465,7 @@ private fun TxLoopSettingsSection(
 }
 
 @Composable
-private fun CollapsibleSectionHeader(
+internal fun CollapsibleSectionHeader(
     title: String,
     count: Int,
     collapsed: Boolean,
@@ -467,7 +494,7 @@ private data class ScanDeleteRequest(
 )
 
 @Composable
-private fun ConfirmDeleteDialog(
+internal fun ConfirmDeleteDialog(
     title: String,
     label: String,
     hex: String? = null,
@@ -687,28 +714,72 @@ private fun LibraryFileSection(app: MagicMakerApp, state: ServiceState.UiState) 
 @Composable
 internal fun DiagnosticsTab(state: ServiceState.UiState) {
     val ctx = LocalContext.current
+    val app = ctx.applicationContext as MagicMakerApp
     var priorityCollapsed by remember { mutableStateOf(false) }
     var otherCollapsed by remember { mutableStateOf(true) }
     var crashCollapsed by remember { mutableStateOf(true) }
     var crashTick by remember { mutableIntStateOf(0) }
+    var confirmClearCrash by remember { mutableStateOf(false) }
+    var emulatorOpen by remember { mutableStateOf(false) }
+    // The MAP section is folded or not (remembered; the VFD theme's DIAG screen shares it).
+    val mapRev: Int = MapPrefsState.revision
+    val mapCollapsed: Boolean = remember(mapRev) { MapPrefs.diagMapCollapsed }
     val crashLog = remember(crashTick) { CrashLog.recent(ctx) }
     val priority = remember(state.sources) { state.sources.filter { it.priority } }
     val other = remember(state.sources) { state.sources.filter { !it.priority } }
 
     Column(Modifier.fillMaxSize().padding(horizontal = AppDimens.pad)) {
+        // MAP with its chevron: a tap folds the map away and brings it back.
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                MapPrefs.diagMapCollapsed = !mapCollapsed
+                MapPrefsState.changed()
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (mapCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text("MAP", style = techHeader(), modifier = Modifier.weight(1f).padding(start = 4.dp))
+            Text(
+                "MAGICBAND+ EMULATOR", style = techLabel(), color = AppColors.Cyan,
+                modifier = Modifier.clickable { emulatorOpen = true }.padding(vertical = 2.dp),
+            )
+        }
+        if (!mapCollapsed) {
+            // The map takes the larger share; the sources list below keeps its own scroll.
+            MapPanel(app, state.storeRevision, MapPanelStyle.section, Modifier.fillMaxWidth().weight(1.4f))
+        }
+        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (crashLog.isBlank()) "CRASH LOG · CLEAN" else "CRASH LOG · HAS ENTRIES",
                 Modifier
                     .weight(1f)
-                    .clickable { crashCollapsed = !crashCollapsed },
+                    .clickable {
+                        // Opening the log reads it again, so an entry written since shows up.
+                        if (crashCollapsed) crashTick++
+                        crashCollapsed = !crashCollapsed
+                    },
                 style = techLabel(),
                 color = if (crashLog.isBlank()) AppColors.TextDim else AppColors.Amber,
             )
             if (crashLog.isNotBlank()) {
                 TextButton(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    onClick = { CrashLog.clear(ctx); crashTick++ },
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, crashLog.takeLast(20_000))
+                        }
+                        runCatching { ctx.startActivity(Intent.createChooser(send, "Share crash log")) }
+                    },
+                ) { Text("SHARE", style = techLabel(), color = AppColors.Cyan) }
+                TextButton(
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    onClick = { confirmClearCrash = true },
                 ) { Text("CLEAR", style = techLabel(), color = AppColors.Amber) }
             }
         }
@@ -728,24 +799,53 @@ internal fun DiagnosticsTab(state: ServiceState.UiState) {
         Text("PRIORITY = SENT SHOW/ANIM/COLOR", style = techLabel(), color = AppColors.TextDim)
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         if (state.sources.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text("NO SOURCES — START A SCAN", style = techLabel(), color = AppColors.TextDim)
             }
-            return
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                item(key = "diag-prio-hdr") {
+                    CollapsibleSectionHeader("Priority", priority.size, priorityCollapsed) {
+                        priorityCollapsed = !priorityCollapsed
+                    }
+                }
+                if (!priorityCollapsed) items(priority, key = { "p-${it.address}" }) { SourceRow(it) }
+                item(key = "diag-other-hdr") {
+                    CollapsibleSectionHeader("Other", other.size, otherCollapsed) {
+                        otherCollapsed = !otherCollapsed
+                    }
+                }
+                if (!otherCollapsed) items(other, key = { "o-${it.address}" }) { SourceRow(it) }
+            }
         }
-        LazyColumn {
-            item(key = "diag-prio-hdr") {
-                CollapsibleSectionHeader("Priority", priority.size, priorityCollapsed) {
-                    priorityCollapsed = !priorityCollapsed
+    }
+
+    if (confirmClearCrash) {
+        ConfirmDeleteDialog(
+            title = "Clear crash log?",
+            label = "The crash log on this phone",
+            confirmLabel = "CLEAR",
+            onDismiss = { confirmClearCrash = false },
+            onConfirm = {
+                CrashLog.clear(ctx)
+                crashTick++
+                confirmClearCrash = false
+            },
+        )
+    }
+
+    if (emulatorOpen) {
+        // The MagicBand+ emulator had a tab of its own; it opens from here now.
+        Dialog(onDismissRequest = { emulatorOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.92f).clip(RoundedCornerShape(10.dp)).background(AppColors.Navy)
+                    .border(1.dp, AppColors.PanelLine, RoundedCornerShape(10.dp)).padding(8.dp),
+            ) {
+                TextButton(onClick = { emulatorOpen = false }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    Text("← BACK", style = techLabel(), color = AppColors.Cyan)
                 }
+                MagicBandTab(Modifier.weight(1f))
             }
-            if (!priorityCollapsed) items(priority, key = { "p-${it.address}" }) { SourceRow(it) }
-            item(key = "diag-other-hdr") {
-                CollapsibleSectionHeader("Other", other.size, otherCollapsed) {
-                    otherCollapsed = !otherCollapsed
-                }
-            }
-            if (!otherCollapsed) items(other, key = { "o-${it.address}" }) { SourceRow(it) }
         }
     }
 }
@@ -986,14 +1086,17 @@ internal fun LogsTab(app: MagicMakerApp, state: ServiceState.UiState) {
                                 style = techLabel(),
                                 color = if (analyzed.isEmpty() && noiseCount > 0) AppColors.Amber else AppColors.TextDim,
                             )
-                            analyzed.take(300).forEach { row ->
+                            analyzed.take(300).forEachIndexed { rowIndex, row ->
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    // The effect itself, playing, when the band can play it.
+                                    // This list is not lazy: only its first rows get a face.
+                                    if (rowIndex < 40) PacketRowFaceOrNothing(row.hex, Modifier.padding(end = 6.dp))
                                     Column(
                                         Modifier.weight(1f).clickable {
-                                            MagicMakerForegroundService.transmit(ctx, row.hex)
+                                            MagicMakerForegroundService.transmit(ctx, row.hex, row.label)
                                         },
                                     ) {
                                         Text(
@@ -1045,6 +1148,18 @@ internal fun LogsTab(app: MagicMakerApp, state: ServiceState.UiState) {
 /** A distinct packet from a log, with how many times it appeared. */
 private data class AnalyzedPacket(val hex: String, val label: String, val category: String, val count: Int)
 
+/** "magicmaker_ui": the SCAN tab's controls are folded away. */
+private const val SCAN_CONTROLS_COLLAPSED_KEY = "scan_controls_collapsed"
+
+/** What the folded SCAN CONTROLS bar says: "SCAN:ON | LOG:REC | RX:12". */
+internal fun scanControlsSummary(scanActive: Boolean, recording: Boolean, heard: Int): String {
+    val parts = ArrayList<String>()
+    parts.add(if (scanActive) "SCAN:ON" else "SCAN:OFF")
+    if (recording) parts.add("LOG:REC")
+    parts.add("RX:$heard")
+    return parts.joinToString(" | ")
+}
+
 @Composable
 internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) -> Unit) {
     val ctx = LocalContext.current
@@ -1054,6 +1169,11 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
     var showCtrlOnly by remember { mutableStateOf(app.store.getShowControlOnly()) }
     var visibleSections by remember { mutableStateOf(LivePacketSection.entries.toSet()) }
     var collapsed by remember { mutableStateOf(UiPrefs.loadCollapsedScan(ctx)) }
+    var controlsCollapsed by remember {
+        mutableStateOf(
+            ctx.getSharedPreferences("magicmaker_ui", Context.MODE_PRIVATE).getBoolean(SCAN_CONTROLS_COLLAPSED_KEY, false),
+        )
+    }
     var promoteTarget by remember { mutableStateOf<ServiceState.LivePacket?>(null) }
     var recategorizeTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // hex, label
     var deleteScanRequest by remember { mutableStateOf<ScanDeleteRequest?>(null) }
@@ -1077,6 +1197,43 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
         controls = {
             LastHeardStrip(state.lastLightHex, state.lightsHeard)
             HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+            // SCAN CONTROLS / HIDE SCAN CONTROLS (iOS ScanScreen.controlsBar): on a phone the
+            // controls fold away, and open they scroll inside half the screen at most, so a long
+            // band list never pushes the packets off the screen.
+            if (!wide) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(AppColors.Panel)
+                        .clickable {
+                            controlsCollapsed = !controlsCollapsed
+                            ctx.getSharedPreferences("magicmaker_ui", Context.MODE_PRIVATE).edit()
+                                .putBoolean(SCAN_CONTROLS_COLLAPSED_KEY, controlsCollapsed).apply()
+                        }
+                        .padding(horizontal = AppDimens.pad, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (controlsCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        if (controlsCollapsed) "SCAN CONTROLS" else "HIDE SCAN CONTROLS",
+                        style = techLabel(),
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    )
+                    Text(
+                        scanControlsSummary(state.scanActive, state.recordSessionActive, state.packetsHeard),
+                        style = techLabel(), color = AppColors.TextDim, maxLines = 1,
+                    )
+                }
+            }
+            if (wide || !controlsCollapsed) Column(
+                if (wide) Modifier else Modifier
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.5f).dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
             if (!batteryOk) {
                 Surface(color = AppColors.Amber.copy(alpha = 0.12f), shape = RectangleShape) {
                     Row(
@@ -1196,6 +1353,7 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
                 ) { Text("CLR", style = techLabel(), color = AppColors.Amber) }
             }
             Text("TAP REPLAY · HOLD MENU · SWIPE ← DEL · SWIPE → TX/TAG", style = techLabel(), color = AppColors.TextDim)
+            }
         },
         content = {
             HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
@@ -1218,7 +1376,7 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
                             hex = pkt.hex,
                             subtitle = liveSubtitle(pkt, includeNote = true),
                             selected = pkt.isBand,
-                            onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex) },
+                            onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex, pkt.label) },
                             onDelete = { deleteScanRequest = ScanDeleteRequest(pkt, raw = true) },
                             onPromote = { promoteTarget = pkt },
                             onLongPress = { actionTarget = pkt to true },
@@ -1250,7 +1408,7 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
                                                         hex = pkt.hex,
                                                         subtitle = liveSubtitle(pkt, includeNote = false),
                                                         selected = pkt.isBand,
-                                                        onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex) },
+                                                        onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex, pkt.label) },
                                                         onDelete = { deleteScanRequest = ScanDeleteRequest(pkt, raw = false) },
                                                         onPromote = { promoteTarget = pkt },
                                                         onLongPress = { actionTarget = pkt to false },
@@ -1268,7 +1426,7 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
                                             hex = pkt.hex,
                                             subtitle = liveSubtitle(pkt, includeNote = true),
                                             selected = pkt.isBand,
-                                            onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex) },
+                                            onTap = { MagicMakerForegroundService.transmit(ctx, pkt.hex, pkt.label) },
                                             onDelete = { deleteScanRequest = ScanDeleteRequest(pkt, raw = false) },
                                             onPromote = { promoteTarget = pkt },
                                             onLongPress = { actionTarget = pkt to false },
@@ -1344,7 +1502,7 @@ internal fun ScanTab(state: ServiceState.UiState, onLoadInLab: (String, String) 
             subtitle = "${pkt.category.name} · RSSI ${pkt.rssi}",
             colors = colors,
             actions = listOf(
-                PacketAction("Transmit") { MagicMakerForegroundService.transmit(ctx, pkt.hex); actionTarget = null },
+                PacketAction("Transmit") { MagicMakerForegroundService.transmit(ctx, pkt.hex, pkt.label); actionTarget = null },
                 PacketAction("Load in Lab") { onLoadInLab(pkt.hex, pkt.label); actionTarget = null },
                 PacketAction("Add to TX library") { app.store.saveCustomPreset(pkt.label, pkt.hex); actionTarget = null },
                 PacketAction("Recategorize") { recategorizeTarget = pkt.hex to pkt.label; actionTarget = null },
@@ -1377,7 +1535,7 @@ private fun ScanPacketList(
 }
 
 @Composable
-private fun CategoryPickerDialog(
+internal fun CategoryPickerDialog(
     label: String,
     onDismiss: () -> Unit,
     onPick: (MagicCategory) -> Unit,
@@ -1402,15 +1560,16 @@ private fun CategoryPickerDialog(
 }
 
 @Composable
-private fun RenameDialog(
+internal fun RenameDialog(
     currentLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    title: String = "Rename packet",
 ) {
     var text by remember { mutableStateOf(currentLabel) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename packet", style = techLabel()) },
+        title = { Text(title, style = techLabel()) },
         text = {
             OutlinedTextField(
                 value = text,
@@ -1530,7 +1689,7 @@ internal fun WandTab(
                 ctx, enabled = true, packetId = packet.id, intervalMs = (intervalSec * 1000).toLong(),
             )
         } else {
-            MagicMakerForegroundService.transmit(ctx, packet.hex)
+            MagicMakerForegroundService.transmit(ctx, packet.hex, packet.label)
         }
     }
 
@@ -1585,7 +1744,7 @@ internal fun WandTab(
                     .clip(RoundedCornerShape(6.dp))
                     .border(0.5.dp, AppColors.PanelLine, RoundedCornerShape(6.dp))
                     .combinedClickable(
-                        onClick = { MagicMakerForegroundService.transmit(ctx, quickHex) },
+                        onClick = { MagicMakerForegroundService.transmit(ctx, quickHex, quickLabel) },
                         onLongClick = { editQuick = true },
                     ),
                 contentAlignment = Alignment.Center,
@@ -1827,272 +1986,7 @@ private fun NewWandList(
     }
 }
 
-@Composable
-internal fun TransmitTab(app: MagicMakerApp, state: ServiceState.UiState, onLoadInLab: (String, String) -> Unit) {
-    val ctx = LocalContext.current
-    val storeRev = state.storeRevision
-    var visibleSections by remember { mutableStateOf(LivePacketSection.entries.toSet()) }
-    var collapsed by remember { mutableStateOf(UiPrefs.loadCollapsedTx(ctx)) }
-    var recategorizePacket by remember { mutableStateOf<MagicPacket?>(null) }
-    var renameTarget by remember { mutableStateOf<MagicPacket?>(null) }
-    var deleteTarget by remember { mutableStateOf<MagicPacket?>(null) }
-    var actionTarget by remember { mutableStateOf<MagicPacket?>(null) }
-    var loopOn by remember(state.txLoopEnabled) { mutableStateOf(state.txLoopEnabled) }
-    var txLoopSettingsCollapsed by remember { mutableStateOf(UiPrefs.isTxLoopSettingsCollapsed(ctx)) }
-    var selectedTxId by remember(state.txLoopPacketId, storeRev) {
-        mutableLongStateOf(state.txLoopPacketId)
-    }
-    var intervalSec by remember { mutableFloatStateOf(state.txLoopIntervalMs / 1000f) }
-    var loopWhenEffectEnds by remember { mutableStateOf(app.store.getLoopWhenEffectEnds()) }
-    var showHistoryOpen by remember { mutableStateOf(false) }
-    val showHistoryCount = remember(state.showHistoryRevision) { app.store.getShowHistory().size }
-    val wide = isWideLayout()
-    val allPackets = remember(storeRev) { app.store.allTransmitPackets() }
-    val selectedPacket = allPackets.firstOrNull { it.id == selectedTxId }
-
-    LaunchedEffect(state.txLoopIntervalMs) {
-        intervalSec = state.txLoopIntervalMs / 1000f
-    }
-
-    LaunchedEffect(allPackets) {
-        if (selectedTxId >= 0 && allPackets.none { it.id == selectedTxId }) {
-            selectedTxId = allPackets.firstOrNull()?.id ?: -1L
-        } else if (selectedTxId < 0 && allPackets.isNotEmpty()) {
-            selectedTxId = allPackets.first().id
-        }
-    }
-
-    LaunchedEffect(collapsed) { UiPrefs.saveCollapsedTx(ctx, collapsed) }
-    LaunchedEffect(txLoopSettingsCollapsed) { UiPrefs.saveTxLoopSettingsCollapsed(ctx, txLoopSettingsCollapsed) }
-
-    fun onSelectPacket(packet: MagicPacket) {
-        selectedTxId = packet.id
-        MagicMakerForegroundService.transmit(ctx, packet.hex)
-        if (loopOn) {
-            MagicMakerForegroundService.setTxLoop(
-                ctx, enabled = true, packetId = packet.id, intervalMs = (intervalSec * 1000).toLong(),
-            )
-        }
-    }
-
-    val grouped = remember(storeRev) {
-        LivePacketSort.groupedMagicPackets(allPackets)
-            .filter { (section, list) -> section in LivePacketSection.entries && list.isNotEmpty() }
-    }
-
-    WideScreenColumns(
-        controls = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppDimens.gap)) {
-                OutlinedButton(
-                    onClick = { MagicMakerForegroundService.vibrate(ctx) },
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                ) { Text("VIBRATE", style = techLabel()) }
-                OutlinedButton(
-                    onClick = { MagicMakerForegroundService.transmit(ctx, PacketBuilder.WAKEUP_PING) },
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                ) { Text("INTERROGATE", style = techLabel()) }
-            }
-            TxLoopSettingsSection(
-                collapsed = txLoopSettingsCollapsed,
-                onToggleCollapsed = { txLoopSettingsCollapsed = !txLoopSettingsCollapsed },
-                loopOn = loopOn,
-                onLoopOnChange = { enabled ->
-                    loopOn = enabled
-                    if (enabled && !state.running) MagicMakerForegroundService.start(ctx)
-                    if (selectedTxId >= 0) {
-                        MagicMakerForegroundService.setTxLoop(
-                            ctx,
-                            enabled = enabled,
-                            packetId = selectedTxId,
-                            intervalMs = (intervalSec * 1000).toLong(),
-                        )
-                    }
-                },
-                loopEnabled = selectedTxId >= 0,
-                intervalSec = intervalSec,
-                onIntervalCommit = { sec ->
-                    intervalSec = sec
-                    if (loopOn && selectedTxId >= 0) {
-                        MagicMakerForegroundService.setTxLoop(
-                            ctx, enabled = true, packetId = selectedTxId, intervalMs = (sec * 1000).toLong(),
-                        )
-                    }
-                },
-                statusLabel = when {
-                    loopOn && selectedPacket != null ->
-                        "ON · ${"%.1f".format(intervalSec)}S · ${selectedPacket.label.uppercase()}"
-                    loopOn -> "ON · ${"%.1f".format(intervalSec)}S"
-                    else -> null
-                },
-                whenEffectEnds = loopWhenEffectEnds,
-                onWhenEffectEndsChange = { on ->
-                    loopWhenEffectEnds = on
-                    app.store.saveLoopWhenEffectEnds(on)
-                    // A running loop takes the new pace at once.
-                    if (loopOn && selectedTxId >= 0) {
-                        MagicMakerForegroundService.setTxLoop(
-                            ctx, enabled = true, packetId = selectedTxId, intervalMs = (intervalSec * 1000).toLong(),
-                        )
-                    }
-                },
-            )
-            SectionFilterDropdown(visibleSections) { section ->
-                visibleSections = if (section in visibleSections) visibleSections - section else visibleSections + section
-            }
-            // The show's effects, to send again or save to this library.
-            OutlinedButton(
-                onClick = { showHistoryOpen = true },
-                modifier = Modifier.height(28.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    if (state.randomShowEnabled) "SHOW HISTORY $showHistoryCount · SHOW ON" else "SHOW HISTORY $showHistoryCount",
-                    style = techLabel(),
-                )
-            }
-            Text("TAP TX · HOLD MENU · SWIPE ← DEL · SWIPE → RECAT", style = techLabel(), color = AppColors.TextDim)
-        },
-        content = {
-            HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
-            if (grouped.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("NO TX LIBRARY — RUN RX SESSION", style = techLabel(), color = AppColors.TextDim)
-                }
-            } else {
-                LazyColumn(contentPadding = PaddingValues(horizontal = AppDimens.pad)) {
-                    grouped.filter { (section, _) -> section in visibleSections }.forEach { (section, packets) ->
-                        val isCollapsed = section in collapsed
-                        item(key = "tx-${section.name}") {
-                            CollapsibleSectionHeader(section.title, packets.size, isCollapsed) {
-                                collapsed = if (isCollapsed) collapsed - section else collapsed + section
-                            }
-                        }
-                        if (!isCollapsed) {
-                            if (wide) {
-                                items(packets.chunked(2), key = { row -> "tx-${section.name}-${row.first().id}" }) { row ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppDimens.gap)) {
-                                        row.forEach { packet ->
-                                            Box(Modifier.weight(1f)) {
-                                                TxSwipeRow(
-                                                    app, packet, ctx,
-                                                    selected = packet.id == selectedTxId,
-                                                    onTap = { onSelectPacket(packet) },
-                                                    onRecategorize = { recategorizePacket = packet },
-                                                    onDelete = { deleteTarget = packet },
-                                                    onLongPress = { actionTarget = packet },
-                                                )
-                                            }
-                                        }
-                                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            } else {
-                                items(packets, key = { "tx-${section.name}-${it.id}-${it.hex}" }) { packet ->
-                                    TxSwipeRow(
-                                        app, packet, ctx,
-                                        selected = packet.id == selectedTxId,
-                                        onTap = { onSelectPacket(packet) },
-                                        onRecategorize = { recategorizePacket = packet },
-                                        onDelete = { deleteTarget = packet },
-                                        onLongPress = { actionTarget = packet },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    )
-
-    if (showHistoryOpen) {
-        ShowHistoryDialog(app, state, onDismiss = { showHistoryOpen = false })
-    }
-
-    recategorizePacket?.let { packet ->
-        CategoryPickerDialog(
-            label = packet.label,
-            onDismiss = { recategorizePacket = null },
-            onPick = { category ->
-                app.store.recategorizePacket(packet.id, category)
-                recategorizePacket = null
-            },
-        )
-    }
-
-    renameTarget?.let { packet ->
-        RenameDialog(
-            currentLabel = packet.label,
-            onDismiss = { renameTarget = null },
-            onConfirm = { newLabel ->
-                app.store.renamePacket(packet.id, newLabel)
-                renameTarget = null
-            },
-        )
-    }
-
-    deleteTarget?.let { packet ->
-        ConfirmDeleteDialog(
-            title = "Delete from TX library?",
-            label = packet.label,
-            hex = packet.hex,
-            onDismiss = { deleteTarget = null },
-            onConfirm = {
-                app.store.deletePacketById(packet.id)
-                deleteTarget = null
-            },
-        )
-    }
-
-    actionTarget?.let { packet ->
-        val colors = packet.colors.ifBlank { MagicClassifier.classify(packet.hex)?.colors.orEmpty() }
-        PacketActionSheet(
-            title = packet.label,
-            hex = packet.hex,
-            subtitle = packet.category.name,
-            colors = colors,
-            actions = listOf(
-                PacketAction("Transmit") { onSelectPacket(packet); actionTarget = null },
-                PacketAction("Load in Lab") { onLoadInLab(packet.hex, packet.label); actionTarget = null },
-                PacketAction("Rename") { renameTarget = packet; actionTarget = null },
-                PacketAction("Recategorize") { recategorizePacket = packet; actionTarget = null },
-                PacketAction("Delete", destructive = true) { deleteTarget = packet; actionTarget = null },
-            ),
-            onDismiss = { actionTarget = null },
-        )
-    }
-}
-
-@Composable
-private fun TxSwipeRow(
-    app: MagicMakerApp,
-    packet: MagicPacket,
-    ctx: android.content.Context,
-    selected: Boolean = false,
-    onTap: () -> Unit,
-    onRecategorize: () -> Unit,
-    onDelete: () -> Unit,
-    onLongPress: () -> Unit,
-) {
-    val subtitle = if (packet.colors.isNotBlank()) {
-        "${packet.category.name} · ${packet.colors}"
-    } else {
-        packet.category.name
-    }
-    SwipePacketRow(
-        label = packet.label,
-        hex = packet.hex,
-        subtitle = subtitle,
-        selected = selected,
-        onTap = onTap,
-        onDelete = onDelete,
-        onPromote = onRecategorize,
-        onLongPress = onLongPress,
-        dismissOnDelete = false,
-    )
-}
+// The TX tab is in TxScreen.kt.
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2245,6 +2139,8 @@ internal fun AutoTab(app: MagicMakerApp, state: ServiceState.UiState) {
         }
         items(autoRules, key = { it.id }) { rule ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // What the rule answers with, playing (its first response the band can play).
+                PacketRowFaceOrNothing(rule.responseHexes.firstOrNull().orEmpty(), Modifier.padding(end = 6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(rule.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                     val stackSize = rule.responseHexes.size.coerceAtLeast(1)
