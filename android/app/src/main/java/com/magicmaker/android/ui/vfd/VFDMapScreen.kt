@@ -4,6 +4,11 @@ import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import com.magicmaker.android.core.MapHeat
+import com.magicmaker.android.core.MapHeatCell
+import com.magicmaker.android.core.MapHeatMetric
+import com.magicmaker.android.core.MapHeatRadius
+import com.magicmaker.android.core.MapPrefs
 import com.magicmaker.android.data.MagicStore
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.CapturePoint
@@ -28,22 +33,26 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /**
- * MAP tab in the VFD theme: tools/vfd/screens/map.py on the real capture locations (port of
+ * The capture map of the VFD theme: the body of the DIAG tab's MAP section (VFDDiagScreen draws
+ * the folding header, then [VFDMapScreen.section]). The plot is tools/vfd/screens/map.py on the
+ * real capture locations, drawn into a fixed-height box of the scrolling page (port of
  * ios/MagicMaker/VFD/VFDMapScreen.swift, behaviour of the standard MapTab).
  *
- * CAPTURES / TRANSMITTERS / BOTH (MapTab starts on CAPTURES), then a pixel plot of every logged
- * position (MapTab's own loadMapData: clustered capture points and RSSI-weighted transmitter
- * estimates, loaded off the main thread like MapTab does: each time the tab is shown, on REFRESH
- * and when the store changes while it is on screen), north up, centred on the mean of everything plotted
- * as MapTab centres the map, about 1000 m across, with a reseau cross every 100 m, the counts and
- * a 100 M scale bar in the top border and a legend in the bottom border. Every pin is selectable:
- * the info panel shows what the osmdroid marker's balloon shows (× or the bare map closes it).
- * The street map itself (OpenStreetMap tiles, pan, zoom) cannot be drawn on the grid: HOLD anywhere
- * on the plot opens a menu with OPEN STREET MAP, which shows the standard MAP screen in a sheet
- * (the plot runs to the bottom of the content, as map.py and the iPhone port lay it out).
+ * The box holds a pixel plot of every logged position (MapTab's own loadMapData: clustered
+ * capture points and RSSI-weighted transmitter estimates, loaded off the main thread like MapTab
+ * does: each time the section is shown, on REFRESH and when the store changes while it is on
+ * screen), north up, centred on the mean of everything plotted, about 1000 m across, with a reseau
+ * cross every 100 m, the counts and a 100 M scale bar in the top border and a legend in the bottom
+ * border. Behind the pins the HEATMAP shades the cells in true colour (MapHeat: blue, green,
+ * yellow, red by packets or by signal). Every pin is selectable: the info panel shows what the
+ * osmdroid marker's balloon shows (× or the bare map closes it). The street map itself
+ * (OpenStreetMap tiles, pan, zoom) cannot be drawn on the grid: HOLD anywhere on the plot opens a
+ * menu with OPEN STREET MAP, which shows the standard map in a sheet.
+ * Under the box: CAPTURES / TRANSMITTERS / BOTH, REFRESH, HEATMAP, PINS, HEAT BY and RADIUS (the
+ * same preferences the standard map reads: MapPrefs).
  */
-object VFDMapScreen : VFDScreen {
-    override val title: String = "CAPTURE MAP"
+object VFDMapScreen {
+    const val title: String = "CAPTURE MAP"
 
     val modes: List<String> = listOf("CAPTURES", "TRANSMITTERS", "BOTH")
     const val emptyText: String = "NO GPS-TAGGED CAPTURES YET — RECORD A SESSION WITH LOCATION ON"
@@ -57,6 +66,10 @@ object VFDMapScreen : VFDScreen {
     const val captureBin: Int = 15
     const val captureTag: String = "c|"
     const val txTag: String = "t|"
+    val heatBy: List<String> = listOf("PACKETS", "SIGNAL")
+    val heatRadius: List<String> = listOf("SMALL", "MEDIUM", "LARGE")
+    /** Rows of the map box (less on a short content area, so the controls stay in reach). */
+    const val boxRows: Int = 170
     /** 7 x 7 transmitter pin: a ring with a centre dot. */
     val txRing: List<String> = listOf(
         "..###..",
@@ -68,60 +81,101 @@ object VFDMapScreen : VFDScreen {
         "..###..",
     )
 
-    // In-memory UI keys (MapTab's remember state).
-    private const val kMode: String = "mode"
-    private const val kSelection: String = "selection"
-    private const val kSelectionLoad: String = "selectionLoad"
+    // In-memory UI keys (MapTab's remember state), kept with the DIAG tab's.
+    private const val kSelection: String = "mapSelection"
+    private const val kSelectionLoad: String = "mapSelectionLoad"
 
-    /** REFRESH loads the map again (shown disabled while it loads). */
-    override fun headerRight(ctx: VFDContext): VFDHeaderRight? = VFDHeaderRight("REFRESH") {
-        VFDMapLoader.refresh(ctx)
-    }
-
-    override fun headerRightColor(ctx: VFDContext): Int = if (VFDMapLoader.busy) VFDInk.dim else VFDInk.highlight
-
-    /** MapTab loads each time it enters composition and again on every store change while it is
-     *  composed (LaunchedEffect(storeRev)): each show of the tab loads, and the loader watches the
-     *  store while MAP is on screen. Drawing only reads what has landed. */
-    override fun onShow(ctx: VFDContext) {
+    /** The section became visible (DIAG shown with the section open, or the section opened): the
+     *  plot loads again, as MapTab loads each time it enters composition, and the loader watches
+     *  the store while the section is on screen. Drawing only reads what has landed. */
+    fun onShow(ctx: VFDContext) {
         VFDMapLoader.show(ctx)
     }
 
-    override fun draw(ctx: VFDContext): Int? {
+    /** REFRESH: load the map again (nothing while a load is on its way). */
+    fun refresh(ctx: VFDContext) {
+        VFDMapLoader.refresh(ctx)
+    }
+
+    /** Height of the map box on this layout. */
+    fun boxHeight(L: VFDLayout): Int = maxOf(60, minOf(boxRows, L.contentH - 70))
+
+    /** The MAP section's body from row [top] of a scrolling page (drawing coordinates): the map
+     *  box, then the mode options and the controls. Returns the next free row. */
+    fun section(ctx: VFDContext, c: Int, top: Int, w: Int): Int {
         val fb: VFDFrameBuffer = ctx.fb
         val L: VFDLayout = ctx.L
-        val ui: VFDUIState = ctx.ui
-        val c: Int = L.left
-        val w: Int = L.width
-        // The map does not scroll with the content: undo the scroll offset.
-        val scroll: Int = -fb.originY
-        fb.pushClip(0, L.contentTop + scroll, fb.cols, L.contentH, dy = scroll)
-        val mode: Int = VFDMath.clamp(ui.int(kMode, 0), 0, 2)
-        val y: Int = VFDW.options(fb, L, c, L.contentTop, w, modes, selected = mode, name = "mode",
-                                  onSelect = { index -> setMode(ctx, index) })
+        val boxH: Int = boxHeight(L)
+        var y: Int = top
+        drawPlot(ctx, c, y, w, boxH)
+        y += boxH + VFDW.gap
+
+        val mode: Int = VFDMath.clamp(MapPrefs.mode, 0, 2)
+        y = VFDW.options(fb, L, c, y, w, modes, selected = mode, name = "mode", onSelect = { index ->
+            if (index in 0..2) {
+                select(ctx, null)
+                MapPrefs.mode = index
+                ctx.redraw()
+            }
+        })
+        VFDW.button(fb, L, c, y, null, "REFRESH", enabled = !VFDMapLoader.busy, name = "button:MAP REFRESH", action = {
+            refresh(ctx)
+        })
+        y += VFDW.ctrlH + VFDW.gap
+        val heatOn: Boolean = MapPrefs.heatOn
+        y = VFDW.toggle(fb, L, c, y, w, "HEATMAP", heatOn, name = "toggle:MAP HEATMAP",
+                        labelColor = if (heatOn) VFDInk.highlight else VFDInk.dim, action = {
+                            MapPrefs.heatOn = !MapPrefs.heatOn
+                            ctx.redraw()
+                        })
+        val pinsOn: Boolean = MapPrefs.pinsOn
+        y = VFDW.toggle(fb, L, c, y, w, "PINS", pinsOn, name = "toggle:MAP PINS",
+                        labelColor = if (pinsOn) VFDInk.highlight else VFDInk.dim, action = {
+                            select(ctx, null)
+                            MapPrefs.pinsOn = !MapPrefs.pinsOn
+                            ctx.redraw()
+                        })
+        val byIndex: Int = if (MapPrefs.heatBy == MapHeatMetric.signal) 1 else 0
+        y = VFDW.options(fb, L, c, y, w, heatBy, selected = byIndex, label = "HEAT BY", enabled = heatOn,
+                         name = "option:MAP HEAT BY", onSelect = { index ->
+                             MapPrefs.heatBy = if (index == 1) MapHeatMetric.signal else MapHeatMetric.packets
+                             ctx.redraw()
+                         })
+        val radii: Array<MapHeatRadius> = MapHeatRadius.values()
+        y = VFDW.options(fb, L, c, y, w, heatRadius, selected = radii.indexOf(MapPrefs.heatRadius), label = "HEAT RADIUS",
+                         enabled = heatOn, name = "option:MAP HEAT RADIUS", onSelect = { index ->
+                             val next: MapHeatRadius? = radii.getOrNull(index)
+                             if (next != null) {
+                                 MapPrefs.heatRadius = next
+                                 ctx.redraw()
+                             }
+                         })
+        return y
+    }
+
+    /** The plot, or LOADING… / the empty note / the load error, in the box (c, top, w, h) of a
+     *  scrolling page. Everything is drawn in the page's drawing coordinates under its clip, so it
+     *  scrolls and is cut with the page; the taps go through the same clip. */
+    fun drawPlot(ctx: VFDContext, c: Int, top: Int, w: Int, h: Int) {
+        val fb: VFDFrameBuffer = ctx.fb
+        val bottom: Int = top + h
         val load: VFDMapLoad? = VFDMapLoader.load
         val error: String? = VFDMapLoader.error
-        if (load == null && error != null) {
-            centredNote(fb, L, c, y, w, "MAP LOAD FAILED: $error", alarm = true)
-        } else if (load == null) {
-            centredNote(fb, L, c, y, w, loadingText)
-        } else if (load.data.captures.isEmpty()) {
-            centredNote(fb, L, c, y, w, emptyText)
-        } else {
-            plot(ctx, load, mode, c, y + 1, w, bottom = L.contentBottom)
+        if (load != null && load.data.captures.isNotEmpty()) {
+            plot(ctx, load, c, top, w, bottom)
+            return
         }
-        fb.popClip()
-        return null
+        fb.box(c, top, w, h, VFDInk.dim)
+        if (load == null && error != null) {
+            centredNote(fb, c, top, w, bottom, "MAP LOAD FAILED: $error", alarm = true)
+        } else if (load == null) {
+            centredNote(fb, c, top, w, bottom, loadingText)
+        } else {
+            centredNote(fb, c, top, w, bottom, emptyText)
+        }
     }
 
     // MARK: - Actions
-
-    private fun setMode(ctx: VFDContext, index: Int) {
-        if (index < 0 || index > 2) return
-        val ui: VFDUIState = ctx.ui
-        ui.setInt(kMode, index)
-        ui.setOptionalString(kSelection, null)
-    }
 
     /** Select a pin (null: none) of load [generation] (a capture index belongs to the load it was
      *  drawn from; a selection made on an earlier load shows nothing). */
@@ -230,12 +284,13 @@ object VFDMapScreen : VFDScreen {
         return best
     }
 
-    /** Centred text in the space left (the empty state, LOADING…, or the load error in alarm). */
-    private fun centredNote(fb: VFDFrameBuffer, L: VFDLayout, c: Int, y: Int, w: Int, s: String,
+    /** Centred text between rows y and bottom (the empty state, LOADING…, or the load error in
+     *  alarm). */
+    private fun centredNote(fb: VFDFrameBuffer, c: Int, y: Int, w: Int, bottom: Int, s: String,
                             alarm: Boolean = false) {
         val lines: List<String> = balancedWrap(s, w - 12)
         val half: Int = VFDMath.floorDiv(lines.size * VFDW.line, 2)
-        val mid: Int = maxOf(y, VFDMath.floorDiv(y + L.contentBottom, 2) - half)
+        val mid: Int = maxOf(y, VFDMath.floorDiv(y + bottom, 2) - half)
         for ((i, ln) in lines.withIndex()) {
             val x: Int = VFDW.cx(c, w, ln)
             if (alarm) {
@@ -444,7 +499,7 @@ object VFDMapScreen : VFDScreen {
 
     /** The map box from row `top` down to `bottom`: top border with the counts and the scale bar,
      *  the reseau, halos, pins, selection, info panel, legend in the bottom border. */
-    private fun plot(ctx: VFDContext, load: VFDMapLoad, mode: Int, c: Int, top: Int, w: Int, bottom: Int) {
+    private fun plot(ctx: VFDContext, load: VFDMapLoad, c: Int, top: Int, w: Int, bottom: Int) {
         val fb: VFDFrameBuffer = ctx.fb
         val data: MapData = load.data
         val capRow: Int = top
@@ -461,9 +516,11 @@ object VFDMapScreen : VFDScreen {
         val ih: Int = iy1 - iy0 + 1
         val mpc: Int = maxOf(1, VFDMath.roundHalfAway(spanMeters / iw.toDouble()))
         val proj = VFDMapProjection(ix0 + VFDMath.floorDiv(iw, 2), VFDMath.floorDiv(iy0 + iy1, 2), mpc)
-        val showCaptures: Boolean = mode != 1
-        val showTx: Boolean = mode != 0
-        val info: VFDMapInfo? = selectedInfo(ctx, load)
+        val mode: Int = MapPrefs.mode
+        val pins: Boolean = MapPrefs.pinsOn
+        val showCaptures: Boolean = pins && mode != 1
+        val showTx: Boolean = pins && mode != 0
+        val info: VFDMapInfo? = if (pins) selectedInfo(ctx, load) else null
 
         // Cells the north arrow, the info panel and the transmitter pins clear later: capture dots
         // there take no tap.
@@ -492,6 +549,9 @@ object VFDMapScreen : VFDScreen {
         val hold: () -> Unit = { streetMapMenu(ctx) }
         fb.tap(ix0, iy0, iw, ih, name = "map", action = { select(ctx, null) }, long = hold)
         fb.pushClip(ix0, iy0, iw, ih)
+        if (MapPrefs.heatOn) {
+            drawHeat(fb, load, proj, ix0, iy0, iw, ih)
+        }
         drawReseau(fb, proj, ix0, ix1, iy0, iy1)
         if (showCaptures) {
             val capCells = ArrayList<IntArray>(data.captures.size)
@@ -535,6 +595,58 @@ object VFDMapScreen : VFDScreen {
             scaleBar(fb, c + w - 7, capRow, bar, scaleLabel)
         }
         legend(fb, c + 6, legRow, c + w - 6, showCaptures, showTx)
+    }
+
+    /** The heat raster of the plot last drawn, and what it was made for. */
+    private var heatKey: String = ""
+    private var heatLevels: IntArray = IntArray(0)
+
+    /** The heatmap behind the pins: every plot cell with heat is shaded in the true colour of its
+     *  step (MapHeat.raster over the heat cells' plot positions, MapHeat.levelColor), drawn as
+     *  runs of equal step. The raster is kept between frames. */
+    private fun drawHeat(fb: VFDFrameBuffer, load: VFDMapLoad, proj: VFDMapProjection, ix0: Int, iy0: Int,
+                         iw: Int, ih: Int) {
+        if (iw <= 0 || ih <= 0 || load.heat.isEmpty()) return
+        val metric: MapHeatMetric = MapPrefs.heatBy
+        val radius: MapHeatRadius = MapPrefs.heatRadius
+        val key: String = "${VFDMapLoader.generation}|${metric.rawValue}|${radius.rawValue}|${iw}x$ih|${proj.mpc}|" +
+            "${proj.ccol - ix0},${proj.crow - iy0}"
+        if (heatKey != key) {
+            val weights: List<Double> = MapHeat.weights(load.heat, metric)
+            val spots = ArrayList<MapHeat.Spot>(load.heat.size)
+            var i = 0
+            while (i < load.heat.size && i < load.heatX.size && i < load.heatY.size && i < weights.size) {
+                val p: IntArray = proj.at(load.heatX[i], load.heatY[i])
+                spots.add(MapHeat.Spot(p[0] - ix0, p[1] - iy0, weights[i]))
+                i += 1
+            }
+            val cells: Int = maxOf(1, VFDMath.roundHalfAway(radius.meters / maxOf(1, proj.mpc).toDouble()))
+            heatLevels = MapHeat.raster(iw, ih, spots, cells)
+            heatKey = key
+        }
+        val levels: IntArray = heatLevels
+        if (levels.size != iw * ih) return
+        val inks = IntArray(MapHeat.levels + 1)
+        inks[0] = VFDInk.unlit
+        for (step in 1..MapHeat.levels) {
+            val colour: MapHeat.RGB = MapHeat.levelColor(step)
+            inks[step] = fb.rgb(VFDRGB(colour.r, colour.g, colour.b))
+        }
+        for (row in 0 until ih) {
+            val base: Int = row * iw
+            var col = 0
+            while (col < iw) {
+                val level: Int = levels[base + col]
+                var run = 1
+                while (col + run < iw && levels[base + col + run] == level) {
+                    run += 1
+                }
+                if (level > 0 && level < inks.size) {
+                    fb.fill(ix0 + col, iy0 + row, run, 1, inks[level])
+                }
+                col += run
+            }
+        }
     }
 
     /** A reseau cross every 100 m (whole multiples of 100 m from the centre), inside the plot. */
@@ -661,6 +773,10 @@ private class VFDMapLoad(
     val capY: DoubleArray,
     val txX: DoubleArray,
     val txY: DoubleArray,
+    /** The heat cells made from the same logged rows, and their positions. */
+    val heat: List<MapHeatCell> = emptyList(),
+    val heatX: DoubleArray = DoubleArray(0),
+    val heatY: DoubleArray = DoubleArray(0),
 )
 
 private object VFDMapText {
@@ -732,7 +848,7 @@ private object VFDMapLoader {
         runningRevision = ServiceState.state.value.storeRevision
         val store: MagicStore = ctx.store
         worker.execute {
-            val result: Result<VFDMapLoad> = runCatching { project(loadMapData(store)) }
+            val result: Result<VFDMapLoad> = runCatching { project(loadMapData(store), heatCells(store)) }
             main.post { finish(ctx, serial, result) }
         }
         ctx.redraw()
@@ -786,13 +902,22 @@ private object VFDMapLoader {
     /** MAP is the tab the VFD shows (ctx.tab follows every frame and show), with the VFD theme on,
      *  past the GRANT panel, and the app in the foreground (as MapTab is composed then). */
     private fun onScreen(ctx: VFDContext): Boolean {
-        if (ctx.tab != "map" || !ctx.settings.isVFD || !ctx.coreGranted) return false
+        if (ctx.tab != "diag" || MapPrefs.diagMapCollapsed || !ctx.settings.isVFD || !ctx.coreGranted) return false
         val owner: LifecycleOwner = ctx.context as? LifecycleOwner ?: return false
         return owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     }
 
     /** Positions in metres from the mean of every capture and transmitter (MapTab's centre). */
-    private fun project(data: MapData): VFDMapLoad {
+    /** The heat cells of every logged position (the same log walk loadMapData makes). */
+    private fun heatCells(store: MagicStore): List<MapHeatCell> {
+        val builder = MapHeat.Builder()
+        store.forEachLoggedLocation { lat, lng, rssi, _, _, _ ->
+            builder.add(lat, lng, rssi)
+        }
+        return builder.build()
+    }
+
+    private fun project(data: MapData, heat: List<MapHeatCell>): VFDMapLoad {
         val n: Int = data.captures.size + data.transmitters.size
         if (n == 0) {
             return VFDMapLoad(data, DoubleArray(0), DoubleArray(0), DoubleArray(0), DoubleArray(0))
@@ -815,6 +940,8 @@ private object VFDMapLoader {
         val capY = DoubleArray(data.captures.size) { i -> (data.captures[i].lat - cLat) * mLat }
         val txX = DoubleArray(data.transmitters.size) { i -> (data.transmitters[i].lng - cLng) * mLng }
         val txY = DoubleArray(data.transmitters.size) { i -> (data.transmitters[i].lat - cLat) * mLat }
-        return VFDMapLoad(data, capX, capY, txX, txY)
+        val heatX = DoubleArray(heat.size) { i -> (heat[i].lng - cLng) * mLng }
+        val heatY = DoubleArray(heat.size) { i -> (heat[i].lat - cLat) * mLat }
+        return VFDMapLoad(data, capX, capY, txX, txY, heat, heatX, heatY)
     }
 }

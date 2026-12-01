@@ -921,13 +921,15 @@ object VFDScanScreen : VFDScreen {
     }
 
     /** One SwipePacketRow: tap = transmit, hold = the PacketActionSheet menu, swipe left = remove
-     *  (asks first), swipe right = ADD TO TX / RECATEGORIZE. Band sources are selected rows. */
+     *  (asks first), swipe right = ADD TO TX / RECATEGORIZE. Band sources are selected rows. A packet
+     *  with a playable effect has its small live band face in front (VFDRowFace). */
     private fun drawRow(ctx: VFDContext, fb: VFDFrameBuffer, L: VFDLayout, pkt: ServiceState.LivePacket,
                         raw: Boolean, c: Int, y: Int, w: Int): Int {
         val hex: String = pkt.hex
-        return VFDW.packetRow(fb, L, c, y, w, pkt.label, hex, subtitle = liveSubtitle(pkt, includeNote = true),
+        val label: String = pkt.label
+        return VFDRowFace.packetRow(ctx, fb, L, c, y, w, label, hex, subtitle = liveSubtitle(pkt, includeNote = true),
                               selected = pkt.isBand,
-                              action = { MagicMakerForegroundService.transmit(ctx.context, hex) },
+                              action = { MagicMakerForegroundService.transmit(ctx.context, hex, label) },
                               long = { openActions(ctx, pkt, raw) },
                               swipeLeft = { askDelete(ctx, pkt, raw) },
                               swipeRight = { promote(ctx, pkt) })
@@ -1122,7 +1124,7 @@ object VFDScanScreen : VFDScreen {
         val hex: String = pkt.hex
         val label: String = pkt.label
         ctx.menu(label, listOf(
-            VFDMenuItem("Transmit") { MagicMakerForegroundService.transmit(ctx.context, hex) },
+            VFDMenuItem("Transmit") { MagicMakerForegroundService.transmit(ctx.context, hex, label) },
             VFDMenuItem("Load in Lab") { ctx.loadInLab(hex, label) },
             VFDMenuItem("Add to TX library") { ctx.store.saveCustomPreset(label, hex) },
             VFDMenuItem("Recategorize") { askRecategorize(ctx, hex, label) },

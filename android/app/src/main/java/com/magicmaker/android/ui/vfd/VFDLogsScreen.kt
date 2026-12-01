@@ -491,18 +491,25 @@ object VFDLogsScreen : VFDScreen {
         val L: VFDLayout = ctx.L
         val bw: Int = VFDText.width("NAME") + 12
         val bx: Int = c + w - bw
-        val tw: Int = bx - 6 - c
+        // A packet with a playable effect: its small live band face first, the text after it.
+        val faced: Boolean = bx - 6 - c >= VFDRowFace.inset + 60 && VFDRowFace.plays(row.hex)
+        val tc: Int = if (faced) c + VFDRowFace.inset else c
+        val tw: Int = bx - 6 - tc
         val y: Int = r + 3
-        fb.textFit(c, y, VFDW.upper("×${row.count} · " + row.label), tw, VFDSize.small, VFDInk.text)
-        fb.textFit(c, y + VFDW.line, row.hex, tw, VFDSize.small, VFDInk.dim)
+        fb.textFit(tc, y, VFDW.upper("×${row.count} · " + row.label), tw, VFDSize.small, VFDInk.text)
+        fb.textFit(tc, y + VFDW.line, row.hex, tw, VFDSize.small, VFDInk.dim)
+        if (faced) {
+            VFDRowFace.draw(fb, c, r, VFDRowFace.minRowH, row.hex, ctx.time, live = fb === ctx.fb)
+        }
         VFDW.button(fb, L, bx, r + 5, bw, "NAME", name = "name:" + row.label, action = {
             askName(ctx, row)
         })
         val end: Int = y + VFDW.line + 7 + 3
         fb.hline(c, end, w, VFDInk.dim, step = 2)
         val hex: String = row.hex
+        val label: String = row.label
         fb.tap(c, r, bx - 2 - c, end - r, name = "tx:" + row.label, action = {
-            MagicMakerForegroundService.transmit(ctx.context, hex)
+            MagicMakerForegroundService.transmit(ctx.context, hex, label)
         })
         return end + 1
     }
@@ -525,10 +532,11 @@ object VFDLogsScreen : VFDScreen {
             val sub: String = VFDLogsText.packetSubtitle(packet, w - 2)
             val tag: String? = if (packet.isBand) "BAND" else null
             val hex: String = packet.hex
-            VFDW.packetRow(fb, L, c, y + i * rowH, w, label, hex, subtitle = sub, tag = tag,
-                           hexColor = VFDInk.dim, action = {
-                               MagicMakerForegroundService.transmit(ctx.context, hex)
-                           })
+            // With its small live band face in front when the packet has a playable effect.
+            VFDRowFace.packetRow(ctx, fb, L, c, y + i * rowH, w, label, hex, subtitle = sub, tag = tag,
+                                 hexColor = VFDInk.dim, action = {
+                                     MagicMakerForegroundService.transmit(ctx.context, hex, label)
+                                 })
         }
         y += shown * rowH
         if (count > packetRowLimit) {

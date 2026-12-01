@@ -98,6 +98,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.magicmaker.android.MagicMakerApp
 import com.magicmaker.android.core.CrashLog
+import com.magicmaker.android.core.TxQuick
+import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.ui.AppColors
 import com.magicmaker.android.ui.AutoTab
@@ -244,7 +246,7 @@ fun VFDRoot(
         renderer.setInputs(
             VFDRenderer.Inputs(
                 state = state,
-                tab = tab,
+                tab = VFDRenderer.tabKey(tab),
                 host = host,
                 onSelectTab = onSelectTab,
                 context = activity,
@@ -651,7 +653,11 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         private val unlitColor: Color = Color(VFDPalette.unlitRGB.argb)
 
         /** The Android tabs in tab-bar order (MagicMakerScreens AppTab). */
-        val tabKeys: List<String> = listOf("scan", "tx", "wand", "auto", "relay", "logs", "map", "diag", "lab", "settings")
+        val tabKeys: List<String> = listOf("scan", "tx", "wand", "auto", "relay", "logs", "imagine", "diag", "lab", "settings")
+
+        /** The key of the tab the host names: IMAGINE took MAP's place in the tab bar (the map is
+         *  a section of DIAG now), so a host that still says "map" means "imagine". */
+        fun tabKey(key: String): String = if (key == "map") "imagine" else key
 
         fun screen(key: String): VFDScreen = when (key) {
             "scan" -> VFDScanScreen
@@ -660,13 +666,14 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
             "auto" -> VFDAutoScreen
             "relay" -> VFDRelayScreen
             "logs" -> VFDLogsScreen
-            "map" -> VFDMapScreen
+            "imagine", "map" -> VFDImagineScreen
             "diag" -> VFDDiagScreen
             "lab" -> VFDLabScreen
             else -> VFDSettingsScreen
         }
 
-        /** SCAN TX WAND AUTO RELAY / LOGS MAP DIAG LAB SETTINGS (SETUP when it does not fit). */
+        /** SCAN TX WAND AUTO RELAY / LOGS IMAGINE DIAG LAB SETTINGS (IMAGIN / SETUP when they do
+         *  not fit). */
         fun androidTabs(L: VFDLayout): List<VFDTab> = tabKeys.map { VFDTab(it, L.tabLabel(it)) }
 
         /** Rows a system bar inset of [px] device pixels covers, rounded up. */
@@ -812,6 +819,9 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private var safeTop: Int = -1
     private var safeBottom: Int = -1
     private var layout: VFDLayout? = null
+    /** The layout the screens get while the ON AIR bar shows: [layout] with the content region
+     *  ending VFDOnAirBar.rows rows higher (null when the content would get too short for it). */
+    private var barLayout: VFDLayout? = null
     private var fb: VFDFrameBuffer? = null
     private var probe: VFDFrameBuffer? = null
     private var tabList: List<VFDTab> = emptyList()
@@ -1115,8 +1125,9 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     }
 
     /** Tab bar tap (or VFDContext.selectTab). The tab already shown scrolls back to the top. */
-    fun selectTab(key: String) {
+    fun selectTab(tab: String) {
         val inp: Inputs = inputs ?: return
+        val key: String = tabKey(tab)
         if (key !in tabKeys) return
         setMenu(null)
         fling = null
@@ -1124,6 +1135,10 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
             session.setPageScroll(key, 0)
         }
         inp.onSelectTab(key)
+        if (key == "imagine" && inputs?.tab != key) {
+            // A host that knows this tab by its old key only (it ignores keys it does not know).
+            inp.onSelectTab("map")
+        }
         requestRedraw()
     }
 
@@ -1305,6 +1320,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         this.safeTop = top
         this.safeBottom = bottom
         this.layout = L
+        val shorter = VFDLayout(cols, rows, top, bottom + VFDOnAirBar.rows)
+        this.barLayout = if (shorter.contentH >= 80) shorter else null
         val fb = VFDFrameBuffer(cols, rows)
         this.fb = fb
         this.probe = VFDFrameBuffer(cols, rows)
@@ -1355,41 +1372,65 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         // Red-ish base: alarms are inverted blocks during the first half of every second.
         val blinkOn: Boolean = now - floor(now) < 0.5
         val alarmInverted: Boolean = blinkOn && VFDPalette.alarmInverted(base)
-        ctx.beginFrame(fb, L, now, key)
+        // The ON AIR bar takes its rows from the content region, only while it shows: the screen
+        // is laid out on the shorter layout; the chrome (header, tab bar) stays on the full one.
+        val onAir: TxQuick.OnAirState = ServiceState.onAirState(inp.state, System.currentTimeMillis())
+        var onAirLine: TxQuick.OnAirLine? = TxQuick.onAirLine(onAir)
+        var content: VFDLayout = L
+        val shorter: VFDLayout? = barLayout
+        if (onAirLine != null && shorter != null) {
+            content = shorter
+        } else {
+            onAirLine = null
+        }
+        ctx.beginFrame(fb, content, now, key)
         advanceFling(now)
 
         val screen: VFDScreen = screen(key)
-        val content: VFDScreen = if (inp.host.coreGranted) screen else VFDPermissionGate
+        val shown: VFDScreen = if (inp.host.coreGranted) screen else VFDPermissionGate
         val chrome = VFDChrome(
             tab = key,
             title = screen.title,
             telemetry = telemetryLineText(inp.state),
-            right = content.headerRight(ctx),
-            rightColor = content.headerRightColor(ctx),
-            back = content.back(ctx),
+            right = shown.headerRight(ctx),
+            rightColor = shown.headerRightColor(ctx),
+            back = shown.back(ctx),
         )
         lastBack = chrome.back
         var scroll: Int = session.pageScroll(key)
-        var end: Int? = drawPasses(content, ctx, chrome, fb, probe, L, scroll, base, alarmInverted)
-        val limit: Int = pageLimit(end, L)
+        var end: Int? = drawPasses(shown, ctx, chrome, fb, probe, L, content, scroll, base, alarmInverted)
+        val limit: Int = pageLimit(end, content)
         if (scroll > limit) {
             // The content got shorter: clamp and draw again at the new offset.
             scroll = limit
             session.setPageScroll(key, limit)
-            end = drawPasses(content, ctx, chrome, fb, probe, L, scroll, base, alarmInverted)
+            end = drawPasses(shown, ctx, chrome, fb, probe, L, content, scroll, base, alarmInverted)
         }
-        pageMax = pageLimit(end, L)
+        pageMax = pageLimit(end, content)
         val m: VFDMenuRequest? = menu
         if (m != null) {
-            drawMenu(m, fb, L)
+            drawMenu(m, fb, content)
+        }
+        if (onAirLine != null) {
+            // After the menu, so AGAIN, SKIP and STOP stay on top of the menu's close-anywhere hit.
+            val app: Context = inp.context
+            VFDOnAirBar.draw(
+                fb, L, line = onAirLine, running = TxQuick.running(onAir),
+                canAgain = inp.state.lastSentHex.isNotEmpty(), canSkip = onAir.showOn,
+                leftMs = ServiceState.onAirTimeLeftMs(inp.state),
+                onAgain = { MagicMakerForegroundService.resendLast(app) },
+                onSkip = { MagicMakerForegroundService.skipShow(app) },
+                onStop = { MagicMakerForegroundService.stopAll(app) },
+            )
         }
     }
 
     /** render_previews.draw_screen: the content once on the scratch buffer to snap the window,
      *  then the chrome, the content clipped to that window, hidden partial taps dropped, the
-     *  scrollbar. Returns the screen's end row. */
+     *  scrollbar. Returns the screen's end row. [L] lays the chrome out, [content] the screen
+     *  (shorter than [L] while the ON AIR bar shows). */
     private fun drawPasses(screen: VFDScreen, ctx: VFDContext, chrome: VFDChrome, fb: VFDFrameBuffer,
-                           probe: VFDFrameBuffer, L: VFDLayout, scroll: Int, base: VFDBase,
+                           probe: VFDFrameBuffer, L: VFDLayout, content: VFDLayout, scroll: Int, base: VFDBase,
                            alarmInverted: Boolean): Int? {
         reset(fb, base, alarmInverted)
         val right: VFDHeaderRight? = chrome.right
@@ -1398,14 +1439,28 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val tickerText: String = VFDW.upper(chrome.telemetry)
         val tickerWidth: Int = VFDText.width(tickerText)
         val ticker: Boolean = tickerWidth > L.width
-        val end: Int? = VFDW.drawScreen(
-            fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
-            back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, rightTap = null,
-            scroll = scroll, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab,
-            probe = probe,
-        ) { b, _ ->
+        // VFDW.drawScreen, with the screen on its own layout: the scratch pass snaps the window,
+        // then the chrome, the content clipped to the window, the hidden partial taps dropped and
+        // the scrollbar.
+        val win: VFDWindow = VFDW.contentWindow(content, scroll, fb.base, fb.alarmInverted, probe = probe) { b, _ ->
             ctx.use(b)
             screen.draw(ctx)
+        }
+        VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
+                   back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
+                   rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab)
+        fb.popClip()
+        fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
+        val depth: Int = fb.clipDepth
+        val firstTap: Int = fb.taps.size
+        ctx.use(fb)
+        val end: Int? = screen.draw(ctx)
+        while (fb.clipDepth >= depth && fb.clipDepth > 0) {
+            fb.popClip()
+        }
+        VFDW.dropHiddenTaps(fb, from = firstTap, window = win, L = content)
+        if (end != null) {
+            VFDW.scrollbar(fb, content, end, scroll = scroll)
         }
         if (ticker) {
             drawTicker(fb, L, tickerText, tickerWidth, ctx.time)

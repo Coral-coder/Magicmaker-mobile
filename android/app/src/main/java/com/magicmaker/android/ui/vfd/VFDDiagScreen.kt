@@ -7,6 +7,7 @@ import android.location.LocationManager
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.magicmaker.android.core.CrashLog
+import com.magicmaker.android.core.MapPrefs
 import com.magicmaker.android.core.RelayControlMode
 import com.magicmaker.android.service.ServiceState
 
@@ -14,6 +15,8 @@ import com.magicmaker.android.service.ServiceState
  * DIAG tab in the VFD theme: tools/vfd/screens/diag.py on the live service state (port of
  * ios/MagicMaker/VFD/VFDDiagScreen.swift, behaviour of the standard DiagnosticsTab).
  *
+ * MAP first: a folding section (remembered: MapPrefs.diagMapCollapsed) with the capture map in a
+ * fixed-height box, its mode options and the heatmap controls (VFDMapScreen.section). Then
  * STATUS (BLUETOOTH, SCAN, LOG, LOCATION | RX, LIGHTS, AUTO, TX-AUTO | RELAY, SERVICE, read live
  * from ServiceState.UiState; LOCATION from the location permission and setting the service's GPS
  * tags need), the crash header (CRASH LOG · CLEAN, or HAS ENTRIES with CLEAR; a tap opens the
@@ -53,6 +56,20 @@ object VFDDiagScreen : VFDScreen {
     override fun onShow(ctx: VFDContext) {
         val ui: VFDUIState = ctx.ui
         ui.setInt(kCrashTick, ui.int(kCrashTick) + 1)
+        // The open map loads again.
+        if (!MapPrefs.diagMapCollapsed) {
+            VFDMapScreen.onShow(ctx)
+        }
+    }
+
+    /** The MAP section header: a tap folds the map away or opens it (and loads it). */
+    private fun toggleMap(ctx: VFDContext) {
+        val folded: Boolean = MapPrefs.diagMapCollapsed
+        MapPrefs.diagMapCollapsed = !folded
+        if (folded) {
+            VFDMapScreen.onShow(ctx)
+        }
+        ctx.redraw()
     }
 
     override fun draw(ctx: VFDContext): Int? {
@@ -63,6 +80,11 @@ object VFDDiagScreen : VFDScreen {
         val c: Int = L.left
         val w: Int = L.width
         var y: Int = L.contentTop
+        val mapCollapsed: Boolean = MapPrefs.diagMapCollapsed
+        y = VFDW.section(fb, L, c, y, w, "MAP", collapsed = mapCollapsed, action = { toggleMap(ctx) })
+        if (!mapCollapsed) {
+            y = VFDMapScreen.section(ctx, c, y, w)
+        }
         y = statusBlock(ctx, c, y, w)
         // DiagnosticsTab: remember(crashTick) { CrashLog.recent(ctx) }; the tick goes up on each show
         // of the tab (onShow), on opening the box and after CLEAR.
