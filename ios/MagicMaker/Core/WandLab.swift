@@ -82,7 +82,7 @@ enum WandLab {
 
     // MARK: Experiments
 
-    static let experiments: [Experiment] = [gated, colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed]
+    static let experiments: [Experiment] = [match, gated, colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed]
 
     static let colours: Experiment = {
         var steps: [Step] = []
@@ -288,10 +288,37 @@ enum WandLab {
     /// The experiments offered for a wand (0 Starlight, 1 New Wand).
     static func experiments(wand: Int, serial: String, learned: String?) -> [Experiment] {
         if wand == 0 {
-            return starlightExperiments(serial: serial, learned: learned) + [gated]
+            return [match] + starlightExperiments(serial: serial, learned: learned) + [gated]
         }
-        return [colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed, gated]
+        return [match, colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed, gated]
     }
+
+    /// Band built-in animations to compare with the wand codes of the same number.
+    static let matchIds: [Int] = [0x80, 0x81, 0x84, 0x85, 0x8C, 0x97, 0xA2, 0xA6, 0xB0]
+
+    /// A band packet that sets every light red and calls built-in animation `id` (`0E F5 48 id`).
+    static func bandCall(_ id: Int) -> String {
+        return "8301E100E906008F0EF548" + String(format: "%02X", id & 0xFF)
+    }
+
+    /// Is a wand code's last byte an animation number, as in the band's built-in calls? Each
+    /// number three ways: the band call, then the wand codes E.. and F.. with the same number.
+    static let match: Experiment = {
+        var steps: [Step] = []
+        for id in matchIds {
+            let number: String = String(format: "%02X", id)
+            let name: String = (BandBlocks.builtIn(id)?.name ?? "animation " + number).uppercased()
+            steps.append(Step(label: "BAND CALL " + number, expect: "BANDS SHOW: " + name + ". WHAT DOES THE WAND SHOW?",
+                              hexes: [bandCall(id)]))
+            steps.append(Step(label: "WAND CODE E" + number, expect: "THE SAME ANIMATION AS BAND CALL " + number + "?",
+                              hexes: [hex(code: 0xE00 | id)]))
+            steps.append(Step(label: "WAND CODE F" + number, expect: "THE SAME ANIMATION AS BAND CALL " + number + "?",
+                              hexes: [hex(code: 0xF00 | id)]))
+        }
+        return Experiment(id: "match", title: "Wand codes vs band animations",
+                          question: "Is the wand code's number the band's built-in animation number?", steps: steps,
+                          bandNote: "BANDS PLAY THE BAND CALLS ONLY")
+    }()
 
     static func experiment(_ id: String, in list: [Experiment]) -> Experiment {
         for item in list where item.id == id { return item }
