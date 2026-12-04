@@ -1034,17 +1034,33 @@ do {
         for step in item.steps {
             for hex in step.hexes {
                 expect(hex.hasPrefix("8301") && hex.count % 2 == 0 && (hex.count / 2 - 2) <= 27, "\(item.id) \(step.label): a whole packet within 27 bytes")
+                // The gated experiment's verdicts come from the band firmware (signal and party gates).
+                if item.id == "gated" { continue }
                 let wantsBand: Bool = item.id == "combined"
                 expect(WandLab.bandIgnores(hex) != wantsBand, "\(item.id) \(step.label): band \(wantsBand ? "plays" : "ignores") it")
             }
         }
     }
+    expect(WandLab.gated.steps[0].hexes[0] == "8301E100E910008F4897D00E99D146060F30D04E1FB1" && WandLab.gated.steps[1].hexes[0] == "8301CC04000100F5E100E910008F4897D00E99D146060F30D04E1FB1" && WandLab.gated.steps[3].hexes[0] == "8301E100E913008F3312344897D00E99D146060F30D04E1FB1", "the gated packets are the ones checked on the firmware")
+    expect(PacketFilters.forTransmit(WandLab.gated.steps[1].hexes[0]) == WandLab.gated.steps[1].hexes[0], "the signal gate goes out as written")
+    // Starlight: the app's own frame, the same code as a proper record, and every step band-ignored.
+    let sl: [WandLab.Experiment] = WandLab.starlightExperiments(serial: WandLab.legacySerial, learned: "8301CF9B00AABBCCDDEEFF00112215")
+    expect(sl[0].steps[0].hexes == ["8301CF9B00AABBCCDDEEFF00112215"] && sl[0].steps[1].hexes == ["8301CF9B00C42922EFD819F22A6215"] && sl[0].steps[2].hexes == ["8301CF0B00C42922EFD819F22A6215"] && sl[0].steps[3].hexes == ["8301CF0AC42922EFD819F22A6215"], "Starlight framings")
+    expect(WandLab.starlightSerial(of: "8301CF9B00AABBCCDDEEFF00112215") == "AABBCCDDEEFF001122" && WandLab.starlightSerial(of: "8301E100E9020000") == nil, "serial read from a heard code")
+    for item in sl {
+        for step in item.steps {
+            for hex in step.hexes {
+                expect(hex.count % 2 == 0 && (hex.count / 2 - 2) <= 27 && WandLab.bandIgnores(hex), "\(item.id) \(step.label): whole, within 27 bytes, band ignores it")
+            }
+        }
+    }
+    expect(sl[1].steps.count == 32 && sl[2].steps.count == 8 && WandLab.experiments(wand: 0, serial: WandLab.legacySerial, learned: nil).first?.id == "sl-frames" && WandLab.experiments(wand: 1, serial: WandLab.legacySerial, learned: nil).first?.id == "colours", "each wand gets its own experiments")
     expect(WandLab.colours.steps.count == 32 && WandLab.upperBits.steps.count == 16 && WandLab.firstDigit.steps.count == 16, "sweep sizes")
     var log: [String: String] = WandLab.record([:], wand: 1, experiment: "colours", step: 2, result: " AS EXPECTED ")
-    log = WandLab.record(log, wand: 0, experiment: "old", step: 0, result: "NOTHING")
-    let text: String = WandLab.export(log)
-    expect(text.contains("STARLIGHT | Old Starlight form (CF9B) | CF9B + OLD SERIAL | 8301CF9B00C42922EFD819F22A6215 | NOTHING") && text.contains("NEW WAND | The 32 colours | F02 | 8301CF0B00C020224EAC7807866F02 | AS EXPECTED"), "the log as text")
-    expect(WandLab.record(log, wand: 0, experiment: "old", step: 0, result: "").count == 1, "an empty result clears the entry")
+    log = WandLab.record(log, wand: 0, experiment: "sl-frames", step: 0, result: "NOTHING")
+    let text: String = WandLab.export(log, serial: WandLab.legacySerial, learned: nil)
+    expect(text.contains("STARLIGHT | Starlight: which framing works | CF9B 00 SERIAL | 8301CF9B00C42922EFD819F22A6215 | NOTHING") && text.contains("NEW WAND | The 32 colours | F02 | 8301CF0B00C020224EAC7807866F02 | AS EXPECTED"), "the log as text")
+    expect(WandLab.record(log, wand: 0, experiment: "sl-frames", step: 0, result: "").count == 1, "an empty result clears the entry")
 }
 
 print("BLOCKS: \(checks) checks, \(failures) failures")

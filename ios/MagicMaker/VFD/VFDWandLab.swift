@@ -11,10 +11,31 @@ enum VFDWandLab {
     private static let wandKey: String = "lab.wand"
     private static let noteKey: String = "lab.note"
 
-    private static func current(_ ui: VFDUIState) -> (experiment: WandLab.Experiment, index: Int, wand: Int) {
-        let experiment: WandLab.Experiment = WandLab.experiment(ui.string(experimentKey, default: "colours"))
-        let index: Int = min(max(0, ui.int(stepKey)), experiment.steps.count - 1)
+    /// The Starlight frame to test with: the newest code heard from a wand (its serial, and the
+    /// code itself as one step), else the app's template serial.
+    private static func starlightBase(_ ctx: VFDContext) -> (serial: String, learned: String?) {
+        var newest: MagicPacket? = nil
+        for packet in ctx.store.learnedStarlightPackets() {
+            if StarlightColors.isNewWandHex(packet.hex) { continue }
+            if let kept = newest, kept.id >= packet.id { continue }
+            newest = packet
+        }
+        if let packet = newest, let serial = WandLab.starlightSerial(of: packet.hex) {
+            return (serial: serial, learned: packet.hex)
+        }
+        return (serial: WandLab.legacySerial, learned: nil)
+    }
+
+    private static func list(_ ctx: VFDContext, _ wand: Int) -> [WandLab.Experiment] {
+        let base = starlightBase(ctx)
+        return WandLab.experiments(wand: wand, serial: base.serial, learned: base.learned)
+    }
+
+    private static func current(_ ctx: VFDContext, _ ui: VFDUIState)
+        -> (experiment: WandLab.Experiment, index: Int, wand: Int) {
         let wand: Int = min(max(0, ui.int(wandKey)), WandLab.wands.count - 1)
+        let experiment: WandLab.Experiment = WandLab.experiment(ui.string(experimentKey), in: list(ctx, wand))
+        let index: Int = min(max(0, ui.int(stepKey)), experiment.steps.count - 1)
         return (experiment: experiment, index: index, wand: wand)
     }
 
@@ -23,7 +44,7 @@ enum VFDWandLab {
         let L: VFDLayout = ctx.L
         let c: Int = L.left
         let w: Int = L.width
-        let now = current(ui)
+        let now = current(ctx, ui)
         let step: WandLab.Step = now.experiment.steps[now.index]
         let log: [String: String] = WandLab.loadLog()
         fb.pushClip(0, top, fb.cols, max(0, bottom - top))
@@ -32,6 +53,8 @@ enum VFDWandLab {
         y = VFDW.options(fb, L, c, y, w, WandLab.wands, selected: now.wand, label: "Testing on", name: "lab.wand",
                          columns: 2, onSelect: { (index: Int) in
                              ui.setInt(wandKey, index)
+                             ui.setString(experimentKey, "")
+                             ui.setInt(stepKey, 0)
                          })
         y = VFDW.field(fb, L, c, y, w, "Experiment", now.experiment.title, name: "field:EXPERIMENT", action: {
             VFDWandLab.pickExperiment(ctx, ui)
@@ -53,8 +76,8 @@ enum VFDWandLab {
         fb.textFit(c, y, codeText, w, .small, VFDInk.dim)
         y += VFDW.line
         let wandOnly: Bool = step.hexes.allSatisfy { (hex: String) -> Bool in WandLab.bandIgnores(hex) }
-        fb.textFit(c, y, wandOnly ? "WAND ONLY · BANDS IGNORE THIS" : "BANDS PLAY THIS TOO", w, .small,
-                   wandOnly ? VFDInk.dim : VFDInk.highlight)
+        let bandLine: String = now.experiment.bandNote ?? (wandOnly ? "WAND ONLY · BANDS IGNORE THIS" : "BANDS PLAY THIS TOO")
+        fb.textFit(c, y, bandLine, w, .small, wandOnly ? VFDInk.dim : VFDInk.highlight)
         y += VFDW.line + 2
 
         y = VFDW.buttons(fb, L, c, y, w, ["< Prev", "Again", "Next >"], primary: 2, onSelect: { (index: Int) in
@@ -87,7 +110,8 @@ enum VFDWandLab {
             if index == 0 {
                 VFDWandLab.askCode(ctx, ui)
             } else if index == 1 {
-                UIPasteboard.general.string = WandLab.export(WandLab.loadLog())
+                let base = VFDWandLab.starlightBase(ctx)
+                UIPasteboard.general.string = WandLab.export(WandLab.loadLog(), serial: base.serial, learned: base.learned)
                 ui.setString(noteKey, "LOG COPIED - PASTE IT ANYWHERE")
             } else {
                 VFDWandLab.askClear(ctx, ui)
@@ -104,7 +128,8 @@ enum VFDWandLab {
 
     private static func pickExperiment(_ ctx: VFDContext, _ ui: VFDUIState) {
         var items: [VFDMenuItem] = []
-        for item in WandLab.experiments {
+        let wand: Int = min(max(0, ui.int(wandKey)), WandLab.wands.count - 1)
+        for item in list(ctx, wand) {
             let id: String = item.id
             items.append(VFDMenuItem(item.title + " (" + String(item.steps.count) + ")", action: {
                 ui.setString(experimentKey, id)
@@ -116,7 +141,7 @@ enum VFDWandLab {
     }
 
     private static func send(_ ctx: VFDContext, _ ui: VFDUIState) {
-        let now = current(ui)
+        let now = current(ctx, ui)
         let step: WandLab.Step = now.experiment.steps[now.index]
         let label: String = "Wand lab " + step.label
         if step.hexes.count == 1 {
@@ -128,7 +153,7 @@ enum VFDWandLab {
 
     /// PREV / NEXT: move (stopping at the ends) and send the step landed on.
     private static func move(_ ctx: VFDContext, _ ui: VFDUIState, _ delta: Int) {
-        let now = current(ui)
+        let now = current(ctx, ui)
         let next: Int = min(max(0, now.index + delta), now.experiment.steps.count - 1)
         ui.setInt(stepKey, next)
         ui.setString(noteKey, "")
@@ -136,7 +161,7 @@ enum VFDWandLab {
     }
 
     private static func record(_ ctx: VFDContext, _ ui: VFDUIState, _ result: String) {
-        let now = current(ui)
+        let now = current(ctx, ui)
         let log: [String: String] = WandLab.record(WandLab.loadLog(), wand: now.wand, experiment: now.experiment.id,
                                                    step: now.index, result: result)
         WandLab.saveLog(log)

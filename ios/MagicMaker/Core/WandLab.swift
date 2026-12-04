@@ -24,6 +24,8 @@ enum WandLab {
         let title: String
         let question: String
         let steps: [Step]
+        /// What bands do with these packets, when it is not simply "ignore" or "play".
+        var bandNote: String? = nil
     }
 
     static let wands: [String] = ["STARLIGHT", "NEW WAND"]
@@ -80,7 +82,7 @@ enum WandLab {
 
     // MARK: Experiments
 
-    static let experiments: [Experiment] = [colours, upperBits, firstDigit, serial, oldForm, shortForms, combined, speed]
+    static let experiments: [Experiment] = [gated, colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed]
 
     static let colours: Experiment = {
         var steps: [Step] = []
@@ -117,7 +119,7 @@ enum WandLab {
                           question: "Only E and F were ever captured. Do the others do anything?", steps: steps)
     }()
 
-    static let serial: Experiment = {
+    static let serial_: Experiment = {
         var steps: [Step] = [
             Step(label: "CONTROL", expect: "RED (THE NORMAL CODE)", hexes: [hex(code: 0xF15)]),
             Step(label: "ALL ZERO", expect: "RED IF THE FIXED BYTES DO NOT MATTER",
@@ -176,9 +178,124 @@ enum WandLab {
             Step(label: "ON THEN OFF", expect: "RED, THEN DARK", hexes: [hex(code: 0xF15), hex(code: 0xF1D)]),
         ])
 
-    static func experiment(_ id: String) -> Experiment {
-        for item in experiments where item.id == id { return item }
-        return colours
+    /// A colourful band effect (20 bytes) the experiments below wrap in gates that stop bands.
+    static let showBody: String = "008F4897D00E99D146060F30D04E1FB1"
+
+    private static func effectRecord(_ body: String) -> String {
+        return "E100E9" + String(format: "%02X", body.count / 2) + body
+    }
+
+    /// `showBody` with program bytes put in front of its program (after the two timing bytes).
+    private static func gatedBody(_ gate: String) -> String {
+        return String(showBody.prefix(4)) + gate + String(showBody.dropFirst(4))
+    }
+
+    /// For a wand that reacts to band codes: the same effect behind gates that stop every band
+    /// (checked on the band firmware). If the wand still plays it, that packet is wand-only.
+    static let gated: Experiment = Experiment(
+        id: "gated", title: "Band codes that bands refuse",
+        question: "The wand plays band codes. Does it also obey the gates that stop bands?",
+        steps: [
+            Step(label: "CONTROL", expect: "WAND AND BAND BOTH PLAY THE EFFECT", hexes: ["8301" + effectRecord(showBody)]),
+            Step(label: "TOUCHING ONLY", expect: "WAND PLAYS FROM A DISTANCE? BANDS ONLY PLAY WHEN TOUCHING THE SENDER",
+                 hexes: ["8301CC04000100F5" + effectRecord(showBody)]),
+            Step(label: "ARM'S LENGTH", expect: "WAND PLAYS FROM ACROSS THE ROOM? BANDS ONLY WITHIN ARM'S LENGTH",
+                 hexes: ["8301CC04000100CE" + effectRecord(showBody)]),
+            Step(label: "PARTY GATE 2", expect: "WAND PLAYS? BANDS STAY DARK (WRONG PARTY ID)",
+                 hexes: ["8301" + effectRecord(gatedBody("331234"))]),
+            Step(label: "PARTY GATE 4", expect: "WAND PLAYS? BANDS STAY DARK (WRONG PARTY ID)",
+                 hexes: ["8301" + effectRecord(gatedBody("3212345678"))]),
+        ],
+        bandNote: "BANDS: ONLY THE CONTROL PLAYS")
+
+    // MARK: Starlight wand (its own frame: marker, 00, the wand's serial, one colour byte)
+
+    /// The serial digits of a Starlight frame: what follows the marker and its `00` up to the
+    /// last byte of `hex`, or nil when `hex` has no Starlight marker.
+    static func starlightSerial(of hex: String) -> String? {
+        let h: String = hex.uppercased().filter { (ch: Character) -> Bool in "0123456789ABCDEF".contains(ch) }
+        guard let found = h.range(of: "CF9B") ?? h.range(of: "CF0B") else { return nil }
+        var rest: Substring = h[found.upperBound...]
+        if rest.hasPrefix("00") { rest = rest.dropFirst(2) }
+        if rest.count < 4 || rest.count % 2 != 0 { return nil }
+        return String(rest.dropLast(2))
+    }
+
+    /// A Starlight packet: `8301 <marker> [00] <serial> <last byte>`.
+    static func starlightHex(serial: String, last: Int, marker: String = "CF9B", lead: Bool = true) -> String {
+        return "8301" + marker + (lead ? "00" : "") + serial + String(format: "%02X", last & 0xFF)
+    }
+
+    /// The Starlight experiments for a wand with this serial (from a learned code when there is
+    /// one, else the app's template). `learned` is a code heard from the wand, sent as it was.
+    static func starlightExperiments(serial: String, learned: String?) -> [Experiment] {
+        let red: Int = 0x15
+        let bytes: Int = serial.count / 2
+        // The record length the marker would carry if CF is an ordinary record: 00 + serial + colour.
+        let tlv: String = "CF" + String(format: "%02X", bytes + 2)
+        let tlvNoLead: String = "CF" + String(format: "%02X", bytes + 1)
+        var frames: [Step] = []
+        if let heard = learned {
+            frames.append(Step(label: "AS HEARD", expect: "THE CODE HEARD FROM A WAND, UNCHANGED", hexes: [heard]))
+        }
+        frames.append(Step(label: "CF9B 00 SERIAL", expect: "RED (THE APP'S STARLIGHT FORM)",
+                           hexes: [starlightHex(serial: serial, last: red)]))
+        frames.append(Step(label: tlv + " 00 SERIAL", expect: "RED IF THE SECOND BYTE IS A LENGTH",
+                           hexes: [starlightHex(serial: serial, last: red, marker: tlv)]))
+        frames.append(Step(label: tlvNoLead + " SERIAL", expect: "RED IF THERE IS NO 00 AFTER THE MARKER",
+                           hexes: [starlightHex(serial: serial, last: red, marker: tlvNoLead, lead: false)]))
+        frames.append(Step(label: "CF9B SERIAL", expect: "RED IF THERE IS NO 00 AFTER THE MARKER",
+                           hexes: [starlightHex(serial: serial, last: red, lead: false)]))
+        frames.append(Step(label: "WAKE + CF9B", expect: "RED IF THE WAND NEEDS THE WAKE RECORD FIRST",
+                           hexes: ["8301CC03000100" + String(starlightHex(serial: serial, last: red).dropFirst(4))]))
+        frames.append(Step(label: "WAKE + " + tlv, expect: "RED IF IT NEEDS THE WAKE RECORD AND A LENGTH",
+                           hexes: ["8301CC03000100" + String(starlightHex(serial: serial, last: red, marker: tlv).dropFirst(4))]))
+        frames.append(Step(label: "CF9B + B0", expect: "RED IF THE CODE ENDS IN B0",
+                           hexes: [starlightHex(serial: serial, last: red) + "B0"]))
+        frames.append(Step(label: "NEW WAND FORM", expect: "RED IF IT TAKES NEW WAND CODES", hexes: [hex(code: 0xF15)]))
+
+        var colourSteps: [Step] = []
+        for colour in 0..<32 {
+            colourSteps.append(Step(label: String(format: "%02X", colour), expect: StarlightColors.nameFor(colour).uppercased(),
+                                    hexes: [starlightHex(serial: serial, last: colour)]))
+        }
+        var upperSteps: [Step] = []
+        for upper in 0..<8 {
+            let last: Int = (upper << 5) | red
+            upperSteps.append(Step(label: String(format: "%02X", last), expect: "RED. UPPER " + String(upper) + ": ANY DIFFERENCE?",
+                                   hexes: [starlightHex(serial: serial, last: last)]))
+        }
+        let zeros: String = String(repeating: "0", count: serial.count)
+        let effs: String = String(repeating: "F", count: serial.count)
+        let serialSteps: [Step] = [
+            Step(label: "CONTROL", expect: "RED (THIS WAND'S SERIAL)", hexes: [starlightHex(serial: serial, last: red)]),
+            Step(label: "TEMPLATE SERIAL", expect: "RED IF ANY SERIAL WORKS", hexes: [starlightHex(serial: legacySerial, last: red)]),
+            Step(label: "ALL ZERO", expect: "RED IF THE SERIAL DOES NOT MATTER", hexes: [starlightHex(serial: zeros, last: red)]),
+            Step(label: "ALL F", expect: "RED IF THE SERIAL DOES NOT MATTER", hexes: [starlightHex(serial: effs, last: red)]),
+        ]
+        return [
+            Experiment(id: "sl-frames", title: "Starlight: which framing works",
+                       question: "One red code framed every plausible way. Which ones does the wand take?", steps: frames),
+            Experiment(id: "sl-colours", title: "Starlight: the 32 colours",
+                       question: "Is each colour what the list says?", steps: colourSteps),
+            Experiment(id: "sl-upper", title: "Starlight: bits above the colour",
+                       question: "Same red each time: what do the top three bits change?", steps: upperSteps),
+            Experiment(id: "sl-serial", title: "Starlight: does the serial matter",
+                       question: "Does the wand only take codes with its own serial?", steps: serialSteps),
+        ]
+    }
+
+    /// The experiments offered for a wand (0 Starlight, 1 New Wand).
+    static func experiments(wand: Int, serial: String, learned: String?) -> [Experiment] {
+        if wand == 0 {
+            return starlightExperiments(serial: serial, learned: learned) + [gated]
+        }
+        return [colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed, gated]
+    }
+
+    static func experiment(_ id: String, in list: [Experiment]) -> Experiment {
+        for item in list where item.id == id { return item }
+        return list[0]
     }
 
     // MARK: Log
@@ -210,10 +327,10 @@ enum WandLab {
     }
 
     /// The log as text, one line per recorded step, in experiment order.
-    static func export(_ log: [String: String]) -> String {
+    static func export(_ log: [String: String], serial: String, learned: String?) -> String {
         var lines: [String] = ["WAND LAB RESULTS"]
         for wand in 0..<wands.count {
-            for item in experiments {
+            for item in experiments(wand: wand, serial: serial, learned: learned) {
                 for index in 0..<item.steps.count {
                     guard let result = log[entryKey(wand: wand, experiment: item.id, step: index)] else { continue }
                     let step: Step = item.steps[index]
