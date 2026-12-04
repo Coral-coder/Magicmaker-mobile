@@ -75,7 +75,7 @@ targets:
       # The MAGICBAND+ page scans Disney effect broadcasts on the watch's own radio and decodes them
       # on-device (WatchBandScanner), so the full decoder closure of BandEffectModel.from compiles
       # into the watch alongside the renderer. (The closure was computed from the Core graph; the
-      # Lab/map/log Core files and the dead stored-slot files stay off the watch.)
+      # Lab/map/log Core files stay off the watch.)
       - path: MagicMaker/Core/BandEffectModel.swift
       - path: MagicMaker/Core/BandEffectModelDecode.swift
       - path: MagicMaker/Core/BandFrameGenerator.swift

@@ -92,14 +92,11 @@ jobs:
         run: |
           set -o pipefail
           if ! swiftc -O -swift-version 5 -o /tmp/parity \
-            ios/MagicMaker/Core/Animagictotl.swift \
             ios/MagicMaker/Core/BandEffectModel.swift \
             ios/MagicMaker/Core/BandEffectModelDecode.swift \
             ios/MagicMaker/Core/BandFrameGenerator.swift \
             ios/MagicMaker/Core/BandEngine.swift \
-            ios/MagicMaker/Core/BandFaceSequence.swift \
             ios/MagicMaker/Core/DisneyTlv.swift \
-            ios/MagicMaker/Core/MagicBandSamples.swift \
             ios/MagicMaker/Core/ReceivePipeline.swift \
             ios/MagicMaker/Core/HexUtils.swift \
             ios/MagicMaker/Core/LabPacketBuilder.swift \
