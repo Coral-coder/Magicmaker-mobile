@@ -44,7 +44,9 @@ enum VFDWandScreen: VFDScreen {
         let probeTop: Int = L.contentTop + 40
         let controlsH: Int = VFDWandScreen.drawControls(ctx, ui, st, probe, top: probeTop) - probeTop
         let ctop: Int = L.contentBottom - controlsH
-        if st.newWand {
+        if ui.bool("lab") {
+            VFDWandLab.draw(ctx, ui, fb, top: L.contentTop, bottom: ctop)
+        } else if st.newWand {
             VFDWandScreen.newWandArea(ctx, ui, st, fb, top: L.contentTop, bottom: ctop)
         } else {
             VFDWandScreen.starlightArea(ctx, ui, st, fb, top: L.contentTop, bottom: ctop)
@@ -529,11 +531,17 @@ enum VFDWandScreen: VFDScreen {
         fb.hline(c, top, w, VFDInk.dim)
         var y: Int = top + 4
 
-        // STARLIGHT / NEW WAND
-        let modeSelected: Int? = st.newWand ? 1 : 0
-        y = VFDW.options(fb, L, c, y, w, ["STARLIGHT", "NEW WAND"], selected: modeSelected, name: "mode",
-                         columns: 2, onSelect: { (index: Int) in
-                             VFDWandScreen.setMode(ctx, ui, index == 1)
+        // STARLIGHT / NEW WAND / LAB (the lab shows wand-only experiments above this panel)
+        let lab: Bool = ui.bool("lab")
+        let modeSelected: Int? = lab ? 2 : (st.newWand ? 1 : 0)
+        y = VFDW.options(fb, L, c, y, w, ["STARLIGHT", "NEW WAND", "LAB"], selected: modeSelected, name: "mode",
+                         columns: 3, onSelect: { (index: Int) in
+                             if index == 2 {
+                                 ui.setBool("lab", true)
+                             } else {
+                                 ui.setBool("lab", false)
+                                 VFDWandScreen.setMode(ctx, ui, index == 1)
+                             }
                          })
 
         // Programmable quick button: tap sends it, a long press reprograms it; its Apple Watch

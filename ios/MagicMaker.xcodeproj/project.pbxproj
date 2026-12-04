@@ -177,6 +177,8 @@
 		749F7FA87A87FC6DC68EF018 /* DotBandFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */; };
 		D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62095B257A267AB3EAD46DAF /* RecentTx.swift */; };
 		9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */; };
+		CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6C60447487CF6B74A4E2E4 /* WandLab.swift */; };
+		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -359,6 +361,8 @@
 		AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotBandFaceView.swift; sourceTree = "<group>"; };
 		62095B257A267AB3EAD46DAF /* RecentTx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTx.swift; sourceTree = "<group>"; };
 		584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitRouter.swift; sourceTree = "<group>"; };
+		BF6C60447487CF6B74A4E2E4 /* WandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandLab.swift; sourceTree = "<group>"; };
+		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -421,6 +425,7 @@
 				E05852F20FFF48F6E50703BE /* VFDAutoScreen.swift */,
 				B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */,
 				A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */,
+				7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */,
 			);
 			path = VFD;
 			sourceTree = "<group>";
@@ -493,6 +498,7 @@
 				48C3F0898F8AEB238BB34F12 /* BandDisplay.swift */,
 				62095B257A267AB3EAD46DAF /* RecentTx.swift */,
 				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
+				BF6C60447487CF6B74A4E2E4 /* WandLab.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -874,6 +880,8 @@
 				749F7FA87A87FC6DC68EF018 /* DotBandFaceView.swift in Sources */,
 				D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */,
 				9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */,
+				CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */,
+				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1021,6 +1021,32 @@ do {
     expect(backoff.due(nowMs: 120_500) && !backoff.due(nowMs: 122_000) && backoff.due(nowMs: 122_500), "reset starts over")
 }
 
+// 23. WAND LAB: wand-only codes. Every step is a packet the band engine ignores (except the
+// combined-packet experiment, which must play on the band), within the 27-byte advert limit.
+do {
+    expect(WandLab.hex(code: 0xF15) == "8301CF0B00C020224EAC7807866F15", "the known red code")
+    expect(WandLab.code(digit: 0xE, upper: 4, colour: 0x15) == 0xE95 && WandLab.parseCode("f1d") == 0xF1D && WandLab.parseCode("12345") == nil && WandLab.parseCode("") == nil, "code parts and typed codes")
+    expect(WandLab.describe(code: 0xF15) == "F15 · DIGIT F · UPPER 0 · RED", "a code described")
+    expect(WandLab.flippedBody(0) == "3F20224EAC7807866" && WandLab.flippedBody(7) == "C020224EAC7807796" && WandLab.flippedBody(0).count == 17, "one fixed byte inverted")
+    var ids: Set<String> = []
+    for item in WandLab.experiments {
+        expect(ids.insert(item.id).inserted && !item.steps.isEmpty, "experiment \(item.id) is unique and has steps")
+        for step in item.steps {
+            for hex in step.hexes {
+                expect(hex.hasPrefix("8301") && hex.count % 2 == 0 && (hex.count / 2 - 2) <= 27, "\(item.id) \(step.label): a whole packet within 27 bytes")
+                let wantsBand: Bool = item.id == "combined"
+                expect(WandLab.bandIgnores(hex) != wantsBand, "\(item.id) \(step.label): band \(wantsBand ? "plays" : "ignores") it")
+            }
+        }
+    }
+    expect(WandLab.colours.steps.count == 32 && WandLab.upperBits.steps.count == 16 && WandLab.firstDigit.steps.count == 16, "sweep sizes")
+    var log: [String: String] = WandLab.record([:], wand: 1, experiment: "colours", step: 2, result: " AS EXPECTED ")
+    log = WandLab.record(log, wand: 0, experiment: "old", step: 0, result: "NOTHING")
+    let text: String = WandLab.export(log)
+    expect(text.contains("STARLIGHT | Old Starlight form (CF9B) | CF9B + OLD SERIAL | 8301CF9B00C42922EFD819F22A6215 | NOTHING") && text.contains("NEW WAND | The 32 colours | F02 | 8301CF0B00C020224EAC7807866F02 | AS EXPECTED"), "the log as text")
+    expect(WandLab.record(log, wand: 0, experiment: "old", step: 0, result: "").count == 1, "an empty result clears the entry")
+}
+
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 
