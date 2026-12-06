@@ -178,6 +178,7 @@
 		D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62095B257A267AB3EAD46DAF /* RecentTx.swift */; };
 		9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */; };
 		CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6C60447487CF6B74A4E2E4 /* WandLab.swift */; };
+		A1B2C3D4E5F600112233AA01 /* WandCodeExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */; };
 		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
 /* End PBXBuildFile section */
 
@@ -362,6 +363,7 @@
 		62095B257A267AB3EAD46DAF /* RecentTx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTx.swift; sourceTree = "<group>"; };
 		584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitRouter.swift; sourceTree = "<group>"; };
 		BF6C60447487CF6B74A4E2E4 /* WandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandLab.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandCodeExplorer.swift; sourceTree = "<group>"; };
 		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -499,6 +501,7 @@
 				62095B257A267AB3EAD46DAF /* RecentTx.swift */,
 				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
 				BF6C60447487CF6B74A4E2E4 /* WandLab.swift */,
+				A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -881,6 +884,7 @@
 				D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */,
 				9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */,
 				CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */,
+				A1B2C3D4E5F600112233AA01 /* WandCodeExplorer.swift in Sources */,
 				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
