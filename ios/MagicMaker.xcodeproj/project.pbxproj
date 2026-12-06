@@ -91,6 +91,7 @@
 		AABB0055CCDD2233EEFF4455 /* MdeThemeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABB0066CCDD2233EEFF4455 /* MdeThemeCatalog.swift */; };
 		B6A97F408F403C26FB276399 /* PacketPatterns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 010D54AEFEDAF45A7708C89F /* PacketPatterns.swift */; };
 		C5C229718F3284FD0D5B7EBA /* BleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */; };
+		A1B2C3D4E5F600112233BB01 /* BackgroundAudioKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */; };
 		D8EEC22124CF91483BC66929 /* AppViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57497AC2B0AB09D609071290 /* AppViewModel.swift */; };
 		DA53F758A231F40FB5C1E043 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C870FCFC0BAC29CCD65CAC5F /* ContentView.swift */; };
 		E3CE91BD6A2B8E29DC99E3BE /* AndroidRemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */; };
@@ -283,6 +284,7 @@
 		3CC59911D43C3D35D2EDAD60 /* MagicClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicClassifier.swift; sourceTree = "<group>"; };
 		3E37DEFFC05D2AC1FAC1C8F2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleCoordinator.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundAudioKeepAlive.swift; sourceTree = "<group>"; };
 		57497AC2B0AB09D609071290 /* AppViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppViewModel.swift; sourceTree = "<group>"; };
 		6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidRemoteClient.swift; sourceTree = "<group>"; };
 		F1E2D3C4B5A6978865544332 /* AndroidRemoteCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidRemoteCatalog.swift; sourceTree = "<group>"; };
@@ -512,6 +514,7 @@
 				6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */,
 				F1E2D3C4B5A6978865544332 /* AndroidRemoteCatalog.swift */,
 				BBF319C3D2D6BF86B6762B38 /* AndroidWifiRelayClient.swift */,
+				A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */,
 				DBAD0117D0BA807379D558E4 /* BleCentral.swift */,
 				4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */,
 				80DCA85662293F249743351C /* BleTransmitter.swift */,
@@ -807,6 +810,7 @@
 				D8EEC22124CF91483BC66929 /* AppViewModel.swift in Sources */,
 				4C8ABE2D1614482EE2406DFE /* BleCentral.swift in Sources */,
 				C5C229718F3284FD0D5B7EBA /* BleCoordinator.swift in Sources */,
+				A1B2C3D4E5F600112233BB01 /* BackgroundAudioKeepAlive.swift in Sources */,
 				91791A5B2D195121B1A97B4B /* BleTransmitter.swift in Sources */,
 				DA53F758A231F40FB5C1E043 /* ContentView.swift in Sources */,
 				A9B8C7D6E5F403020100FFEE /* LaunchBootstrapView.swift in Sources */,
@@ -1017,7 +1021,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 71;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1105,7 +1109,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 71;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1118,7 +1122,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 71;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -1150,7 +1154,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 71;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
