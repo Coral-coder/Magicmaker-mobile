@@ -31,7 +31,7 @@ name: iOS TestFlight
 
 on:
   push:
-    branches: [main]
+    branches: [main, xcode-27-runner]
     tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
