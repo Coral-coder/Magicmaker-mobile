@@ -66,6 +66,7 @@
 		EF03FB96C9537133CC97CC95 /* SessionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */; };
 		CB4D2B69F079BDA1F75AF900 /* LabPacketTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777143C288CEE2E8F408CF2C /* LabPacketTools.swift */; };
 		A8752C66B23E20A10189C17E /* StarlightColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89015FFEB8C47C7060397C7 /* StarlightColors.swift */; };
+		CAFECAFECAFECAFE0000CF11 /* CustomWandCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */; };
 		77446AC1EA21D5896416EEFA /* DisneyTlv.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */; };
 		0051E14CCE3250E47ED71C12 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E37DEFFC05D2AC1FAC1C8F2 /* Assets.xcassets */; };
 		067642A8DF0AA15C500A67B2 /* AndroidWifiRelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBF319C3D2D6BF86B6762B38 /* AndroidWifiRelayClient.swift */; };
@@ -128,6 +129,7 @@
 		8FA907B4B326E79FF4C010D3 /* PacketBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABB0022CCDD2233EEFF4455 /* PacketBuilder.swift */; };
 		43CD9047BF78A04537849E1A /* PresetCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DE2091CB8C5ACAEC915DF23 /* PresetCatalog.swift */; };
 		2B28CCB47234377A9602545C /* StarlightColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89015FFEB8C47C7060397C7 /* StarlightColors.swift */; };
+		CAFECAFECAFECAFE0000CF12 /* CustomWandCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */; };
 		DCCED28057E7BC61422EBA2B /* StarlightSerial.swift in Sources */ = {isa = PBXBuildFile; fileRef = C365CE46A5482E7EB62D3AA6 /* StarlightSerial.swift */; };
 		44C17FEA352D877E9FAE2643 /* BandEffectModelDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44B390ED226039DD7F86FDD7 /* BandEffectModelDecode.swift */; };
 		19966754D14D28C5BE8900D3 /* WatchBandScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F4766C28286334D6F0BB8F /* WatchBandScanner.swift */; };
@@ -265,6 +267,7 @@
 		6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLog.swift; sourceTree = "<group>"; };
 		777143C288CEE2E8F408CF2C /* LabPacketTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabPacketTools.swift; sourceTree = "<group>"; };
 		B89015FFEB8C47C7060397C7 /* StarlightColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlightColors.swift; sourceTree = "<group>"; };
+		CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWandCatalog.swift; sourceTree = "<group>"; };
 		2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisneyTlv.swift; sourceTree = "<group>"; };
 		010D54AEFEDAF45A7708C89F /* PacketPatterns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketPatterns.swift; sourceTree = "<group>"; };
 		0718293A4B5C6D7E8FB011 /* PairingQRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScannerView.swift; sourceTree = "<group>"; };
@@ -455,6 +458,7 @@
 				6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */,
 				777143C288CEE2E8F408CF2C /* LabPacketTools.swift */,
 				B89015FFEB8C47C7060397C7 /* StarlightColors.swift */,
+				CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */,
 				2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */,
 				35812CDFB538AD038EA5AC98 /* HexUtils.swift */,
 				3CC59911D43C3D35D2EDAD60 /* MagicClassifier.swift */,
@@ -799,6 +803,7 @@
 				EF03FB96C9537133CC97CC95 /* SessionLog.swift in Sources */,
 				CB4D2B69F079BDA1F75AF900 /* LabPacketTools.swift in Sources */,
 				A8752C66B23E20A10189C17E /* StarlightColors.swift in Sources */,
+				CAFECAFECAFECAFE0000CF11 /* CustomWandCatalog.swift in Sources */,
 				77446AC1EA21D5896416EEFA /* DisneyTlv.swift in Sources */,
 				F664819506FB77F20D176969 /* AndroidRelayGattClient.swift in Sources */,
 				E3CE91BD6A2B8E29DC99E3BE /* AndroidRemoteClient.swift in Sources */,
@@ -907,6 +912,7 @@
 				8FA907B4B326E79FF4C010D3 /* PacketBuilder.swift in Sources */,
 				43CD9047BF78A04537849E1A /* PresetCatalog.swift in Sources */,
 				2B28CCB47234377A9602545C /* StarlightColors.swift in Sources */,
+				CAFECAFECAFECAFE0000CF12 /* CustomWandCatalog.swift in Sources */,
 				DCCED28057E7BC61422EBA2B /* StarlightSerial.swift in Sources */,
 				44C17FEA352D877E9FAE2643 /* BandEffectModelDecode.swift in Sources */,
 				19966754D14D28C5BE8900D3 /* WatchBandScanner.swift in Sources */,
