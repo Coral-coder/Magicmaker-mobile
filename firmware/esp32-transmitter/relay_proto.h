@@ -32,6 +32,9 @@ static const uint16_t RELAY_RAW_DEFAULT_MS  = 500;    // raw_burst without durat
 static const uint16_t RELAY_MBLE_DEFAULT_MS = 5000;   // mble_tap without durationMs
 static const uint32_t RELAY_LOOP_MIN_MS     = 500;    // set_tx_loop / set_starlight_loop intervalMs
 static const uint32_t RELAY_LOOP_MAX_MS     = 60000;
+static const uint8_t  RELAY_PLAYLIST_MAX    = 100;    // set_playlist: steps the chip holds (app limit)
+static const uint32_t RELAY_PL_STEP_MIN_MS  = 500;    // playlist_step "ms": time until the next step
+static const uint32_t RELAY_PL_STEP_MAX_MS  = 600000; //   (app's max entry time, 600 s)
 static const uint16_t RELAY_WAKE_MIN_MS     = 100;    // set_wakeup_preamble
 static const uint16_t RELAY_WAKE_MAX_MS     = 3000;
 static const uint16_t RELAY_WAKE_ABSENT_MS  = 520;    //   value used when "ms" is missing
@@ -361,6 +364,8 @@ enum RelayAction : uint8_t {
   RELAY_ACT_KEEP_AWAKE,
   RELAY_ACT_TX_LOOP,
   RELAY_ACT_WAND_LOOP,
+  RELAY_ACT_PLAYLIST,         // set_playlist: enabled/loop/total (begins or stops a chip-side playlist)
+  RELAY_ACT_PLAYLIST_STEP,    // playlist_step: one step (seq, hex, ms, label) of the playlist being staged
   RELAY_ACT_PREAMBLE,
   RELAY_ACT_COMMAND_BURST,
   RELAY_ACT_STARLIGHT_BURST,
@@ -405,6 +410,10 @@ static const RelayActionName RELAY_ACTIONS[] = {
     {"repeat_tx", RELAY_ACT_TX_LOOP},
     {"set_starlight_loop", RELAY_ACT_WAND_LOOP},
     {"wand_loop", RELAY_ACT_WAND_LOOP},
+    {"set_playlist", RELAY_ACT_PLAYLIST},
+    {"playlist", RELAY_ACT_PLAYLIST},
+    {"playlist_step", RELAY_ACT_PLAYLIST_STEP},
+    {"playlist_add", RELAY_ACT_PLAYLIST_STEP},
     {"set_wakeup_preamble", RELAY_ACT_PREAMBLE},
     {"preamble", RELAY_ACT_PREAMBLE},
     {"set_command_burst", RELAY_ACT_COMMAND_BURST},
@@ -485,6 +494,8 @@ enum RelayCmdType : uint8_t {
   RELAY_CMD_KEEP_AWAKE,      // en; bytes when RELAY_CMDF_PACKET
   RELAY_CMD_TX_LOOP,         // en; bytes / label / interval when flagged
   RELAY_CMD_WAND_LOOP,
+  RELAY_CMD_PLAYLIST_BEGIN,  // en; interval = step count (total); RELAY_CMDF_LOOP = start over at the end
+  RELAY_CMD_PLAYLIST_STEP,   // bytes / label = this step's packet; ms = seq (0-based); interval = time to the next step
   RELAY_CMD_SET_WAKE,        // ms
   RELAY_CMD_SET_CMD,         // ms
   RELAY_CMD_SET_STAR,        // ms
@@ -502,6 +513,7 @@ enum : uint8_t {
   RELAY_CMDF_LABEL    = 2,   // label given
   RELAY_CMDF_INTERVAL = 4,   // interval given
   RELAY_CMDF_REPLAY   = 8,   // raw_burst: waits behind a raw_burst on air instead of preempting it
+  RELAY_CMDF_LOOP     = 16,  // set_playlist: start the playlist over when the last step has played
 };
 
 struct ChipCmd {
@@ -665,6 +677,46 @@ static inline bool relayParseCommand(const char* s, size_t n, const RelayShadow&
       if (c.en && !(c.flags & RELAY_CMDF_PACKET) && !known) {
         relayReplyError(r, "no packet");
         return false;
+      }
+      return true;
+    }
+
+    case RELAY_ACT_PLAYLIST: {
+      // Begin (or stop) a chip-side playlist. The steps follow as playlist_step commands; the chip
+      // starts cycling once it has all `total` of them. The iPhone is the authority and pushes the
+      // whole playlist on every link, so it lives in RAM only (no flash), like the loops.
+      c.type = RELAY_CMD_PLAYLIST_BEGIN;
+      c.en = relayBoolParam(s, n, "enabled", false);
+      if (relayBoolParam(s, n, "loop", true)) c.flags |= RELAY_CMDF_LOOP;
+      if (c.en) {
+        int32_t total;
+        if (!relayJsonInt(s, n, relayJsonFind(s, n, "total"), &total) || total < 1) {
+          relayReplyError(r, "bad total");
+          return false;
+        }
+        if (total > RELAY_PLAYLIST_MAX) {
+          relayReplyError(r, "too many");
+          return false;
+        }
+        c.interval = (uint32_t)total;
+      }
+      return true;
+    }
+
+    case RELAY_ACT_PLAYLIST_STEP: {
+      // One step of the playlist being staged. seq rides in `ms` (0..99), the step's time to the
+      // next one in `interval` (up to 600 s, past a uint16). loop() appends it in order.
+      h = relayHexParam(s, n, "hex", c.bytes, &c.len, &present);
+      if (h != RELAY_HEX_OK) return relayHexError(r, h);
+      c.type = RELAY_CMD_PLAYLIST_STEP;
+      c.flags = RELAY_CMDF_PACKET;
+      c.ms = (uint16_t)relayClamp(relayIntParam(s, n, "seq", 0), 0, RELAY_PLAYLIST_MAX - 1);
+      c.interval = (uint32_t)relayClamp(relayIntParam(s, n, "ms", (int32_t)RELAY_PL_STEP_MIN_MS),
+                                        (int32_t)RELAY_PL_STEP_MIN_MS, (int32_t)RELAY_PL_STEP_MAX_MS);
+      char raw[96];
+      if (relayJsonString(s, n, relayJsonFind(s, n, "label"), raw, sizeof(raw), nullptr)) {
+        relaySanitizeLabel(raw, c.label);
+        c.flags |= RELAY_CMDF_LABEL;
       }
       return true;
     }
@@ -843,7 +895,7 @@ static inline bool relayParseTransmitWrite(const char* s, size_t n, ChipCmd& c) 
 // no phone could link for several boots). On: no key ("btSleep").
 enum : uint8_t { RELAY_RSOFF_NONE = 0, RELAY_RSOFF_USER = 1, RELAY_RSOFF_AUTO = 2 };
 
-enum RelayProgram : uint8_t { RELAY_PROG_NONE = 0, RELAY_PROG_KEEP_AWAKE, RELAY_PROG_TX_LOOP, RELAY_PROG_WAND_LOOP };
+enum RelayProgram : uint8_t { RELAY_PROG_NONE = 0, RELAY_PROG_KEEP_AWAKE, RELAY_PROG_TX_LOOP, RELAY_PROG_WAND_LOOP, RELAY_PROG_PLAYLIST };
 
 // Everything a STATUS read reports, copied out of loop() under a lock (plain data only).
 struct RelaySnapshot {
@@ -860,9 +912,12 @@ struct RelaySnapshot {
   bool     charging;
   bool     batLow;       // the low-battery warning stage (with the battery keys, only when true)
   int16_t  cutMv;        // low-battery cutoff: 0 = off, 3200 / 3300 / 3400; < 0: no key (no battery reader)
-  uint8_t  len;          // the running program's packet (keep-awake ping or loop packet)
+  uint8_t  len;          // the running program's packet (keep-awake ping, loop packet, playlist step)
   uint8_t  bytes[RELAY_PACKET_MAX];
-  char     label[RELAY_LABEL_MAX + 1];  // the running loop's label ("" = none)
+  char     label[RELAY_LABEL_MAX + 1];  // the running loop's / playlist step's label ("" = none)
+  uint8_t  plCount;      // playlist (RELAY_PROG_PLAYLIST): number of steps
+  uint8_t  plIndex;      // playlist: the step playing now
+  bool     plLoop;       // playlist: starts over at the end
   bool     btSleep;      // diagnostic: BLE modem sleep is on (btsleep.h)
   uint8_t  radioSleepOff; // diagnostic: why the modem-sleep setting is OFF (RELAY_RSOFF_*); 0 = no key
   uint32_t advMaxUs;     // diagnostic: longest advertising restart, us (0: no key; MM_DEBUG_TIMING)
@@ -967,6 +1022,11 @@ static inline size_t relayFormatStatus(const RelaySnapshot& s, const RelayReply&
   } else if (s.program == RELAY_PROG_WAND_LOOP) {
     relayPutBoolKey(o, "starlightLoopEnabled", true);
     relayPutIntKey(o, "starlightIntervalMs", (int32_t)s.intervalMs);
+  } else if (s.program == RELAY_PROG_PLAYLIST) {
+    relayPutBoolKey(o, "playlistEnabled", true);
+    relayPutIntKey(o, "playlistCount", s.plCount);
+    relayPutIntKey(o, "playlistIndex", s.plIndex);
+    relayPutBoolKey(o, "playlistLoop", s.plLoop);
   }
   relayPutIntKey(o, "wakeupPreambleMs", s.wakeMs);
   relayPutIntKey(o, "commandBurstMs", s.cmdMs);
@@ -997,6 +1057,9 @@ static inline size_t relayFormatStatus(const RelaySnapshot& s, const RelayReply&
   } else if (s.program == RELAY_PROG_WAND_LOOP) {
     hexKey = "starlightLoopHex";
     labelKey = "starlightLoopLabel";
+  } else if (s.program == RELAY_PROG_PLAYLIST) {
+    hexKey = "playlistHex";
+    labelKey = "playlistLabel";
   }
   if (hexKey && s.len > 0) {
     size_t labelLen = 0;
