@@ -62,6 +62,14 @@ struct AndroidRemoteStatus: Equatable {
     var keepAwakeHex: String? = nil
     var txLoopHex: String? = nil
     var starlightLoopHex: String? = nil
+    // The chip-side playlist (ESP32 firmware running the playlist itself); nil/false from older
+    // firmware and from Android.
+    var playlistEnabled = false
+    var playlistCount = 0
+    var playlistIndex = -1
+    var playlistLoop = false
+    var playlistHex: String? = nil
+    var playlistLabel = ""
 
     static func parse(_ json: [String: Any]) -> AndroidRemoteStatus {
         var s = AndroidRemoteStatus()
@@ -114,6 +122,12 @@ struct AndroidRemoteStatus: Equatable {
         s.keepAwakeHex = json["keepAwakeHex"] as? String
         s.txLoopHex = json["txLoopHex"] as? String
         s.starlightLoopHex = json["starlightLoopHex"] as? String
+        s.playlistEnabled = json["playlistEnabled"] as? Bool ?? false
+        s.playlistCount = json["playlistCount"] as? Int ?? 0
+        s.playlistIndex = json["playlistIndex"] as? Int ?? -1
+        s.playlistLoop = json["playlistLoop"] as? Bool ?? false
+        s.playlistHex = json["playlistHex"] as? String
+        s.playlistLabel = json["playlistLabel"] as? String ?? ""
         return s
     }
 }

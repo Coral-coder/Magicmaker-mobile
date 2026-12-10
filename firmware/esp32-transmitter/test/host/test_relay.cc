@@ -750,6 +750,141 @@ void testSyncStatusFormat() {
   CHECK_MSG(wv["ok"].asBool() && wv["sync"]["full"].asInt() == 1, std::string(buf, n));
 }
 
+// ---- set_playlist / playlist_step: the chip-side playlist ----------------------------------
+// Two wand packets (CF 0B => RELAY_KIND_WAND, so a plain starMs burst with no band wake).
+static const char* const PL_HEX_A = "8301CF0B00C020224EAC7807866AAA";
+static const char* const PL_HEX_B = "8301CF0B00C020224EAC7807866BBB";
+
+void testPlaylistParse() {
+  // Begin: enabled + loop + total.
+  Parsed b = cmd("{\"action\":\"set_playlist\",\"enabled\":true,\"loop\":true,\"total\":3}");
+  CHECK(b.queued && b.c.type == RELAY_CMD_PLAYLIST_BEGIN && b.c.en && (b.c.flags & RELAY_CMDF_LOOP) &&
+        b.c.interval == 3);
+  // loop defaults to true; loop:false clears it.
+  Parsed bn = cmd("{\"action\":\"set_playlist\",\"enabled\":true,\"loop\":false,\"total\":1}");
+  CHECK(bn.queued && bn.c.en && !(bn.c.flags & RELAY_CMDF_LOOP));
+  Parsed bd = cmd("{\"action\":\"set_playlist\",\"enabled\":true,\"total\":1}");
+  CHECK(bd.queued && (bd.c.flags & RELAY_CMDF_LOOP));
+  // Disable needs no total.
+  Parsed off = cmd("{\"action\":\"set_playlist\",\"enabled\":false}");
+  CHECK(off.queued && off.c.type == RELAY_CMD_PLAYLIST_BEGIN && !off.c.en);
+  // Bad / missing / oversized total.
+  CHECK(isError(cmd("{\"action\":\"set_playlist\",\"enabled\":true}"), "bad total"));
+  CHECK(isError(cmd("{\"action\":\"set_playlist\",\"enabled\":true,\"total\":0}"), "bad total"));
+  CHECK(isError(cmd("{\"action\":\"set_playlist\",\"enabled\":true,\"total\":101}"), "too many"));
+
+  // Step: seq rides in ms, the step time in interval, the packet in bytes.
+  Parsed s = cmd(std::string("{\"action\":\"playlist_step\",\"seq\":2,\"hex\":\"") + PL_HEX_A +
+                 "\",\"ms\":1500,\"label\":\"Castle\"}");
+  CHECK(s.queued && s.c.type == RELAY_CMD_PLAYLIST_STEP && s.c.ms == 2 && s.c.interval == 1500 &&
+        (s.c.flags & RELAY_CMDF_LABEL) && std::strcmp(s.c.label, "Castle") == 0 && s.c.len == 15);
+  // Step time clamps to [500, 600000].
+  CHECK(cmd(std::string("{\"action\":\"playlist_step\",\"seq\":0,\"hex\":\"") + PL_HEX_A + "\",\"ms\":1}").c.interval ==
+        RELAY_PL_STEP_MIN_MS);
+  CHECK(cmd(std::string("{\"action\":\"playlist_step\",\"seq\":0,\"hex\":\"") + PL_HEX_A +
+            "\",\"ms\":9999999}").c.interval == RELAY_PL_STEP_MAX_MS);
+  // playlist_add is an alias for a step.
+  CHECK(cmd(std::string("{\"action\":\"playlist_add\",\"seq\":0,\"hex\":\"") + PL_HEX_A + "\",\"ms\":800}").c.type ==
+        RELAY_CMD_PLAYLIST_STEP);
+}
+
+void testPlaylistEngine() {
+  RelaySettings set;
+  std::memset(&set, 0, sizeof(set));
+  set.wakeMs = 500;
+  set.cmdMs = 500;
+  set.starMs = 500;   // each wand step bursts for 500 ms
+  set.pingMs = 500;
+  RelayEngine e;
+  e.begin(set, 3000);
+
+  auto send = [&](const std::string& j, uint32_t now) {
+    Parsed p = cmd(j);
+    CHECK_MSG(p.queued, j);
+    e.apply(p.c, now);
+    return p;
+  };
+  auto beginJson = [](bool loop, int total) {
+    return std::string("{\"action\":\"set_playlist\",\"enabled\":true,\"loop\":") +
+           (loop ? "true" : "false") + ",\"total\":" + std::to_string(total) + "}";
+  };
+  auto stepJson = [](int seq, const char* hex, int ms, const char* label) {
+    return std::string("{\"action\":\"playlist_step\",\"seq\":") + std::to_string(seq) + ",\"hex\":\"" +
+           hex + "\",\"ms\":" + std::to_string(ms) + ",\"label\":\"" + label + "\"}";
+  };
+  uint8_t len = 0;
+  const uint8_t* air = nullptr;
+
+  // --- Two steps, no loop: play A, wait 1000, play B, wait 2000, stop. ---
+  send(beginJson(false, 2), 0);
+  CHECK(e.plStaging && e.plTotal == 2 && e.plCount == 0 && e.program == RELAY_PROG_NONE);
+  Parsed a = send(stepJson(0, PL_HEX_A, 1000, "A"), 0);
+  CHECK(e.plStaging && e.plStaged == 1 && e.plCount == 0 && e.program == RELAY_PROG_NONE);  // not committed yet
+  Parsed bb = send(stepJson(1, PL_HEX_B, 2000, "B"), 0);
+  CHECK(!e.plStaging && e.plCount == 2 && e.plIndex == 0 && e.program == RELAY_PROG_PLAYLIST && e.nextDue == 0);
+
+  e.service(0);  // first step due now
+  air = e.airBytes(&len);
+  CHECK(e.job.type == RELAY_JOB_NORMAL && e.job.loopOf == RELAY_PROG_PLAYLIST && len == a.c.len &&
+        air && std::memcmp(air, a.c.bytes, len) == 0);
+
+  e.service(500);  // step A's 500 ms burst ends -> wait step A's 1000 ms, advance to B
+  CHECK(e.job.type == RELAY_JOB_NONE && e.plIndex == 1 && e.nextDue == 1500 && e.msUntilDue(500) == 1000);
+  e.service(1000);
+  CHECK(e.job.type == RELAY_JOB_NONE);  // still waiting
+
+  e.service(1500);  // step B due
+  air = e.airBytes(&len);
+  CHECK(e.job.type == RELAY_JOB_NORMAL && len == bb.c.len && air && std::memcmp(air, bb.c.bytes, len) == 0);
+  e.service(2000);  // B's burst ends -> last step, no loop -> stop
+  CHECK(e.job.type == RELAY_JOB_NONE && e.program == RELAY_PROG_NONE && e.msUntilDue(2000) == RELAY_NO_DEADLINE);
+
+  // --- Looping playlist wraps at the end. ---
+  e.begin(set, 3000);
+  send(beginJson(true, 2), 0);
+  send(stepJson(0, PL_HEX_A, 1000, "A"), 0);
+  send(stepJson(1, PL_HEX_B, 1000, "B"), 0);
+  CHECK(e.program == RELAY_PROG_PLAYLIST && e.plLoop);
+  e.service(0);    e.service(500);   // A played, index -> 1
+  e.service(1500); e.service(2000);  // B played, loop -> index 0, still PLAYLIST
+  CHECK(e.program == RELAY_PROG_PLAYLIST && e.plIndex == 0 && e.nextDue == 3000);
+
+  // Status reflects the running step.
+  RelaySnapshot s;
+  e.service(3000);  // A on air again (index 0)
+  e.snapshot(s);
+  jmini::Value v = parsed(status(s, okReply(), noLink(), 10, "ESP32"));
+  CHECK(v["playlistEnabled"].asBool() && v["playlistCount"].asInt() == 2 && v["playlistIndex"].asInt() == 0 &&
+        v["playlistLoop"].asBool() && v["playlistHex"].asStr().size() == 30 && v["playlistLabel"].asStr() == "A");
+
+  // --- A manual send preempts the step and the same step replays after it (no advance). ---
+  e.service(3500);  // A's burst over -> wait, index -> 1, nextDue 4500
+  CHECK(e.plIndex == 1 && e.nextDue == 4500);
+  e.service(4500);  // B on air
+  CHECK(e.job.type == RELAY_JOB_NORMAL && e.plIndex == 1);
+  send(std::string("{\"action\":\"transmit\",\"hex\":\"") + PL_HEX_A + "\"}", 4600);  // manual TX preempts B
+  CHECK(e.loopRearm && e.job.loopOf == RELAY_PROG_NONE);
+  e.service(5100);  // manual send ends -> B re-armed, index still 1
+  CHECK(e.job.type == RELAY_JOB_NONE && e.plIndex == 1 && !e.loopRearm);
+
+  // --- Starting keep-awake or a loop mid-staging drops the half-built playlist. ---
+  e.begin(set, 3000);
+  send(beginJson(false, 3), 0);
+  send(stepJson(0, PL_HEX_A, 1000, "A"), 0);
+  CHECK(e.plStaging && e.plStaged == 1);
+  send("{\"action\":\"keep_awake\",\"enabled\":true}", 0);
+  CHECK(!e.plStaging && e.program == RELAY_PROG_KEEP_AWAKE);
+  send(stepJson(1, PL_HEX_B, 1000, "B"), 0);  // ignored: no staging in effect
+  CHECK(e.program == RELAY_PROG_KEEP_AWAKE && e.plCount == 0);
+
+  // --- An out-of-order step aborts staging (nothing commits). ---
+  e.begin(set, 3000);
+  send(beginJson(false, 3), 0);
+  send(stepJson(0, PL_HEX_A, 1000, "A"), 0);
+  send(stepJson(2, PL_HEX_B, 1000, "C"), 0);  // seq 2 when 1 was expected
+  CHECK(!e.plStaging && e.plCount == 0 && e.program == RELAY_PROG_NONE);
+}
+
 int main() {
   testPowerOff();
   testSetCutoff();
@@ -761,6 +896,8 @@ int main() {
   testStatusExample();
   testStatusKeys();
   testEngineSnapshot();
+  testPlaylistParse();
+  testPlaylistEngine();
   testStatusLimits();
   testSyncActions();
   testSyncStatusFormat();

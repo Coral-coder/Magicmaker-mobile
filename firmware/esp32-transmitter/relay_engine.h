@@ -75,6 +75,22 @@ struct RelayEngine {
   RelayJob  job;
   RelayLoop txLoop;
   RelayLoop wandLoop;
+  // The chip-side playlist: a list of steps, each played once in turn for its own time, then the
+  // next. RAM only like the loops (the iPhone re-pushes it on every link). Steps arrive as
+  // playlist_step commands and are staged until all `plTotal` are in, then committed and started.
+  struct RelayPlStep {
+    uint8_t  len;
+    uint8_t  bytes[RELAY_PACKET_MAX];
+    uint32_t ms;    // time until the next step, from the end of this step's burst
+    char     label[RELAY_LABEL_MAX + 1];
+  };
+  RelayPlStep plSteps[RELAY_PLAYLIST_MAX];
+  uint8_t   plCount;    // committed steps (the running playlist)
+  uint8_t   plIndex;    // the step playing now
+  bool      plLoop;     // start over at the end
+  bool      plStaging;  // a set_playlist begin is being filled by playlist_step commands
+  uint8_t   plStaged;   // steps appended so far while staging
+  uint8_t   plTotal;    // steps expected before the playlist commits and starts
   uint8_t   keepLen;  // keep-awake packet
   uint8_t   keepBytes[RELAY_PACKET_MAX];
   uint8_t   wakeLen;  // band wake ping
@@ -99,9 +115,23 @@ struct RelayEngine {
   }
 
   bool loopRunning() const { return program == RELAY_PROG_TX_LOOP || program == RELAY_PROG_WAND_LOOP; }
+  bool playlistRunning() const { return program == RELAY_PROG_PLAYLIST; }
+  // A program that fires one burst, then waits, then the next: the loops and the playlist.
+  bool burstProgram() const { return loopRunning() || playlistRunning(); }
   RelayLoop& loopFor(uint8_t prog) { return prog == RELAY_PROG_TX_LOOP ? txLoop : wandLoop; }
   const RelayLoop& loopFor(uint8_t prog) const { return prog == RELAY_PROG_TX_LOOP ? txLoop : wandLoop; }
   bool timedJob() const { return job.type == RELAY_JOB_NORMAL || job.type == RELAY_JOB_RAW; }
+
+  // The playlist moves to the next step after one plays; at the end it starts over or stops.
+  void advancePlaylist() {
+    const uint8_t next = (uint8_t)(plIndex + 1);
+    if (next >= plCount) {
+      if (plLoop) plIndex = 0;
+      else program = RELAY_PROG_NONE;  // played to the end once: stop
+    } else {
+      plIndex = next;
+    }
+  }
 
   // The running loop's interval (0 when no loop runs).
   uint32_t loopIntervalMs() const { return loopRunning() ? loopFor(program).intervalMs : 0; }
@@ -177,6 +207,14 @@ struct RelayEngine {
   }
 
   void startLoopBurst(uint32_t now) {
+    if (program == RELAY_PROG_PLAYLIST) {
+      if (plCount == 0 || plIndex >= plCount || plSteps[plIndex].len == 0) {
+        program = RELAY_PROG_NONE;
+        return;
+      }
+      startNormal(plSteps[plIndex].bytes, plSteps[plIndex].len, 0, RELAY_PROG_PLAYLIST, now);
+      return;
+    }
     const RelayLoop& l = loopFor(program);
     if (l.len == 0) {  // never: enabling a loop needs a packet
       program = RELAY_PROG_NONE;
@@ -197,6 +235,19 @@ struct RelayEngine {
     }
     if (program == RELAY_PROG_KEEP_AWAKE) {
       startStream(now);
+      return;
+    }
+    if (program == RELAY_PROG_PLAYLIST) {
+      const uint32_t stepMs = (plCount && plIndex < plCount) ? plSteps[plIndex].ms : 0;
+      if (endedLoop == RELAY_PROG_PLAYLIST) {
+        // The step played out: hold its time, then move to the next (or stop / start over).
+        nextDue = now + stepMs;
+        advancePlaylist();
+      } else if (loopRearm) {
+        // A manual job cut this step short: replay the same step one step-time later.
+        nextDue = now + stepMs;
+      }
+      loopRearm = false;
       return;
     }
     if (loopRunning()) {
@@ -227,6 +278,46 @@ struct RelayEngine {
         }
         break;
 
+      case RELAY_CMD_PLAYLIST_BEGIN:
+        if (c.en) {
+          // A new playlist is coming in step by step. Stop any playlist running now (its burst on
+          // air finishes); stage the incoming steps from index 0; commit when all are in.
+          if (program == RELAY_PROG_PLAYLIST) program = RELAY_PROG_NONE;
+          plTotal = c.interval > RELAY_PLAYLIST_MAX ? RELAY_PLAYLIST_MAX : (uint8_t)c.interval;
+          plLoop = (c.flags & RELAY_CMDF_LOOP) != 0;
+          plStaged = 0;
+          plCount = 0;
+          plStaging = plTotal > 0;
+        } else {
+          plStaging = false;
+          if (program == RELAY_PROG_PLAYLIST) program = RELAY_PROG_NONE;  // burst on air finishes
+        }
+        break;
+
+      case RELAY_CMD_PLAYLIST_STEP: {
+        if (!plStaging) break;                 // no begin in effect
+        const uint8_t seq = (uint8_t)c.ms;     // 0-based step index
+        if (seq != plStaged || plStaged >= plTotal) { plStaging = false; break; }  // out of order
+        RelayPlStep& st = plSteps[plStaged];
+        st.len = c.len;
+        memcpy(st.bytes, c.bytes, c.len);
+        st.ms = c.interval;                    // gap until the next step
+        if (c.flags & RELAY_CMDF_LABEL) memcpy(st.label, c.label, sizeof(st.label));
+        else st.label[0] = '\0';
+        plStaged++;
+        if (plStaged == plTotal) {             // all steps in: commit and start
+          plCount = plStaged;
+          plIndex = 0;
+          plStaging = false;
+          if (job.type == RELAY_JOB_STREAM) job.type = RELAY_JOB_NONE;  // keep-awake stops
+          program = RELAY_PROG_PLAYLIST;
+          nextDue = now;                        // first step as soon as the air is free
+          loopRearm = false;
+          job.loopOf = RELAY_PROG_NONE;         // a burst on air finishes without being re-armed
+        }
+        break;
+      }
+
       case RELAY_CMD_KEEP_AWAKE:
         if (c.flags & RELAY_CMDF_PACKET) {
           const bool changed = c.len != keepLen || memcmp(c.bytes, keepBytes, c.len) != 0;
@@ -235,6 +326,7 @@ struct RelayEngine {
           if (changed && job.type == RELAY_JOB_STREAM) startStream(now);  // restart with the new bytes
         }
         if (c.en) {
+          plStaging = false;  // a new program takes over: drop any half-staged playlist
           program = RELAY_PROG_KEEP_AWAKE;  // a loop burst on air finishes, then the stream starts
           loopRearm = false;
           if (job.type == RELAY_JOB_NONE) startStream(now);
@@ -257,6 +349,7 @@ struct RelayEngine {
         if (c.flags & RELAY_CMDF_INTERVAL) l.intervalMs = c.interval;
         if (c.en) {
           if (l.len == 0) break;
+          plStaging = false;  // a new program takes over: drop any half-staged playlist
           if (job.type == RELAY_JOB_STREAM) job.type = RELAY_JOB_NONE;  // keep-awake stops at once
           program = which;
           nextDue = now;  // first burst as soon as the air is free
@@ -295,6 +388,7 @@ struct RelayEngine {
     program = RELAY_PROG_NONE;
     slotFull = false;
     loopRearm = false;
+    plStaging = false;  // drop any half-staged playlist; committed steps stay like the loops' packets
   }
 
   // ---- Time -------------------------------------------------------------------------------
@@ -311,7 +405,7 @@ struct RelayEngine {
         finishJob(now);
       }
     }
-    if (job.type == RELAY_JOB_NONE && loopRunning() && (int32_t)(now - nextDue) >= 0) startLoopBurst(now);
+    if (job.type == RELAY_JOB_NONE && burstProgram() && (int32_t)(now - nextDue) >= 0) startLoopBurst(now);
   }
 
   // How long until service() has something to do (RELAY_NO_DEADLINE: nothing timed).
@@ -319,7 +413,7 @@ struct RelayEngine {
     int32_t d;
     if (timedJob()) {
       d = (int32_t)(job.phaseStart + job.phaseMs - now);
-    } else if (job.type == RELAY_JOB_NONE && loopRunning()) {
+    } else if (job.type == RELAY_JOB_NONE && burstProgram()) {
       d = (int32_t)(nextDue - now);
     } else {
       return RELAY_NO_DEADLINE;
@@ -365,6 +459,9 @@ struct RelayEngine {
     s.batPct = -1;
     s.runMin = -1;
     s.cutMv = -1;
+    s.plCount = plCount;
+    s.plIndex = plIndex;
+    s.plLoop = plLoop;
     if (program == RELAY_PROG_KEEP_AWAKE) {
       s.len = keepLen;
       memcpy(s.bytes, keepBytes, keepLen);
@@ -373,6 +470,11 @@ struct RelayEngine {
       s.len = l.len;
       memcpy(s.bytes, l.bytes, l.len);
       memcpy(s.label, l.label, sizeof(s.label));
+    } else if (playlistRunning() && plCount && plIndex < plCount) {
+      const RelayPlStep& st = plSteps[plIndex];
+      s.len = st.len;
+      memcpy(s.bytes, st.bytes, st.len);
+      memcpy(s.label, st.label, sizeof(s.label));
     }
   }
 };

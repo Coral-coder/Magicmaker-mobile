@@ -90,6 +90,9 @@ final class AppViewModel: ObservableObject {
     private var esp32SettingsPushed = false
     /// Keep-awake and loop changes made while the ESP32 was not linked; sent in order when it links.
     private var pendingEsp32Commands: [(action: String, params: [String: Any])] = []
+    /// A playlist change made while the ESP32 was not linked; the newest wins and is pushed on link
+    /// (it is one begin plus a step per entry, so it is held whole rather than in pendingEsp32Commands).
+    private var pendingEsp32Playlist: (enabled: Bool, loop: Bool, steps: [TxEngine.RelayPlaylistStep])? = nil
     /// The ESP32 took POWER OFF from this iPhone (SETTINGS → BOARD POWER); cleared on the next link.
     @Published private(set) var esp32PoweredOff = false
     /// RADIO SLEEP as this link last reported it (noteEsp32RadioSleep): 1 = on, 0 = turned off from
@@ -185,6 +188,9 @@ final class AppViewModel: ObservableObject {
         }
         tx.relayLoopChanged = { [weak self] loop, enabled, hex, label, intervalMs in
             self?.relayLoopChanged(loop, enabled: enabled, hex: hex, label: label, intervalMs: intervalMs)
+        }
+        tx.relayPlaylistChanged = { [weak self] enabled, loop, steps in
+            self?.relayPlaylistChanged(enabled, loop: loop, steps: steps)
         }
         scan.onAutoResponses = { [weak self] hexes, label in
             self?.tx.transmitSequence(hexes, label: label)
@@ -411,7 +417,7 @@ final class AppViewModel: ObservableObject {
     /// packets, so they would only keep location on (scan is on by default). Keep-awake streams on
     /// the relay, and the relay link holds through `bluetooth-central` without this.
     private var backgroundWorkActive: Bool {
-        let phoneLoops: Bool = relayBackend != .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled)
+        let phoneLoops: Bool = relayBackend != .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled || tx.playlistEnabled)
         return phoneLoops || tx.randomShowEnabled || tx.replayActive || tx.isTransmitting
     }
 
@@ -761,7 +767,9 @@ final class AppViewModel: ObservableObject {
             txLoop: s.txLoopEnabled,
             txLoopHex: s.txLoopHex,
             wandLoop: s.starlightLoopEnabled,
-            wandLoopHex: s.starlightLoopHex
+            wandLoopHex: s.starlightLoopHex,
+            playlist: s.playlistEnabled,
+            playlistHex: s.playlistHex
         )
         RecentTx.shared.setStanding(source: fromEsp32 ? "esp32" : "android", hexes: hexes, nowMs: RecentTx.nowMs())
         if fromEsp32 { esp32StandingHexes = hexes }
@@ -826,7 +834,7 @@ final class AppViewModel: ObservableObject {
                 case .esp32:
                     if self.esp32StopOwed {
                         self.esp32StopOwed = false
-                        let running: Bool = (status.keepAwake ?? false) || status.txLoopEnabled || status.starlightLoopEnabled
+                        let running: Bool = (status.keepAwake ?? false) || status.txLoopEnabled || status.starlightLoopEnabled || status.playlistEnabled
                         if running { self.stopEsp32Programs() }
                     }
                 }
@@ -856,7 +864,8 @@ final class AppViewModel: ObservableObject {
         let bodies: [[String: Any]] = [
             ["action": "keep_awake", "enabled": false, "hex": keepAwakeHex],
             ["action": "set_tx_loop", "enabled": false],
-            ["action": "set_starlight_loop", "enabled": false]
+            ["action": "set_starlight_loop", "enabled": false],
+            ["action": "set_playlist", "enabled": false]
         ]
         for body in bodies {
             let kind: String = body["action"] as? String ?? ""
@@ -940,7 +949,7 @@ final class AppViewModel: ObservableObject {
         let central = ble.bleCentral
         let awake: Bool = keepAwakeActive
         let awakeHex: String = keepAwakeHex
-        let chipLoops: Bool = previous == .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled)
+        let chipLoops: Bool = previous == .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled || tx.playlistEnabled)
         var esp32LeftRunning: Bool = false
         // First, while commands still go to the previous transmitter: it stops its own programs.
         if previous == .esp32 {
@@ -1193,12 +1202,17 @@ final class AppViewModel: ObservableObject {
                 sendRelaySetting("set_tx_interleave", ["enabled": interleave])
             }
         }
-        if !pendingEsp32Commands.isEmpty {
+        if !pendingEsp32Commands.isEmpty || pendingEsp32Playlist != nil {
             let pending = pendingEsp32Commands
             pendingEsp32Commands = []
+            let pendingPlaylist = pendingEsp32Playlist
+            pendingEsp32Playlist = nil
             keepAwakeChangedAt = Date()
             for item in pending {
                 sendEsp32Program(item.action, item.params)
+            }
+            if let p = pendingPlaylist {
+                sendEsp32Playlist(enabled: p.enabled, loop: p.loop, steps: p.steps)
             }
             // This status predates them; the next one shows the result.
             return
@@ -1220,6 +1234,12 @@ final class AppViewModel: ObservableObject {
             wandLabel: s.starlightLoopLabel,
             wandIntervalMs: Int(clamping: s.starlightIntervalMs)
         )
+        tx.adoptRelayPlaylist(
+            on: s.playlistEnabled,
+            index: s.playlistIndex,
+            label: s.playlistLabel,
+            loop: s.playlistLoop
+        )
     }
 
     /// The TX engine changed a loop the ESP32 runs: the chip is told (now, or when it links).
@@ -1240,6 +1260,61 @@ final class AppViewModel: ObservableObject {
         }
         keepAwakeChangedAt = Date()
         sendEsp32Program(action, params)
+    }
+
+    /// The TX engine changed the playlist the ESP32 runs: the chip is told (now, or when it links).
+    /// The push is one `set_playlist` (begin, with the step count) then one `playlist_step` per entry,
+    /// in order; the chip starts cycling once it has them all.
+    private func relayPlaylistChanged(_ enabled: Bool, loop: Bool, steps: [TxEngine.RelayPlaylistStep]) {
+        keepAwakeChangedAt = Date()
+        // The chip runs one program at a time: a playlist ends its keep-awake stream.
+        if enabled && keepAwakeActive { keepAwakeActive = false }
+        guard remoteLinkReady else {
+            pendingEsp32Playlist = (enabled: enabled, loop: loop, steps: steps)
+            statusMessage = "ESP32 not linked — playlist sent when it links"
+            return
+        }
+        sendEsp32Playlist(enabled: enabled, loop: loop, steps: steps)
+    }
+
+    /// Writes the playlist to the ESP32 in order: `set_playlist` then a `playlist_step` per entry.
+    /// Each write is queued (no coalescing), so they arrive in sequence for the chip to stage.
+    private func sendEsp32Playlist(enabled: Bool, loop: Bool, steps: [TxEngine.RelayPlaylistStep]) {
+        let gatt = ble.bleCentral.espGatt
+        if !enabled || steps.isEmpty {
+            let body: [String: Any] = ["action": "set_playlist", "enabled": false]
+            gatt.sendRemoteCommandJson(body, coalesceKind: "set_playlist") { [weak self] json in
+                Task { @MainActor in self?.handlePlaylistReply(json, on: false) }
+            }
+            return
+        }
+        let total: Int = min(steps.count, EffectPlaylist.limit)
+        var begin: [String: Any] = ["action": "set_playlist", "enabled": true, "loop": loop]
+        begin["total"] = total
+        gatt.sendRemoteCommandJson(begin) { _ in }  // reply read on the last step
+        for (i, step) in steps.prefix(total).enumerated() {
+            var body: [String: Any] = ["action": "playlist_step", "seq": i, "hex": step.hex, "ms": step.stepMs]
+            if !step.label.isEmpty { body["label"] = step.label }
+            let isLast: Bool = i == total - 1
+            gatt.sendRemoteCommandJson(body) { [weak self] json in
+                guard isLast else { return }
+                Task { @MainActor in self?.handlePlaylistReply(json, on: true) }
+            }
+        }
+    }
+
+    /// The reply to the last playlist write (STATUS when firmware 1.2+): adopt the chip's programs.
+    private func handlePlaylistReply(_ json: [String: Any]?, on: Bool) {
+        statusMessage = (json?["ok"] as? Bool == true) ? "ESP32 playlist \(on ? "ON" : "OFF")" : "ESP32 playlist failed"
+        if let json, json["running"] != nil {
+            let status = AndroidRemoteStatus.parse(json)
+            noteRelayPrograms(status)
+            guard relayBackend == .esp32 else { standbyRemote = status; return }
+            androidRemote = status
+            esp32StatusRead(status)
+        } else {
+            refreshAndroidRemote()
+        }
     }
 
     /// set_tx_loop / set_starlight_loop for the ESP32: the packet itself and its label, no `packetId`.
@@ -1763,6 +1838,7 @@ final class AppViewModel: ObservableObject {
             if tx.randomShowEnabled { tx.setRandomShow(enabled: false, intervalMs: nil) }
             if tx.txLoopEnabled { tx.setTxLoop(enabled: false, packetId: nil, intervalMs: nil) }
             if tx.starlightLoopEnabled { tx.setStarlightLoop(enabled: false, packetId: nil, intervalMs: nil) }
+            if tx.playlistEnabled { tx.setPlaylist(enabled: false) }
         }
         let pingHex = HexUtils.canonicalHex(hex)
         // The relay keeps its earlier ping when it is given one too short to be a packet.
