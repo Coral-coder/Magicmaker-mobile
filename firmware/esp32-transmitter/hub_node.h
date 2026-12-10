@@ -410,6 +410,13 @@ class HubNode : public HubSync {
       const PeerState* ps = db_->peerFind(e->id);
       r.wm = ps ? ps->wm : 0;
     }
+
+    // Who is the fastest transmitter right now (not scanning, or the ESP32 running a loop). The
+    // hub itself is always a candidate (it never scans); its loop state comes from SelfInfo.
+    HubSelf me;
+    memset(&me, 0, sizeof(me));
+    if (self_) self_->read(&me);
+    out->tx = roster_.electTransmitter(me.state, KIND_HUB, cfg_.deviceId, now);
   }
 
   // ---- observation (tests, the sketch's diagnostics) ---------------------------------------------
@@ -643,6 +650,7 @@ class HubNode : public HubSync {
     r->runtimeMin = e->runtimeMin;
     r->path = roster_.path(*e, now);
     r->viaKind = e->viaKind;
+    r->hbState = e->state;
   }
 
   // ---- tasks --------------------------------------------------------------------------------------

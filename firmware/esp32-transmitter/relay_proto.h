@@ -1112,6 +1112,7 @@ static inline void syncPutHexLo(SyncOut& o, const uint8_t* b, size_t n) {
 static inline char relaySyncKindChar(uint8_t kind) {
   if (kind == mmsync::KIND_IOS) return 'i';
   if (kind == mmsync::KIND_ANDROID) return 'a';
+  if (kind == mmsync::KIND_HUB) return 'h';
   return '?';
 }
 
@@ -1184,9 +1185,29 @@ static inline size_t relaySyncBuild(const mmsync::HubStatus& h, bool includeLive
       syncPut(o, ",\"b\":");
       syncPutI(o, ph.battPct);
     }
+    if (ph.hbState & mmsync::HB_STATE_SCANNING) syncPut(o, ",\"sc\":1");
+    if (ph.hbState & (mmsync::HB_STATE_TX_LOOP | mmsync::HB_STATE_WAND_LOOP)) {
+      syncPut(o, ",\"lp\":1");
+    }
     syncPut(o, "}");
   }
-  syncPut(o, "]}}");
+  syncPut(o, "]");
+  // The elected fastest transmitter: not scanning, or the ESP32 running a loop. `self`=1 means
+  // the hub itself. `r` is a HubTxReason: 1 ESP32 loop, 2 ESP32 (never scans), 3 peer not
+  // scanning, 4 peer scanning (last resort).
+  if (h.tx.valid) {
+    syncPut(o, ",\"tx\":{\"self\":");
+    syncPut(o, h.tx.isSelf ? "1" : "0");
+    syncPut(o, ",\"k\":\"");
+    char tk[2] = {relaySyncKindChar(h.tx.kind), '\0'};
+    syncPut(o, tk);
+    syncPut(o, "\",\"id\":\"");
+    syncPutHexLo(o, h.tx.id.b + 6, 2);
+    syncPut(o, "\",\"r\":");
+    syncPutU(o, h.tx.reason);
+    syncPut(o, "}");
+  }
+  syncPut(o, "}}");
   return o.len;
 }
 

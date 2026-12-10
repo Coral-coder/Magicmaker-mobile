@@ -324,6 +324,73 @@ void testRoster() {
   }
 }
 
+// Build an HB carrying explicit state bits (scanning / loop), on top of mkHb.
+Hb mkHbState(const Id8& id, uint8_t kind, uint32_t seq, uint16_t state) {
+  Hb h = mkHb(id, kind, 1, seq);
+  h.hasState = true;
+  h.state = state;
+  return h;
+}
+
+// electTransmitter: among the ESP32 hub (self, never scans) and any Android peers, pick the
+// perpetually-on source. Tiers: 3 = ESP32 running a loop, 2 = not scanning, 1 = scanning (last
+// resort). Ties prefer the ESP32, then the most recently heard.
+void testElect() {
+  const Id8 self = id8(0xF0);
+  // txTier ordering: an ESP32 loop outranks not-scanning, which outranks scanning.
+  check(Roster::txTier(true, false, true) == 3, "tier: ESP32 loop is 3");
+  check(Roster::txTier(true, false, false) == 2, "tier: ESP32 idle (never scans) is 2");
+  check(Roster::txTier(false, false, false) == 2, "tier: a peer not scanning is 2");
+  check(Roster::txTier(false, true, false) == 1, "tier: a scanning peer is 1");
+  check(Roster::txTier(false, true, true) == 1, "tier: scanning outranks a peer's loop claim");
+
+  // Self alone, not looping: the hub elects itself because it never scans.
+  {
+    Roster r;
+    HubTxElect e = r.electTransmitter(0, KIND_HUB, self, 1000);
+    check(e.valid && e.isSelf, "elect: self when roster empty");
+    check(e.reason == HUB_TX_ESP32_NOSCAN, "elect: self idle -> ESP32 never scans");
+  }
+  // Self running a loop: the perpetually-on source is the hub itself.
+  {
+    Roster r;
+    HubTxElect e = r.electTransmitter(HB_STATE_TX_LOOP, KIND_HUB, self, 1000);
+    check(e.valid && e.isSelf && e.reason == HUB_TX_ESP32_LOOP, "elect: self looping -> ESP32 loop");
+  }
+  // A scanning Android peer never displaces the idle hub (the hub never scans).
+  {
+    Roster r;
+    const Id8 a = id8(0x21);
+    r.update(mkHbState(a, KIND_ANDROID, 5, HB_STATE_SCANNING), true, 0, self, 1000);
+    HubTxElect e = r.electTransmitter(0, KIND_HUB, self, 2000);
+    check(e.isSelf && e.reason == HUB_TX_ESP32_NOSCAN, "elect: idle hub beats a scanning phone");
+  }
+  // A second ESP32 hub running a loop is the perpetually-on source and wins outright.
+  {
+    Roster r;
+    const Id8 esp = id8(0x31);
+    r.update(mkHbState(esp, KIND_HUB, 5, HB_STATE_WAND_LOOP), true, 0, self, 1000);
+    HubTxElect e = r.electTransmitter(0, KIND_HUB, self, 2000);
+    check(e.valid && !e.isSelf && e.id == esp, "elect: a looping peer ESP32 is chosen");
+    check(e.reason == HUB_TX_ESP32_LOOP, "elect: looping peer ESP32 -> ESP32 loop");
+  }
+  // iPhones are not transmitter-capable here and are never elected.
+  {
+    Roster r;
+    r.update(mkHbState(id8(0x41), KIND_IOS, 5, HB_STATE_TX_LOOP), true, 0, self, 1000);
+    HubTxElect e = r.electTransmitter(0, KIND_HUB, self, 2000);
+    check(e.isSelf, "elect: an iPhone is never the transmitter");
+  }
+  // A peer heard longer ago than HUB_LOST_S is gone and does not count.
+  {
+    Roster r;
+    const Id8 esp = id8(0x51);
+    r.update(mkHbState(esp, KIND_HUB, 5, HB_STATE_TX_LOOP), true, 0, self, 1000);
+    HubTxElect e = r.electTransmitter(0, KIND_HUB, self, 1000 + (HUB_LOST_S + 5) * 1000);
+    check(e.isSelf, "elect: a lost peer is ignored");
+  }
+}
+
 // ---- node scenarios ------------------------------------------------------------------------------
 
 GroupState groupFrom(const char* keyHex) {
@@ -732,6 +799,7 @@ int main() {
   testTaskTable();
   testClock();
   testRoster();
+  testElect();
   testDbFailedNoSessions();
   testConvergeAndBuildHb();
   testSlotPolicy();

@@ -748,6 +748,40 @@ void testSyncStatusFormat() {
   CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
   jmini::Value wv = parsed(std::string(buf, n));
   CHECK_MSG(wv["ok"].asBool() && wv["sync"]["full"].asInt() == 1, std::string(buf, n));
+
+  // The elected transmitter and per-device scan/loop flags. A scanning Android, a looping one,
+  // and the hub electing itself (it never scans) because no peer is a better source.
+  mmsync::HubStatus t = baseSyncStatus();
+  const uint8_t idS[2] = {0x01, 0x02};
+  const uint8_t idL[2] = {0x03, 0x04};
+  setSyncPhone(t.phones[0], mmsync::KIND_ANDROID, mmsync::HUB_PH_SYNCED, 1, 185, 5600, 4, 70, idS);
+  t.phones[0].hbState = mmsync::HB_STATE_SCANNING;
+  setSyncPhone(t.phones[1], mmsync::KIND_ANDROID, mmsync::HUB_PH_SYNCED, 2, 247, 5590, 3, 60, idL);
+  t.phones[1].hbState = mmsync::HB_STATE_WAND_LOOP;
+  t.nPhones = 2;
+  t.tx.valid = true;
+  t.tx.isSelf = true;
+  t.tx.kind = mmsync::KIND_HUB;
+  t.tx.reason = mmsync::HUB_TX_ESP32_NOSCAN;
+  t.tx.id.b[6] = 0xAA;
+  t.tx.id.b[7] = 0xBB;
+  std::memset(buf, 'x', sizeof(buf));
+  n = relayFormatSyncStatus(t, buf, sizeof(buf));
+  CHECK_MSG(n <= RELAY_STATUS_LIMIT && std::strlen(buf) == n, std::string(buf, n));
+  jmini::Value tv = parsed(std::string(buf, n));
+  CHECK(tv["sync"]["ph"][0]["sc"].asInt() == 1 && !tv["sync"]["ph"][0].has("lp"));
+  CHECK(tv["sync"]["ph"][1]["lp"].asInt() == 1 && !tv["sync"]["ph"][1].has("sc"));
+  const jmini::Value& tx = tv["sync"]["tx"];
+  CHECK(tx["self"].asInt() == 1 && tx["k"].asStr() == "h" && tx["r"].asInt() == 2 &&
+        tx["id"].asStr() == "aabb");
+
+  // No election yet (tx.valid false): no "tx" key, still valid JSON.
+  mmsync::HubStatus nt = baseSyncStatus();
+  nt.nPhones = 0;
+  std::memset(buf, 'x', sizeof(buf));
+  n = relayFormatSyncStatus(nt, buf, sizeof(buf));
+  jmini::Value ntv = parsed(std::string(buf, n));
+  CHECK(ntv["ok"].asBool() && !ntv["sync"].has("tx"));
 }
 
 int main() {
