@@ -77,6 +77,7 @@ private struct WandCodeRow: View {
 /// Android `NewWandList`: the scrollable New Wand codes, each keyed by its last 2 bytes. Tap
 /// sends; a long press renames; the star adds the code to the Apple Watch favourites.
 private struct WandCodeList: View {
+    let title: String
     let packets: [MagicPacket]
     let selectedId: Int64
     let names: [String: String]
@@ -87,6 +88,7 @@ private struct WandCodeList: View {
     @ObservedObject private var favorites: WatchFavoritesStore = WatchFavoritesStore.shared
 
     init(
+        title: String,
         packets: [MagicPacket],
         selectedId: Int64,
         names: [String: String],
@@ -94,6 +96,7 @@ private struct WandCodeList: View {
         onLongPress: @escaping (MagicPacket) -> Void,
         onStar: @escaping (MagicPacket) -> Void
     ) {
+        self.title = title
         self.packets = packets
         self.selectedId = selectedId
         self.names = names
@@ -104,7 +107,7 @@ private struct WandCodeList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("NEW WAND · \(packets.count) CODES · TAP SENDS · HOLD RENAMES")
+            Text("\(title) · \(packets.count) CODES · TAP SENDS · HOLD RENAMES")
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
                 .lineLimit(1)
@@ -164,9 +167,11 @@ struct WandScreen: View {
     @EnvironmentObject var store: MagicStore
     @EnvironmentObject var tx: TxEngine
 
-    /// Two separate wand libraries: the learned Starlight colours and the generated New Wand
-    /// codes. The toggle picks which one drives the list and the loop.
-    @State private var showNewWand: Bool = false
+    /// The three wand libraries: the learned Starlight colours, the generated New Wand code
+    /// sweep, and the curated Custom list (New Wand codes you own or have verified in the Lab).
+    /// The mode row picks which one drives the list and the loop.
+    private enum WandMode { case starlight, newWand, custom }
+    @State private var mode: WandMode = .starlight
     /// The list on screen: Starlight colours (one per colour) or the New Wand codes.
     @State private var library: [MagicPacket] = []
     @State private var loaded: Bool = false
@@ -208,7 +213,7 @@ struct WandScreen: View {
             vm.reloadNewWandNamesIfChanged()
             vm.reloadWandQuickIfChanged()
         }
-        .onChange(of: showNewWand) { _, _ in
+        .onChange(of: mode) { _, _ in
             reloadLibrary(resetToLoop: false)
         }
         .onChange(of: tx.starlightLoopPacketId) { _, _ in
@@ -223,11 +228,7 @@ struct WandScreen: View {
 
     @ViewBuilder
     private var libraryArea: some View {
-        if showNewWand {
-            // New Wand is a long code range: a scrollable list keyed by the last 2 bytes is far
-            // more usable than the Starlight wand image.
-            newWandList
-        } else {
+        if mode == .starlight {
             StarlightWandView(
                 packets: library,
                 displayColorIndex: vm.wandDisplayColorIndex,
@@ -236,11 +237,16 @@ struct WandScreen: View {
                 onStar: { packet in toggleStar(hex: packet.hex, label: packet.label, source: WatchFavorite.Source.wandColor) },
                 onTransmit: { packet in transmitColor(packet) }
             )
+        } else {
+            // New Wand and Custom are both long code lists: a scrollable list keyed by the last
+            // 2 bytes is far more usable than the Starlight wand image.
+            codeList
         }
     }
 
-    private var newWandList: some View {
+    private var codeList: some View {
         WandCodeList(
+            title: mode == .custom ? "CUSTOM WAND" : "NEW WAND",
             packets: library,
             selectedId: selectedId,
             names: vm.newWandNames,
@@ -302,19 +308,21 @@ struct WandScreen: View {
 
     private var modeRow: some View {
         HStack(spacing: 4) {
-            modeButton("STARLIGHT", isNew: false)
-            modeButton("NEW WAND", isNew: true)
+            modeButton("STARLIGHT", target: .starlight)
+            modeButton("NEW WAND", target: .newWand)
+            modeButton("CUSTOM", target: .custom)
         }
     }
 
-    private func modeButton(_ title: String, isNew: Bool) -> some View {
+    private func modeButton(_ title: String, target: WandMode) -> some View {
         Button {
-            showNewWand = isNew
+            mode = target
         } label: {
             Text(title)
                 .font(MMTheme.techLabel())
-                .foregroundStyle(showNewWand == isNew ? MMTheme.cyan : MMTheme.textDim)
+                .foregroundStyle(mode == target ? MMTheme.cyan : MMTheme.textDim)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .overlay(RoundedRectangle(cornerRadius: 15).stroke(MMTheme.panelLine, lineWidth: 1))
@@ -378,8 +386,9 @@ struct WandScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
             Spacer(minLength: 4)
-            // New Wand is a generated range: nothing to clear. Only Starlight is learned.
-            if !showNewWand && !library.isEmpty {
+            // New Wand and Custom are generated / derived: nothing to clear. Only Starlight is
+            // learned, so only it has a Clear button.
+            if mode == .starlight && !library.isEmpty {
                 Button {
                     askClearLibrary()
                 } label: {
@@ -425,9 +434,13 @@ struct WandScreen: View {
     /// the loop's colour again (or the first one); otherwise the selection stays if it exists.
     private func reloadLibrary(resetToLoop: Bool) {
         let next: [MagicPacket]
-        if showNewWand {
+        switch mode {
+        case .newWand:
             next = store.newWandPackets()
-        } else {
+        case .custom:
+            // The codes you own or have verified in the Lab, labelled with what the wand did.
+            next = store.customWandPackets()
+        case .starlight:
             // Starlight: one entry per colour, its most recently learned code; no New Wand codes.
             next = StarlightColors.wandColors(store.learnedStarlightPackets())
         }
@@ -458,7 +471,7 @@ struct WandScreen: View {
     /// Starlight: the list's entry of the colour learned code `id` is listed as — the loop (or an
     /// earlier pick) may be on an older code of a colour the list shows by its newest code.
     private func sameColorEntry(_ id: Int64) -> MagicPacket? {
-        if showNewWand { return nil }
+        if mode != .starlight { return nil }
         guard let packet = store.findLearnedStarlight(id: id) else { return nil }
         if StarlightColors.isNewWandHex(packet.hex) { return nil }
         let key: String = StarlightColors.wandColorKey(hex: packet.hex)

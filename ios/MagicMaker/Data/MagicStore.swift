@@ -779,17 +779,34 @@ final class MagicStore: ObservableObject {
         NewWandCatalog.packets
     }
 
+    /// The curated Custom Wand list: New Wand codes in the library plus the ones verified in the
+    /// Wand Lab, each labelled with what the wand did. Built on demand from live data.
+    func customWandPackets() -> [MagicPacket] {
+        CustomWandCatalog.entries(
+            labLog: WandLab.loadLog(),
+            library: allLearnedPackets,
+            serial: getStarlightSerial()
+        )
+    }
+
     func findLearnedStarlight(id: Int64) -> MagicPacket? {
+        // Custom ids sit above the New Wand base, so resolve them before the New Wand branch.
+        if CustomWandCatalog.isCustomWandId(id) {
+            return CustomWandCatalog.byId(id, labLog: WandLab.loadLog(), library: allLearnedPackets, serial: getStarlightSerial())
+        }
         if NewWandCatalog.isNewWandId(id) {
             return NewWandCatalog.byId(id)
         }
         return learnedColors.first(where: { $0.id == id && $0.typeInfo == "starlight" })
     }
 
-    /// A packet from `allTransmitPackets()`, or a generated New Wand code, by id.
+    /// A packet from `allTransmitPackets()`, or a generated New Wand / Custom Wand code, by id.
     func findTransmitPacket(id: Int64) -> MagicPacket? {
         if let found = allTransmitPackets().first(where: { $0.id == id }) {
             return found
+        }
+        if CustomWandCatalog.isCustomWandId(id) {
+            return CustomWandCatalog.byId(id, labLog: WandLab.loadLog(), library: allLearnedPackets, serial: getStarlightSerial())
         }
         if NewWandCatalog.isNewWandId(id) {
             return NewWandCatalog.byId(id)
