@@ -266,10 +266,19 @@ final class BleCoordinator: NSObject, BleCentralDelegate {
 
     var bleCentral: BleCentral { central }
 
+    /// Turns the background full-scan keep-alive on or off for the scan engine. Driven by the
+    /// "Keep running in background" setting through AppViewModel.
+    func setKeepFullScanInBackground(_ on: Bool) {
+        central.keepFullScanInBackground = on
+    }
+
     @objc private func screenLocked() {
         // Set first: the restarted scan picks its filter from it.
         central.inBackground = true
         guard shouldListenForDisney else { return }
+        // With the full-scan keep-alive on, leave the foreground scan running instead of
+        // restarting it: a scan started while backgrounded delivers nothing with no service filter.
+        if central.keepFullScanInBackground { return }
         central.restartScan()
     }
 
