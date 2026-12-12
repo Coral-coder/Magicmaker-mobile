@@ -17,6 +17,7 @@
 #include "band_engine.h"
 #include "band_receive.h"
 #include "strip_map.h"
+#include "heard.h"
 
 #define MB_FIRMWARE_VERSION "1.0.0"
 
@@ -82,11 +83,6 @@ static void saveSettings() {
 // ------------------------------------------------------------------------------------------------
 // Bluetooth: every Disney advertisement goes through a queue to loop()
 
-struct Heard {
-    uint8_t len;
-    int8_t rssi;
-    uint8_t data[31];
-};
 static QueueHandle_t heardQ;
 
 class ScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
