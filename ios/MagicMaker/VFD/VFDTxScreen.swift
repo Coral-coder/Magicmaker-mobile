@@ -555,13 +555,15 @@ enum VFDTxScreen: VFDScreen {
         return y + VFDW.ctrlH + 2
     }
 
-    /// What GRID shows: every packet the list shows (FAVOURITES and folders first, then the
-    /// sections the CLASS filter keeps, or what the search found), in the list's order, each
-    /// packet once. Folding does not apply: the grid has no headers to unfold from.
+    /// What GRID shows: the whole library (the folders, then the sections the CLASS filter keeps,
+    /// or what the search found), in the list's order, each packet once. The FAVOURITES group is
+    /// left out, so a favourite stays in the section or folder it is in rather than being pulled
+    /// to the top; GRID only changes the layout. Folding does not apply: the grid has no headers.
     fileprivate static func gridRows(_ st: VFDTxState) -> [VFDTxRow] {
         var out: [VFDTxRow] = []
         var seen = Set<String>()
         for group in st.shown.groups {
+            if group.key == VFDTxGroupKeys.favourites { continue }
             if group.builtIn && st.query.isEmpty && !st.visible.contains(group.key) { continue }
             for row in group.rows {
                 let key: String = "\(row.packet.id)-\(row.packet.hex)"
