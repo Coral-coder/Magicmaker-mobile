@@ -805,13 +805,15 @@ object VFDTxScreen : VFDScreen {
         ctx.setScroll(gridRegion, 0)
     }
 
-    /** What GRID shows: every packet the list shows (FAVOURITES and folders first, then the
-     *  sections the CLASS filter keeps, or what the search found), in the list's order, each
-     *  packet once. Folding does not apply: the grid has no headers to unfold from. */
+    /** What GRID shows: the whole library (the folders, then the sections the CLASS filter keeps,
+     *  or what the search found), in the list's order, each packet once. The FAVOURITES group is
+     *  left out, so a favourite stays in the section or folder it is in rather than being pulled
+     *  to the top; GRID only changes the layout. Folding does not apply: the grid has no headers. */
     private fun gridRows(st: TxState): List<TxRow> {
         val out = ArrayList<TxRow>()
         val seen = HashSet<String>()
         for (group in st.shown.groups) {
+            if (group.key == favouritesGroup) continue
             val section: LivePacketSection? = group.section
             if (section != null && st.query.isEmpty() && section !in st.visible) continue
             for (row in group.rows) {
