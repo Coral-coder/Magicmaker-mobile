@@ -2,6 +2,8 @@ import SwiftUI
 
 // TX tab: the transmit library (built-in presets and everything learned), its section filter
 // and the TX loop. Port of Android `TransmitTab`, `TxSwipeRow` and `TxLoopSettingsSection`.
+// GRID / LIST switches the library between the rows and a grid of tiles that are only the
+// packet's live band face (tap sends, hold opens the menu), so many more fit on the screen.
 
 /// Android lays the tab out in two columns from this width up.
 private let txWideLayoutMinWidth: CGFloat = 600
@@ -245,6 +247,9 @@ private func txBuildSnapshot(_ all: [MagicPacket]) -> TxLibrarySnapshot {
 private enum TxScreenPrefs {
     static let collapsedSectionsKey = "tx_collapsed_sections"
     static let loopSettingsCollapsedKey = "tx_loop_settings_collapsed"
+    /// The library as a grid of band-face tiles. The same key as VFDTxScreen.libraryGridKey and
+    /// Android's MagicStore.KEY_TX_GRID, so the VFD theme follows the same choice.
+    static let libraryGridKey = "tx_library_grid"
 
     /// Stored the way Android stores it: the section names ("WAND", "COLORS", ...).
     static func loadCollapsedSections() -> Set<LivePacketSection> {
@@ -304,6 +309,8 @@ struct TxScreen: View {
     /// Apple Watch favourites: the row stars follow every change.
     @ObservedObject private var favorites: WatchFavoritesStore = WatchFavoritesStore.shared
     @State private var favoritesFull: Bool = false
+    /// GRID / LIST, remembered between launches.
+    @AppStorage(TxScreenPrefs.libraryGridKey) private var grid: Bool = false
 
     init() {}
 
@@ -380,7 +387,7 @@ struct TxScreen: View {
             buttonRow
             loopSection
             SectionFilterMenu(visible: $visibleSections)
-            Text("TAP TX · HOLD MENU · SWIPE ← DEL · SWIPE → RECAT")
+            Text(grid ? "TAP TX · HOLD MENU" : "TAP TX · HOLD MENU · SWIPE ← DEL · SWIPE → RECAT")
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
                 .lineLimit(1)
@@ -401,7 +408,27 @@ struct TxScreen: View {
             MMCompactButton(title: "INTERROGATE") {
                 tx.transmit(hex: PacketBuilder.wakeupPing, label: "Interrogate")
             }
+            Spacer(minLength: 4)
+            libraryModeButton
         }
+    }
+
+    /// GRID / LIST: says which the library shows; a tap switches to the other.
+    private var libraryModeButton: some View {
+        Button {
+            grid.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: grid ? "square.grid.3x3.fill" : "list.bullet")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(grid ? "GRID" : "LIST")
+                    .font(MMTheme.techLabel())
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(MMTheme.cyan)
+        .accessibilityLabel(grid ? "Library as grid" : "Library as list")
+        .accessibilityHint(grid ? "Shows the library as a list" : "Shows the library as a grid of band faces")
     }
 
     /// Android `TxLoopSettingsSection`.
@@ -493,6 +520,8 @@ struct TxScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if grid {
+            packetGrid
         } else {
             packetList
         }
@@ -517,6 +546,44 @@ struct TxScreen: View {
             }
         }
         .mmListStyle()
+    }
+
+    /// GRID: the same sections and folding as the list, each packet a tile of just its band face,
+    /// as many across as fit.
+    private var packetGrid: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: TxGridTile.minSide), spacing: TxGridTile.gap)],
+                alignment: .leading,
+                spacing: TxGridTile.gap,
+                pinnedViews: [.sectionHeaders]
+            ) {
+                ForEach(visibleGroups) { group in
+                    Section {
+                        if !collapsed.contains(group.section) {
+                            ForEach(group.rows) { row in
+                                gridTile(row)
+                            }
+                        }
+                    } header: {
+                        sectionHeader(group)
+                    }
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 6)
+        }
+        .background(MMTheme.navy)
+    }
+
+    private func gridTile(_ row: TxRowItem) -> some View {
+        TxGridTile(
+            label: row.packet.label,
+            hex: row.packet.hex,
+            selected: row.packet.id == selectedTxId,
+            onTap: { selectPacket(row.packet) },
+            onLongPress: { showActions(for: row.packet) }
+        )
     }
 
     private func sectionHeader(_ group: TxSectionGroup) -> some View {
@@ -703,5 +770,81 @@ struct TxScreen: View {
         ) {
             store.deletePacketById(packet.id)
         }
+    }
+}
+
+// MARK: - Grid tile
+
+/// One packet in the TX grid: only its band face, playing on a loop. A packet with no effect the
+/// face can play shows its name instead. A tap sends (with PacketRow's short highlight), a hold
+/// opens the packet menu.
+private struct TxGridTile: View {
+    /// Narrowest a tile gets; the grid fits as many across as this allows.
+    static let minSide: CGFloat = 58
+    static let gap: CGFloat = 4
+
+    let label: String
+    let hex: String
+    let selected: Bool
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    @State private var flash: Bool = false
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                tileContent
+            }
+            .background(RoundedRectangle(cornerRadius: 6).fill(background))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(selected ? MMTheme.cyan : MMTheme.panelLine, lineWidth: selected ? 1 : 0.5)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                handleTap()
+            }
+            .onLongPressGesture(minimumDuration: 0.4) {
+                onLongPress()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: Text("Menu")) {
+                onLongPress()
+            }
+    }
+
+    @ViewBuilder
+    private var tileContent: some View {
+        if BandTimelineCache.plays(hex) {
+            BandLoopFace(hex: hex, cells: 19)
+                .padding(4)
+        } else {
+            Text(label.uppercased())
+                .font(MMTheme.techLabel(9))
+                .foregroundStyle(selected ? MMTheme.cyan : MMTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.7)
+                .padding(3)
+        }
+    }
+
+    private var background: Color {
+        if selected || flash {
+            return MMTheme.cyan.opacity(0.12)
+        }
+        return MMTheme.panel.opacity(0.6)
+    }
+
+    private func handleTap() {
+        flash = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            flash = false
+        }
+        onTap()
     }
 }

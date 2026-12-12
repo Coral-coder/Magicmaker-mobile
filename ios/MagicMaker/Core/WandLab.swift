@@ -290,7 +290,8 @@ enum WandLab {
         if wand == 0 {
             return [match] + starlightExperiments(serial: serial, learned: learned) + [gated]
         }
-        return [match, colours, upperBits, firstDigit, serial_, oldForm, shortForms, combined, speed, gated]
+        return [match, colours, upperBits, firstDigit, WandCodeExplorer.unexploredExperiment(),
+                serial_, oldForm, shortForms, combined, speed, gated]
     }
 
     /// Band built-in animations to compare with the wand codes of the same number.

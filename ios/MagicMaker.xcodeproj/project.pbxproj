@@ -66,6 +66,7 @@
 		EF03FB96C9537133CC97CC95 /* SessionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */; };
 		CB4D2B69F079BDA1F75AF900 /* LabPacketTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777143C288CEE2E8F408CF2C /* LabPacketTools.swift */; };
 		A8752C66B23E20A10189C17E /* StarlightColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89015FFEB8C47C7060397C7 /* StarlightColors.swift */; };
+		CAFECAFECAFECAFE0000CF11 /* CustomWandCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */; };
 		77446AC1EA21D5896416EEFA /* DisneyTlv.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */; };
 		0051E14CCE3250E47ED71C12 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E37DEFFC05D2AC1FAC1C8F2 /* Assets.xcassets */; };
 		067642A8DF0AA15C500A67B2 /* AndroidWifiRelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBF319C3D2D6BF86B6762B38 /* AndroidWifiRelayClient.swift */; };
@@ -91,6 +92,7 @@
 		AABB0055CCDD2233EEFF4455 /* MdeThemeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABB0066CCDD2233EEFF4455 /* MdeThemeCatalog.swift */; };
 		B6A97F408F403C26FB276399 /* PacketPatterns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 010D54AEFEDAF45A7708C89F /* PacketPatterns.swift */; };
 		C5C229718F3284FD0D5B7EBA /* BleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */; };
+		A1B2C3D4E5F600112233BB01 /* BackgroundAudioKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */; };
 		D8EEC22124CF91483BC66929 /* AppViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57497AC2B0AB09D609071290 /* AppViewModel.swift */; };
 		DA53F758A231F40FB5C1E043 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C870FCFC0BAC29CCD65CAC5F /* ContentView.swift */; };
 		E3CE91BD6A2B8E29DC99E3BE /* AndroidRemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */; };
@@ -178,6 +180,7 @@
 		D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62095B257A267AB3EAD46DAF /* RecentTx.swift */; };
 		9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */; };
 		CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6C60447487CF6B74A4E2E4 /* WandLab.swift */; };
+		A1B2C3D4E5F600112233AA01 /* WandCodeExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */; };
 		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
 /* End PBXBuildFile section */
 
@@ -265,6 +268,7 @@
 		6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLog.swift; sourceTree = "<group>"; };
 		777143C288CEE2E8F408CF2C /* LabPacketTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabPacketTools.swift; sourceTree = "<group>"; };
 		B89015FFEB8C47C7060397C7 /* StarlightColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlightColors.swift; sourceTree = "<group>"; };
+		CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWandCatalog.swift; sourceTree = "<group>"; };
 		2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisneyTlv.swift; sourceTree = "<group>"; };
 		010D54AEFEDAF45A7708C89F /* PacketPatterns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketPatterns.swift; sourceTree = "<group>"; };
 		0718293A4B5C6D7E8FB011 /* PairingQRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScannerView.swift; sourceTree = "<group>"; };
@@ -283,6 +287,7 @@
 		3CC59911D43C3D35D2EDAD60 /* MagicClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicClassifier.swift; sourceTree = "<group>"; };
 		3E37DEFFC05D2AC1FAC1C8F2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleCoordinator.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundAudioKeepAlive.swift; sourceTree = "<group>"; };
 		57497AC2B0AB09D609071290 /* AppViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppViewModel.swift; sourceTree = "<group>"; };
 		6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidRemoteClient.swift; sourceTree = "<group>"; };
 		F1E2D3C4B5A6978865544332 /* AndroidRemoteCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidRemoteCatalog.swift; sourceTree = "<group>"; };
@@ -362,6 +367,7 @@
 		62095B257A267AB3EAD46DAF /* RecentTx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTx.swift; sourceTree = "<group>"; };
 		584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitRouter.swift; sourceTree = "<group>"; };
 		BF6C60447487CF6B74A4E2E4 /* WandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandLab.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandCodeExplorer.swift; sourceTree = "<group>"; };
 		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -455,6 +461,7 @@
 				6E791A1FB5AF54EB8BDB1A7D /* SessionLog.swift */,
 				777143C288CEE2E8F408CF2C /* LabPacketTools.swift */,
 				B89015FFEB8C47C7060397C7 /* StarlightColors.swift */,
+				CAFECAFECAFECAFE0000CF10 /* CustomWandCatalog.swift */,
 				2EDB7125DDA9E1BD776199D3 /* DisneyTlv.swift */,
 				35812CDFB538AD038EA5AC98 /* HexUtils.swift */,
 				3CC59911D43C3D35D2EDAD60 /* MagicClassifier.swift */,
@@ -499,6 +506,7 @@
 				62095B257A267AB3EAD46DAF /* RecentTx.swift */,
 				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
 				BF6C60447487CF6B74A4E2E4 /* WandLab.swift */,
+				A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -512,6 +520,7 @@
 				6636D2A512568C7BCA2BFA76 /* AndroidRemoteClient.swift */,
 				F1E2D3C4B5A6978865544332 /* AndroidRemoteCatalog.swift */,
 				BBF319C3D2D6BF86B6762B38 /* AndroidWifiRelayClient.swift */,
+				A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */,
 				DBAD0117D0BA807379D558E4 /* BleCentral.swift */,
 				4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */,
 				80DCA85662293F249743351C /* BleTransmitter.swift */,
@@ -799,6 +808,7 @@
 				EF03FB96C9537133CC97CC95 /* SessionLog.swift in Sources */,
 				CB4D2B69F079BDA1F75AF900 /* LabPacketTools.swift in Sources */,
 				A8752C66B23E20A10189C17E /* StarlightColors.swift in Sources */,
+				CAFECAFECAFECAFE0000CF11 /* CustomWandCatalog.swift in Sources */,
 				77446AC1EA21D5896416EEFA /* DisneyTlv.swift in Sources */,
 				F664819506FB77F20D176969 /* AndroidRelayGattClient.swift in Sources */,
 				E3CE91BD6A2B8E29DC99E3BE /* AndroidRemoteClient.swift in Sources */,
@@ -807,6 +817,7 @@
 				D8EEC22124CF91483BC66929 /* AppViewModel.swift in Sources */,
 				4C8ABE2D1614482EE2406DFE /* BleCentral.swift in Sources */,
 				C5C229718F3284FD0D5B7EBA /* BleCoordinator.swift in Sources */,
+				A1B2C3D4E5F600112233BB01 /* BackgroundAudioKeepAlive.swift in Sources */,
 				91791A5B2D195121B1A97B4B /* BleTransmitter.swift in Sources */,
 				DA53F758A231F40FB5C1E043 /* ContentView.swift in Sources */,
 				A9B8C7D6E5F403020100FFEE /* LaunchBootstrapView.swift in Sources */,
@@ -881,6 +892,7 @@
 				D566A84E2834FB14EE8211EA /* RecentTx.swift in Sources */,
 				9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */,
 				CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */,
+				A1B2C3D4E5F600112233AA01 /* WandCodeExplorer.swift in Sources */,
 				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1017,7 +1029,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 75;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1105,7 +1117,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 75;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1118,7 +1130,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 75;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -1150,7 +1162,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 69;
+				CURRENT_PROJECT_VERSION = 75;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
