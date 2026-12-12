@@ -1,8 +1,10 @@
 name: MagicBand ESP32-S3 firmware
 
 # Builds firmware/magicband-esp32s3 (the MagicBand+ light engine on a Seeed Studio XIAO ESP32-S3
-# driving an addressable LED strip) and publishes one merged image, flashed at offset 0x0:
-#   magicband-xiao-esp32s3.bin
+# driving an addressable LED strip) and firmware/magicband-wake-nrf52840 (the optional XIAO
+# nRF52840 wake board that listens at low power while the S3 sleeps), and publishes:
+#   magicband-xiao-esp32s3.bin        merged image, flashed at offset 0x0
+#   magicband-wake-xiao-nrf52840.uf2  dragged onto the XIAO nRF52840's USB drive
 # First the host tests: the C++ engine must match the band firmware on every effect in
 # ios/BandFrameCheck/vectors.txt.gz, plus the receive rules and strip mapping.
 
@@ -11,6 +13,7 @@ on:
   push:
     paths:
       - "firmware/magicband-esp32s3/**"
+      - "firmware/magicband-wake-nrf52840/**"
       - "ios/BandFrameCheck/vectors.txt.gz"
       - ".github/workflows/magicband-esp32s3.yml"
 
@@ -81,6 +84,54 @@ jobs:
           name: magicband-xiao-esp32s3
           path: magicband-xiao-esp32s3.bin
 
+  wake-board:
+    runs-on: ubuntu-latest
+    env:
+      FQBN: "Seeeduino:nrf52:xiaonRF52840"
+      SKETCH: "firmware/magicband-wake-nrf52840"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/bin" sh
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install the Seeed nRF52 core
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json
+          arduino-cli core update-index
+          arduino-cli core install Seeeduino:nrf52
+          arduino-cli core list
+
+      - name: Compile (Seeed Studio XIAO nRF52840)
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --output-dir build --log-level warn "$SKETCH"
+          ls -la build
+
+      - name: Make the UF2 (drag onto the board's USB drive)
+        run: |
+          UF2CONV=$(find "$HOME/.arduino15/packages/Seeeduino" -name uf2conv.py | head -1)
+          HEX=$(ls build/*.ino.hex | head -1)
+          python3 "$UF2CONV" -f 0xADA52840 -c -o magicband-wake-xiao-nrf52840.uf2 "$HEX"
+          ls -la magicband-wake-xiao-nrf52840.uf2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magicband-wake-xiao-nrf52840
+          path: magicband-wake-xiao-nrf52840.uf2
+
+  release:
+    needs: [build, wake-board]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -92,5 +143,8 @@ jobs:
           body: |
             MagicBand+ light engine for a Seeed Studio XIAO ESP32-S3 driving an addressable LED strip.
             Flash `magicband-xiao-esp32s3.bin` at offset 0x0 (see firmware/magicband-esp32s3/README.md).
+            Optional wake board: drag `magicband-wake-xiao-nrf52840.uf2` onto a XIAO nRF52840 (double-tap its reset button first).
             Built from ${{ github.sha }}.
-          files: magicband-xiao-esp32s3.bin
+          files: |
+            out/magicband-xiao-esp32s3.bin
+            out/magicband-wake-xiao-nrf52840.uf2
