@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // SETTINGS > LED STRIP: the settings of a MagicBand LED strip (XIAO ESP32-S3 running
 // firmware/magicband-esp32s3) over Bluetooth. Every control sends one of the strip's console
@@ -220,10 +221,10 @@ struct StripSettingsView: View {
                     .font(MMTheme.techLabel())
                     .foregroundStyle(MMTheme.cyan)
                     .frame(width: 120, alignment: .leading)
-                Slider(value: $brightness, in: 0...255, step: 1) { editing in
+                Slider(value: $brightness, in: 0...255, step: 1, onEditingChanged: { editing in
                     editingBrightness = editing
                     if !editing { client.send("bright \(Int(brightness))") }
-                }
+                })
                 .tint(MMTheme.cyan)
             }
             fieldRow("CURRENT LIMIT mA", text: $maText, keyboard: .numberPad,
@@ -461,7 +462,8 @@ struct StripSettingsView: View {
     private func chipGrid(_ items: [(String, String)], selected: String, columns: Int,
                           pick: @escaping (String) -> Void) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
-            ForEach(items, id: \.0) { item in
+            ForEach(items.indices, id: \.self) { i in
+                let item = items[i]
                 chip(item.1, selected: item.0 == selected) {
                     if item.0 != selected { pick(item.0) }
                 }
@@ -474,7 +476,8 @@ struct StripSettingsView: View {
         var items: [(Int, String)] = pins.map { ($0.gpio, $0.label) }
         if allowNone { items.insert((-1, "NONE"), at: 0) }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
-            ForEach(items, id: \.0) { item in
+            ForEach(items.indices, id: \.self) { i in
+                let item = items[i]
                 chip(item.1, selected: item.0 == selected) {
                     if item.0 != selected { pick(item.0) }
                 }

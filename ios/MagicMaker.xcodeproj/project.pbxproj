@@ -179,6 +179,8 @@
 		9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */; };
 		CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6C60447487CF6B74A4E2E4 /* WandLab.swift */; };
 		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
+		127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */; };
+		9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154AB14FCED642472BE1D29A /* StripSettingsClient.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -363,6 +365,8 @@
 		584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitRouter.swift; sourceTree = "<group>"; };
 		BF6C60447487CF6B74A4E2E4 /* WandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WandLab.swift; sourceTree = "<group>"; };
 		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
+		DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsView.swift; sourceTree = "<group>"; };
+		154AB14FCED642472BE1D29A /* StripSettingsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsClient.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -517,6 +521,7 @@
 				80DCA85662293F249743351C /* BleTransmitter.swift */,
 				AA30A2BC703D02716C2AEF30 /* RelayBackend.swift */,
 				E5F60718293A4B5C6D7E8FA /* WiFiJoiner.swift */,
+				154AB14FCED642472BE1D29A /* StripSettingsClient.swift */,
 			);
 			path = BLE;
 			sourceTree = "<group>";
@@ -600,6 +605,7 @@
 				AB1F21C1CE5473525CA30ED7 /* ImagineScreen.swift */,
 				E7F01F69DAF6644FE495BDA7 /* MMSkin.swift */,
 				AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */,
+				DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -882,6 +888,8 @@
 				9A6CCA1B2525527722E933BB /* TransmitRouter.swift in Sources */,
 				CBA28D114B32E8663F54C3E0 /* WandLab.swift in Sources */,
 				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
+				127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */,
+				9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
