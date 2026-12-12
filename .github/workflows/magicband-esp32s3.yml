@@ -1,0 +1,96 @@
+name: MagicBand ESP32-S3 firmware
+
+# Builds firmware/magicband-esp32s3 (the MagicBand+ light engine on a Seeed Studio XIAO ESP32-S3
+# driving an addressable LED strip) and publishes one merged image, flashed at offset 0x0:
+#   magicband-xiao-esp32s3.bin
+# First the host tests: the C++ engine must match the band firmware on every effect in
+# ios/BandFrameCheck/vectors.txt.gz, plus the receive rules and strip mapping.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "firmware/magicband-esp32s3/**"
+      - "ios/BandFrameCheck/vectors.txt.gz"
+      - ".github/workflows/magicband-esp32s3.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: magicband-esp32s3-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ESP32_CORE: "2.0.17"
+      NIMBLE_VER: "1.4.3"
+      NEOPIXEL_VER: "1.12.3"
+      ESPTOOL_VER: "4.8.1"
+      FQBN: "esp32:esp32:XIAO_ESP32S3"
+      SKETCH: "firmware/magicband-esp32s3"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host tests (engine vs band firmware vectors, receive rules, strip mapping)
+        run: make -C firmware/magicband-esp32s3/test/host test
+
+      - name: Install arduino-cli
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/bin" sh
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install ESP32 core + libraries + esptool
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@${ESP32_CORE}"
+          arduino-cli lib install "NimBLE-Arduino@${NIMBLE_VER}"
+          arduino-cli lib install "Adafruit NeoPixel@${NEOPIXEL_VER}"
+          python3 -m pip install --quiet "esptool==${ESPTOOL_VER}"
+
+      - name: Compile (Seeed Studio XIAO ESP32-S3)
+        run: |
+          # fp-contract=off: the engine's float maths must not be fused (band_engine.h sets it too).
+          arduino-cli compile --fqbn "$FQBN" --output-dir build --log-level warn \
+            --build-property "compiler.cpp.extra_flags=-ffp-contract=off" "$SKETCH"
+          ls -la build
+
+      - name: Merge into one flashable image (flash at 0x0)
+        run: |
+          BOOT0=$(find "$HOME/.arduino15/packages/esp32" -name boot_app0.bin | head -1)
+          APP=$(ls build/*.ino.bin | head -1)
+          BOOT=$(ls build/*.bootloader.bin | head -1)
+          PART=$(ls build/*.partitions.bin | head -1)
+          python3 -m esptool --chip esp32s3 merge_bin -o magicband-xiao-esp32s3.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 8MB \
+            0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
+          python3 - <<'PY'
+          b = open("magicband-xiao-esp32s3.bin", "rb").read()
+          ok = len(b) > 100 * 1024 and b[0] == 0xE9 and (b[12] | b[13] << 8) == 9 and b[0x8000:0x8002] == b"\xaa\x50"
+          print(f"{len(b)} bytes, ESP32-S3 bootloader at 0x0 + partition table at 0x8000: {'OK' if ok else 'BAD'}")
+          raise SystemExit(0 if ok else 1)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magicband-xiao-esp32s3
+          path: magicband-xiao-esp32s3.bin
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: magicband-esp32s3
+          target_commitish: ${{ github.sha }}
+          name: MagicBand on a strip (XIAO ESP32-S3)
+          make_latest: false
+          prerelease: true
+          body: |
+            MagicBand+ light engine for a Seeed Studio XIAO ESP32-S3 driving an addressable LED strip.
+            Flash `magicband-xiao-esp32s3.bin` at offset 0x0 (see firmware/magicband-esp32s3/README.md).
+            Built from ${{ github.sha }}.
+          files: magicband-xiao-esp32s3.bin
