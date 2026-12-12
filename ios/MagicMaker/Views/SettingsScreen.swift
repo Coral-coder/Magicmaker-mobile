@@ -76,6 +76,8 @@ struct SettingsScreen: View {
                     .padding(.top, 8)
                 SettingsFirmwareSection(updater: vm.firmware)
                     .padding(.top, 8)
+                SettingsStripSection()
+                    .padding(.top, 8)
                 if vm.relayBackend == .esp32 {
                     SettingsBoardPowerSection()
                         .padding(.top, 8)

@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 650" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="980" height="650" fill="#ffffff"/>
+  <text x="20" y="30" font-size="18" font-weight="bold">MagicBand strip: wake board and strip power switch</text>
+  <text x="20" y="50" fill="#555">XIAO ESP32-S3 (strip) + XIAO nRF52840 (low-power listener) + AO3401A/AO3400A switch, 1-cell LiPo</text>
+
+  <!-- LiPo -->
+  <rect x="30" y="110" width="120" height="70" fill="#fff8e6" stroke="#b07a00" stroke-width="2"/>
+  <text x="90" y="138" text-anchor="middle" font-weight="bold">LiPo 1S</text>
+  <text x="90" y="156" text-anchor="middle">3.0 - 4.2 V</text>
+  <text x="155" y="125">+</text>
+  <text x="155" y="178">-</text>
+
+  <!-- ESP32-S3 -->
+  <rect x="300" y="250" width="220" height="250" fill="#eef5ff" stroke="#1d5fbf" stroke-width="2"/>
+  <text x="410" y="275" text-anchor="middle" font-weight="bold">XIAO ESP32-S3</text>
+  <text x="410" y="292" text-anchor="middle" fill="#555">sleep nrf</text>
+  <text x="310" y="325">BAT+</text>
+  <text x="310" y="355">BAT-/GND</text>
+  <text x="310" y="385">3V3</text>
+  <text x="510" y="325" text-anchor="end">D0 (GPIO1) DATA</text>
+  <text x="510" y="355" text-anchor="end">D1 (GPIO2) WAKE in</text>
+  <text x="510" y="385" text-anchor="end">D7 (GPIO44) UART RX</text>
+  <text x="510" y="415" text-anchor="end">D2 (GPIO3) POWER</text>
+  <text x="510" y="445" text-anchor="end">GND</text>
+
+  <!-- nRF52840 -->
+  <rect x="680" y="300" width="220" height="190" fill="#eefaf0" stroke="#1f8a3a" stroke-width="2"/>
+  <text x="790" y="325" text-anchor="middle" font-weight="bold">XIAO nRF52840</text>
+  <text x="790" y="342" text-anchor="middle" fill="#555">wake board firmware</text>
+  <text x="690" y="365">D0 WAKE out</text>
+  <text x="690" y="395">D6 TX</text>
+  <text x="690" y="425">3V3</text>
+  <text x="690" y="455">GND</text>
+
+  <!-- WS2812 strip -->
+  <rect x="680" y="90" width="220" height="110" fill="#fdeef6" stroke="#b0336f" stroke-width="2"/>
+  <text x="790" y="115" text-anchor="middle" font-weight="bold">WS2812-type strip</text>
+  <text x="790" y="132" text-anchor="middle" fill="#555">~24 LEDs</text>
+  <text x="690" y="160">VDD</text>
+  <text x="690" y="180">DIN</text>
+  <text x="690" y="195" font-size="11" fill="#555">GND</text>
+
+  <!-- Q1 P-FET -->
+  <rect x="400" y="120" width="90" height="50" fill="#f4f4f4" stroke="#333" stroke-width="1.5"/>
+  <text x="445" y="142" text-anchor="middle" font-weight="bold">Q1</text>
+  <text x="445" y="160" text-anchor="middle" font-size="11">AO3401A (P)</text>
+  <text x="395" y="138" text-anchor="end" font-size="11">S</text>
+  <text x="495" y="138" font-size="11">D</text>
+  <text x="449" y="185" font-size="11">G</text>
+
+  <!-- R1 -->
+  <rect x="318" y="190" width="54" height="18" fill="#fff" stroke="#333"/>
+  <text x="345" y="203" text-anchor="middle" font-size="11">R1 100k</text>
+
+  <!-- Q2 N-FET -->
+  <rect x="560" y="215" width="90" height="50" fill="#f4f4f4" stroke="#333" stroke-width="1.5"/>
+  <text x="605" y="237" text-anchor="middle" font-weight="bold">Q2</text>
+  <text x="605" y="255" text-anchor="middle" font-size="11">AO3400A (N)</text>
+  <text x="568" y="212" font-size="11">D</text>
+  <text x="566" y="279" font-size="11">G</text>
+  <text x="635" y="279" font-size="11">S</text>
+
+  <!-- R2 -->
+  <rect x="560" y="520" width="54" height="18" fill="#fff" stroke="#333"/>
+  <text x="587" y="533" text-anchor="middle" font-size="11">R2 100k</text>
+
+  <g fill="none" stroke-width="2">
+    <!-- LiPo+ rail -->
+    <path d="M150 125 H 250 V 145 H 400" stroke="#c0392b"/>
+    <path d="M250 125 V 320 H 300" stroke="#c0392b"/>
+    <!-- R1 from LiPo+ to gate -->
+    <path d="M250 199 H 318" stroke="#c0392b"/>
+    <path d="M372 199 H 445 V 170" stroke="#444"/>
+    <!-- Q1 drain to strip VDD -->
+    <path d="M490 145 H 600 V 155 H 680" stroke="#c0392b"/>
+    <!-- gate to Q2 drain -->
+    <path d="M445 199 H 575 V 215" stroke="#444"/>
+    <!-- Q2 source to GND -->
+    <path d="M640 265 V 290 H 660 V 580" stroke="#000"/>
+    <!-- S3 D2 to Q2 gate -->
+    <path d="M520 410 H 545 V 275 H 570 V 265" stroke="#7d3c98"/>
+    <!-- R2 from D2 net to GND -->
+    <path d="M545 410 V 529 H 560" stroke="#7d3c98"/>
+    <path d="M614 529 H 660" stroke="#000"/>
+    <!-- data line -->
+    <path d="M520 320 H 620 V 175 H 680" stroke="#1d5fbf"/>
+    <!-- WAKE -->
+    <path d="M680 360 H 600 V 350 H 520" stroke="#1f8a3a"/>
+    <!-- UART -->
+    <path d="M680 390 H 600 V 380 H 520" stroke="#e67e22"/>
+    <!-- 3V3 -->
+    <path d="M300 380 H 280 V 560 H 930 V 420 H 900" stroke="#c0392b" stroke-dasharray="6 3"/>
+    <!-- GND bus -->
+    <path d="M150 178 H 200 V 590 H 940 V 450 H 900" stroke="#000"/>
+    <path d="M200 350 H 300" stroke="#000"/>
+    <path d="M520 440 H 530 V 590" stroke="#000"/>
+    <path d="M680 190 H 665 V 290" stroke="#000"/>
+  </g>
+  <text x="770" y="555" font-size="11" fill="#c0392b">3V3 from the S3 feeds the nRF</text>
+  <text x="770" y="605" font-size="11">GND (common)</text>
+
+  <g font-size="12">
+    <text x="20" y="638" fill="#555">D2 high: Q2 on, Q1 gate pulled low, strip powered. S3 asleep: D2 held low, R2 keeps Q2 off, R1 keeps Q1 off.</text>
+  </g>
+</svg>

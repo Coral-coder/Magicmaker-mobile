@@ -105,6 +105,9 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install Seeeduino:nrf52
           arduino-cli core list
+          # The core's build step packages the firmware with adafruit-nrfutil.
+          python3 -m pip install --user adafruit-nrfutil
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Compile (Seeed Studio XIAO nRF52840)
         run: |
