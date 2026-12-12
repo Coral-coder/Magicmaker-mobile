@@ -682,7 +682,7 @@ class Machine {
         return v & 0xFF;
     }
 
-    bool bit(uint32_t base, int64_t idx) const { return (rd(addr(base, idx >> 3)) & (0x80 >> (idx & 7))) != 0; }
+    bool seqBit(uint32_t base, int64_t idx) const { return (rd(addr(base, idx >> 3)) & (0x80 >> (idx & 7))) != 0; }
 
     /// 0x68..0x6F: time-indexed bit (0x68-6B) / byte (0x6C-6F) sequences; odd ids interpolate.
     int sequenceValue(int i) {
@@ -700,12 +700,12 @@ class Machine {
         const float f = ((float)ph / (float)per) * (float)n;
         const int pos = f2sf(f);
         const uint32_t base = addr(L::p, p(6 + k));
-        const int cur = i <= 0x6B ? (bit(base, pos & 0xFFFF) ? 0xFF : 0) : rd(addr(base, pos));
+        const int cur = i <= 0x6B ? (seqBit(base, pos & 0xFFFF) ? 0xFF : 0) : rd(addr(base, pos));
         if ((i & 1) == 0) return cur;
         if ((ctl & 0x80) && pos == n - 1) return cur;
         const float frac = f - (float)pos;
         const int64_t nx = ((int64_t)pos + 1) % n;
-        const int nv = i <= 0x6B ? (bit(base, nx & 0xFF) ? 0xFF : 0) : rd(addr(base, nx & 0xFF));
+        const int nv = i <= 0x6B ? (seqBit(base, nx & 0xFF) ? 0xFF : 0) : rd(addr(base, nx & 0xFF));
         return (int)(f2uf(fma32((float)cur, (float)(nv - cur), frac)) & 0xFF);
     }
 
