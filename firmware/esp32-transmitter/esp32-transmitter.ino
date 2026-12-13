@@ -267,6 +267,13 @@ class SketchSelf : public SelfInfo {
       out->charging = (powerCharging() || powerOnUsb()) ? 1 : 0;
       out->runtimeMin = (int16_t)powerRuntimeMin();
     }
+#elif MM_TPAGER
+    if (gTpPower.pct >= 0) {
+      out->battMv = gTpPower.mv;
+      out->battPct = (int8_t)gTpPower.pct;
+      out->charging = (tpCharging() || tpOnUsb()) ? 1 : 0;
+      out->runtimeMin = (int16_t)(tpOnUsb() || gTpPower.toEmptyMin < 0 ? -1 : (gTpPower.toEmptyMin > 32767 ? 32767 : gTpPower.toEmptyMin));
+    }
 #endif
     uint16_t state = 0;
     if (gEngine.program == RELAY_PROG_KEEP_AWAKE) state |= HB_STATE_KEEP_AWAKE;
@@ -336,6 +343,10 @@ static void setText(NimBLECharacteristic* c, const char* text) {
   c->setValue((const uint8_t*)text, strlen(text));
 }
 
+#if MM_TPAGER
+#include "tpager_app.h"   // the pager's screen, keyboard, wheel, scanner list, SD log and NFC (loop() only)
+#endif
+
 // ---- Advertising manager (loop() only; the only code that drives gAdv) ------------------
 static void heartbeatBytes(uint8_t out[HEARTBEAT_LEN]) {
   uint8_t pct = 0xFF, flags = 0;
@@ -367,6 +378,18 @@ static void heartbeatBytes(uint8_t out[HEARTBEAT_LEN]) {
   } else {
     gHbPct = -1;
     gHbRunMin = -1;
+  }
+#elif MM_TPAGER
+  if (gTpPower.pct >= 0) {
+    pct = (uint8_t)gTpPower.pct;
+    flags |= 0x04;
+    if (tpCharging()) flags |= 0x01;
+    if (tpOnUsb()) flags |= 0x02;
+    // Runtime in steps of 5 min (keeps CF 0B / CF 9B out of the bytes, as on the Heltec).
+    if (!tpOnUsb() && gTpPower.toEmptyMin >= 0) {
+      int32_t r = gTpPower.toEmptyMin > 99 * 60 ? 99 * 60 : gTpPower.toEmptyMin;
+      runMin = (uint16_t)((r + 2) / 5 * 5);
+    }
   }
 #endif
   // bit4: this board serves the SYNC library hub (firmware 2.0+, storage mounted). The version
@@ -540,6 +563,13 @@ static void publishSnapshot() {
     s.batLow = powerBatteryLow();
   }
   s.cutMv = (int16_t)powerCutoffMv();
+#elif MM_TPAGER
+  if (gTpPower.pct >= 0 && gTpPower.mv > 0) {
+    s.batMv = gTpPower.mv;
+    s.batPct = gTpPower.pct;
+    s.charging = tpCharging() || tpOnUsb();
+    s.runMin = (tpOnUsb() || gTpPower.toEmptyMin < 0) ? -1 : gTpPower.toEmptyMin;
+  }
 #endif
   s.btSleep = mmBtModemSleep();
   s.radioSleepOff = mmBtSleepOffReason();
@@ -792,6 +822,9 @@ static void restartNow() {
   const uint32_t start = millis();
   while (gLinked > 0 && millis() - start < RESTART_LINK_WAIT_MS) delay(10);
   if (gHubStarted) gHub.flushNow(millis());  // the hub's state, before the radio restart
+#if MM_TPAGER
+  tpBeforeOff();                              // the SD buffer, pager settings
+#endif
 #if MM_HELTEC_V3
   powerFlushSaves();
 #endif
@@ -849,7 +882,11 @@ void setup() {
   defaults.pingMs = PING_MS;
   defaults.powerLevel = DEFAULT_POWER_LEVEL;
   defaults.interleave = false;
-  gEngine.begin(defaults, LOOP_DEFAULT_MS);
+  uint32_t loopDefault = LOOP_DEFAULT_MS;
+#if MM_TPAGER
+  tpSetup(defaults, loopDefault);         // pager: rails, screen, keyboard, wheel, battery, saved timing, boot readout
+#endif
+  gEngine.begin(defaults, loopDefault);
   relayReplyOk(gReply);
   gEngine.snapshot(gSnap);
   gShadow.hasBattery = MM_HELTEC_V3;      // set_low_cutoff: Heltec V3 only
@@ -949,7 +986,15 @@ void setup() {
   gHub.begin(hc, hp, millis());
   gHubStarted = true;
   hubScanBegin(&gHub, MM_HEARD_HOOK);  // the saved setting (off by default; the pager: on)
-  gOtaBeforeRestart = []() { gHub.flushNow(millis()); };  // flush before the post-update restart
+  gOtaBeforeRestart = []() {             // flush before the post-update restart
+    gHub.flushNow(millis());
+#if MM_TPAGER
+    tpBeforeOff();
+#endif
+  };
+#if MM_TPAGER
+  gOtaLayoutOk = gTpBoot.otaOk;           // no Bluetooth update under the M5 Launcher's layout
+#endif
 
   gIdleSince = millis();
   advManage(gIdleSince, 0);  // idle, fast (now the heartbeat can carry the SYNC flag)
@@ -1020,6 +1065,12 @@ void loop() {
   gHub.service(now);  // sync work within its budgets (callbacks only enqueued; flash only through the gate)
   hubScanService(now, gEngine.timedJob() || otaBusy());  // listen between bursts; new show packets to the hub
   ledService(now, linked);
+#if MM_TPAGER
+  if (tpLoop(now)) {                  // SETTINGS > POWER OFF pressed twice
+    beginPowerOff(MM_OFF_BUTTON, millis());
+    return;
+  }
+#endif
 
 #if MM_HELTEC_V3
   screenPoll(); // PRG button, screen power + timeout
@@ -1099,6 +1150,10 @@ void loop() {
   if (otaMs < waitMs) waitMs = otaMs;
   const uint32_t syncMs = gHub.nextDueMs(after);  // 0 = more sync work now; else the next task
   if (syncMs < waitMs) waitMs = syncMs;
+#if MM_TPAGER
+  const uint32_t pagerMs = tpNextMs(after);
+  if (pagerMs < waitMs) waitMs = pagerMs;
+#endif
   const uint32_t scanMs = hubScanNextMs(after);
   if (scanMs < waitMs) waitMs = scanMs;
   if (gRestartAt != 0) {

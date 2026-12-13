@@ -21,7 +21,7 @@
 //   board -> app (notify): [0x80 | op][status][u32 value][optional ASCII text]
 //     status 0 = OK; errors below. value = next expected offset (BEGIN/DATA/ERR_OFFSET),
 //     image size (END), or armed seconds left (QUERY). QUERY text:
-//     "MMFW:<fw version>:<board>;s=<state>;o=<offset>;n=<size>" (board = heltec-v3 | esp32;
+//     "MMFW:<fw version>:<board>;s=<state>;o=<offset>;n=<size>" (board = heltec-v3 | tpager | esp32;
 //     state 0 idle, 1 receiving, 2 done, 3 error). The same "MMFW:<version>:<board>" marker
 //     is in every image, so the app can read the version of a bundled/downloaded image.
 //     During DATA an OK ack is sent every OTA_ACK_EVERY bytes (and on any error), so the
@@ -39,9 +39,11 @@ static const uint32_t OTA_ACK_EVERY  = 4096;     // progress ack spacing (bytes)
 static const uint32_t OTA_MAX_SIZE   = 0x300000; // sanity cap; Update checks the real slot
 
 // Version marker the app can find inside a downloaded image ("MMFW:<version>:<board>", board =
-// heltec-v3 | esp32).
+// heltec-v3 | tpager | esp32).
 #if MM_HELTEC_V3
 static const char MM_FW_TAG[] = "MMFW:" MM_FW_VERSION ":heltec-v3";
+#elif MM_TPAGER
+static const char MM_FW_TAG[] = "MMFW:" MM_FW_VERSION ":tpager";
 #else
 static const char MM_FW_TAG[] = "MMFW:" MM_FW_VERSION ":esp32";
 #endif
@@ -64,12 +66,15 @@ static volatile uint32_t gOtaRebootAt = 0;      // set by END, acted on in loop(
 static volatile bool     gOtaAbortReq = false;  // set on disconnect, acted on in loop()
 
 static TaskHandle_t      gOtaWakeTask = nullptr; // loop()'s task: woken for a restart / BOOT press
+// False when the partition layout is not ours (the pager under the M5 Launcher): BEGIN is refused,
+// so an update never lands on the launcher's own slot.
+static bool              gOtaLayoutOk = true;
 
 static void otaWakeLoop() {
   if (gOtaWakeTask) xTaskNotifyGive(gOtaWakeTask);
 }
 
-#if !MM_HELTEC_V3
+#if !MM_HELTEC_V3 && !MM_TPAGER
 // Classic boards: BOOT wakes loop() at once (on the Heltec the screen's PRG interrupt does).
 static void IRAM_ATTR otaButtonIsr() {
   BaseType_t woken = pdFALSE;
@@ -131,6 +136,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
     }
 
     if (op == OTA_OP_BEGIN) {
+      if (!gOtaLayoutOk) { otaNotify(op, OTA_ERR_BEGIN, 0); return; }
       if (!otaArmedNow(now)) { otaNotify(op, OTA_ERR_NOT_ARMED, 0); return; }
       if (len < 1 + 4 + 16) { otaNotify(op, OTA_ERR_FORMAT, 0); return; }
       const uint32_t size = rdU32(p + 1);
@@ -196,7 +202,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
 // svc->start()). On the Heltec the screen code already owns GPIO0's pin mode and interrupt.
 static void otaSetup(NimBLEService* svc) {
   gOtaWakeTask = xTaskGetCurrentTaskHandle();
-#if !MM_HELTEC_V3
+#if !MM_HELTEC_V3 && !MM_TPAGER
   pinMode(OTA_BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(OTA_BUTTON_PIN, otaButtonIsr, FALLING);
 #endif
@@ -209,6 +215,12 @@ static void otaSetup(NimBLEService* svc) {
 static void otaOnDisconnect() {
   if (gOtaState == OTA_ST_RECEIVING) gOtaAbortReq = true;
   otaWakeLoop();
+}
+
+// The pager's SETTINGS > BT UPDATE: the same window a button press opens.
+static void otaArm(uint32_t now) {
+  gOtaArmedAt = now;
+  gOtaArmed = true;
 }
 
 // An update is being received (the POWER page refuses its hold; power_off answers "busy").
@@ -233,10 +245,12 @@ static uint32_t otaNextDueMs(uint32_t now) {
 // time it was seen down), abort after a lost link, restart after a finished update.
 static void otaLoop() {
   const uint32_t now = millis();
+#if !MM_TPAGER  // the pager arms from SETTINGS > BT UPDATE (BOOT is its back key)
   if (digitalRead(OTA_BUTTON_PIN) == LOW) {
     gOtaArmedAt = now;
     gOtaArmed = true;
   }
+#endif
   if (gOtaAbortReq) {
     gOtaAbortReq = false;
     if (gOtaState == OTA_ST_RECEIVING) {
