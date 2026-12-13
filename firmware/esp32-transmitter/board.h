@@ -19,7 +19,14 @@
 #define MM_TPAGER 0
 #endif
 
-#if !MM_TPAGER && (defined(MM_BOARD_HELTEC_V3) || defined(WIFI_LoRa_32_V3) || \
+// Xteink X3 (ESP32-C3, 16 MB flash, no PSRAM, 792x528 black-and-white e-paper): built from the
+// generic esp32c3 board with -DMM_X3=1 (CI). Screen and buttons in x3_*.h. Started from the SD
+// card by the M5 Launcher.
+#ifndef MM_X3
+#define MM_X3 0
+#endif
+
+#if !MM_TPAGER && !MM_X3 && (defined(MM_BOARD_HELTEC_V3) || defined(WIFI_LoRa_32_V3) || \
     defined(ARDUINO_heltec_wifi_32_lora_V3) || defined(ARDUINO_heltec_wifi_lora_32_V3))
 #define MM_HELTEC_V3 1
 #else
@@ -58,6 +65,8 @@
 // "2.0 heltec-v3" / "2.0 esp32"). MM_BOARD_LABEL is the human-readable STATUS / screen label.
 #if MM_TPAGER
 #define MM_SYNC_BOARD "tpager"
+#elif MM_X3
+#define MM_SYNC_BOARD "x3"
 #elif MM_HELTEC_V3
 #define MM_SYNC_BOARD "heltec-v3"
 #else
@@ -75,7 +84,12 @@
 #define MM_STATUS_LED_PIN -1  // no LED: the screen shows the state
 #endif
 
-#if !MM_HELTEC_V3 && !MM_TPAGER
+#if MM_X3
+#define MM_BOARD_LABEL "XTEINK X3"
+#define MM_STATUS_LED_PIN -1  // no LED: the e-paper shows the state
+#endif
+
+#if !MM_HELTEC_V3 && !MM_TPAGER && !MM_X3
 #define MM_BOARD_LABEL "ESP32"
 // Status LED: the board's LED_BUILTIN, else GPIO2 (most DevKits).
 #if defined(LED_BUILTIN)
