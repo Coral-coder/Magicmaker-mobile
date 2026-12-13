@@ -49,10 +49,12 @@ jobs:
           TAG=magicband-esp32s3
           mkdir -p dl
           gh release download "$TAG" -R "$R" -D dl -p '*.bin' -p '*.uf2'
-          bin=$(ls dl/*.bin | head -n1)
-          uf2=$(ls dl/*.uf2 | head -n1)
-          cp "$bin" web/flasher/strip-xiao-esp32s3.bin
-          cp "$uf2" web/flasher/strip-wake-xiao-nrf52840.uf2
+          ls -la dl
+          # 4 MB image: any ESP32-S3 with 4 MB flash or more (the flasher's default).
+          cp dl/magicband-esp32s3-4mb.bin web/flasher/strip-esp32s3-4mb.bin
+          # 8 MB image: Seeed XIAO ESP32-S3 only (boot loops on a 4 MB board).
+          cp dl/magicband-xiao-esp32s3.bin web/flasher/strip-xiao-esp32s3.bin
+          cp dl/magicband-wake-xiao-nrf52840.uf2 web/flasher/strip-wake-xiao-nrf52840.uf2
           # Version from the source the release was built from ("Built from <sha>").
           sha=$(gh api "repos/$R/releases/tags/$TAG" --jq .body | grep -oE 'Built from [0-9a-f]{40}' | awk '{print $3}' | head -n1)
           ver=""
@@ -66,14 +68,22 @@ jobs:
           d = "web/flasher"
           ver = sys.argv[1] or "latest"
           def md5(p): return hashlib.md5(open(p, "rb").read()).hexdigest()
-          b = os.path.join(d, "strip-xiao-esp32s3.bin")
+          b4 = os.path.join(d, "strip-esp32s3-4mb.bin")
+          b8 = os.path.join(d, "strip-xiao-esp32s3.bin")
           u = os.path.join(d, "strip-wake-xiao-nrf52840.uf2")
-          m = md5(b)
-          json.dump({"name": "MagicMaker light strip", "version": ver, "new_install_prompt_erase": True,
-                     "builds": [{"chipFamily": "ESP32-S3",
-                                 "parts": [{"path": "strip-xiao-esp32s3.bin?v=" + m[:12], "offset": 0}]}]},
+          m4, m8 = md5(b4), md5(b8)
+          # The 4 MB image's header must say 4 MB, or a 4 MB board boot loops.
+          h = open(b4, "rb").read(4)
+          assert h[0] == 0xE9 and h[3] >> 4 == 2, "4 MB image header is not 4 MB"
+          def manifest(name, path, m):
+              return {"name": name, "version": ver, "new_install_prompt_erase": True,
+                      "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": path + "?v=" + m[:12], "offset": 0}]}]}
+          json.dump(manifest("MagicMaker light strip (ESP32-S3, 4 MB)", "strip-esp32s3-4mb.bin", m4),
                     open(os.path.join(d, "strip-manifest.json"), "w"), indent=2)
-          json.dump({"version": ver, "size": os.path.getsize(b), "md5": m,
+          json.dump(manifest("MagicMaker light strip (XIAO ESP32-S3, 8 MB)", "strip-xiao-esp32s3.bin", m8),
+                    open(os.path.join(d, "strip-xiao-manifest.json"), "w"), indent=2)
+          json.dump({"version": ver, "size": os.path.getsize(b4), "md5": m4,
+                     "xiaoSize": os.path.getsize(b8), "xiaoMd5": m8,
                      "wakeSize": os.path.getsize(u), "wakeMd5": md5(u)},
                     open(os.path.join(d, "strip.json"), "w"), indent=2)
           PY
@@ -85,7 +95,7 @@ jobs:
           import json, os, sys
           d = "web/flasher"
           ok = True
-          for name in ("manifest.json", "strip-manifest.json"):
+          for name in ("manifest.json", "strip-manifest.json", "strip-xiao-manifest.json"):
               m = json.load(open(os.path.join(d, name)))
               for b in m["builds"]:
                   for p in b["parts"]:

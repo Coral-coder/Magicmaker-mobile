@@ -162,7 +162,7 @@
     <p class="lede">Put MagicMaker firmware on a board straight from this page. Nothing to install. Pick the section for your board: each button only writes its own firmware.</p>
     <div class="meta">
       <a href="#transmitter">Transmitter (ESP32, Heltec V3)</a>
-      <a href="#strip">Light strip (XIAO ESP32-S3)</a>
+      <a href="#strip">Light strip (ESP32-S3)</a>
       <a href="#wake">Wake board (XIAO nRF52840)</a>
     </div>
   </header>
@@ -186,30 +186,39 @@
         <a href="https://coral-coder.github.io/Magicmaker-mobile/flasher/">coral-coder.github.io/Magicmaker-mobile/flasher</a>.
       </div>
     </esp-web-install-button>
+    <p class="after"><strong>The ESP32-S3 choice here is the Heltec V3 image, for a Heltec V3 only</strong> (8&nbsp;MB). Any other ESP32-S3 board belongs in the light strip section below.</p>
     <p class="after">When it finishes, the board restarts and advertises as <code>MM_ESP</code>. In the MagicMaker app, choose the <strong>ESP32 transmitter</strong> backend and it links by itself. On a Heltec the screen stays dark until you press <strong>PRG</strong>. Don't use this button for the light strip's XIAO ESP32-S3: it would get the Heltec image.</p>
   </section>
 
   <section class="card" id="strip" aria-labelledby="strip-h">
     <p class="eyebrow">Light strip</p>
-    <h2 id="strip-h">Light strip: Seeed XIAO ESP32-S3</h2>
+    <h2 id="strip-h">Light strip: ESP32-S3</h2>
     <p><span class="badge" id="strip-version">Latest firmware</span></p>
-    <p>Turns a XIAO ESP32-S3 and an addressable LED strip (WS2812B / SK6812) into a light that plays the patterns the MagicMaker app sends, straight from the iPhone, no transmitter needed.</p>
+    <p>Turns an ESP32-S3 board and an addressable LED strip (WS2812B / SK6812) into a light that plays the patterns the MagicMaker app sends, straight from the iPhone, no transmitter needed.</p>
     <ol class="steps">
-      <li>Plug the XIAO in with a USB-C <strong>data</strong> cable. If it doesn't show up, hold <strong>B</strong> (boot), tap <strong>R</strong> (reset), let go of <strong>B</strong>.</li>
-      <li>Click <strong>Connect</strong>, pick its port (<em>USB JTAG/serial debug unit</em>), then <strong>Install</strong>. Tap <strong>R</strong> afterwards if it doesn't restart by itself.</li>
+      <li>Plug the board in with a USB-C <strong>data</strong> cable. If it doesn't show up, hold <strong>BOOT</strong> (B), tap <strong>RESET</strong> (R), let go of BOOT.</li>
+      <li>Click the button below, pick its port (<em>USB JTAG/serial debug unit</em>), then <strong>Install</strong>. Tap <strong>RESET</strong> afterwards if it doesn't restart by itself.</li>
     </ol>
+    <p><strong>Use this one</strong> for any ESP32-S3 board with 4&nbsp;MB of flash or more. It also runs on the XIAO ESP32-S3.</p>
     <esp-web-install-button id="install-strip" manifest="strip-manifest.json">
-      <button slot="activate" class="btn" type="button">Connect</button>
+      <button slot="activate" class="btn" type="button">Connect: ESP32-S3, 4 MB (default)</button>
+      <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
+      <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
+    </esp-web-install-button>
+    <p class="after"><strong>Only for a genuine Seeed XIAO ESP32-S3 (8&nbsp;MB flash).</strong> On a 4&nbsp;MB board this image restarts over and over with <code>Detected size(4096k) smaller than the size in the binary image header(8192k)</code>; flash the default above instead.</p>
+    <esp-web-install-button id="install-strip-xiao" manifest="strip-xiao-manifest.json">
+      <button slot="activate" class="btn" type="button" style="background:var(--muted)">Connect: XIAO ESP32-S3, 8 MB only</button>
       <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
       <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
     </esp-web-install-button>
 
     <h2 style="margin-top:22px">Wiring</h2>
+    <p>Pins are GPIO numbers, so they work on any ESP32-S3 board. On a XIAO-style board GPIO1 is labelled D0 and GPIO4 is D3.</p>
     <ul class="plain">
-      <li><strong>Strip data in (DIN):</strong> pin <strong>D0</strong> (GPIO1). A 330 &Omega; resistor in the line helps on long runs.</li>
+      <li><strong>Strip data in (DIN):</strong> <strong>GPIO1</strong> (D0 on a XIAO). A 330 &Omega; resistor in the line helps on long runs.</li>
       <li><strong>Ground:</strong> strip GND to XIAO <strong>GND</strong>, and to the power supply's minus. All grounds shared.</li>
       <li><strong>Power for a long strip:</strong> a separate 5&nbsp;V supply into the strip (both ends on long runs), not through the XIAO. About 60&nbsp;mA per LED at full white; set the current limit in the app to what the supply can give.</li>
-      <li><strong>Button:</strong> a push button from <strong>D3</strong> (GPIO4) to <strong>GND</strong>. No resistor needed. You can move it to another pin in the app.</li>
+      <li><strong>Button:</strong> a push button from <strong>GPIO4</strong> (D3 on a XIAO) to <strong>GND</strong>. No resistor needed. You can move it to another pin in the app.</li>
     </ul>
 
     <h2 style="margin-top:22px">Use it</h2>
@@ -280,10 +289,16 @@
             <td class="col-md5"><code class="md5">&ndash;</code></td>
           </tr>
           <tr>
-            <td><strong>Light strip</strong><span class="sub">XIAO ESP32-S3 &middot; 8&nbsp;MB</span></td>
-            <td><a class="img" id="strip-file" href="strip-xiao-esp32s3.bin" download>strip-xiao-esp32s3.bin</a></td>
+            <td><strong>Light strip</strong><span class="sub">any ESP32-S3 &middot; 4&nbsp;MB or more</span></td>
+            <td><a class="img" id="strip-file" href="strip-esp32s3-4mb.bin" download>strip-esp32s3-4mb.bin</a></td>
             <td class="num" id="strip-size">&ndash;</td>
             <td class="col-md5"><code class="md5" id="strip-md5">&ndash;</code></td>
+          </tr>
+          <tr>
+            <td><strong>Light strip</strong><span class="sub">XIAO ESP32-S3 only &middot; 8&nbsp;MB</span></td>
+            <td><a class="img" id="strip-xiao-file" href="strip-xiao-esp32s3.bin" download>strip-xiao-esp32s3.bin</a></td>
+            <td class="num" id="strip-xiao-size">&ndash;</td>
+            <td class="col-md5"><code class="md5" id="strip-xiao-md5">&ndash;</code></td>
           </tr>
           <tr data-board="heltec-v3">
             <td><strong>Heltec V3</strong><span class="sub">WiFi LoRa 32 V3 &middot; ESP32-S3 &middot; 8&nbsp;MB</span></td>
@@ -311,6 +326,7 @@
     var button = document.getElementById("install");
     button.setAttribute("manifest", "manifest.json?t=" + Date.now());
     document.getElementById("install-strip").setAttribute("manifest", "strip-manifest.json?t=" + Date.now());
+    document.getElementById("install-strip-xiao").setAttribute("manifest", "strip-xiao-manifest.json?t=" + Date.now());
 
     fetch("strip.json", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
@@ -319,7 +335,12 @@
         if (typeof s.size === "number") document.getElementById("strip-size").textContent = Math.round(s.size / 1024) + " KB";
         if (typeof s.md5 === "string") {
           document.getElementById("strip-md5").textContent = s.md5;
-          document.getElementById("strip-file").setAttribute("href", "strip-xiao-esp32s3.bin?v=" + s.md5.slice(0, 12));
+          document.getElementById("strip-file").setAttribute("href", "strip-esp32s3-4mb.bin?v=" + s.md5.slice(0, 12));
+        }
+        if (typeof s.xiaoSize === "number") document.getElementById("strip-xiao-size").textContent = Math.round(s.xiaoSize / 1024) + " KB";
+        if (typeof s.xiaoMd5 === "string") {
+          document.getElementById("strip-xiao-md5").textContent = s.xiaoMd5;
+          document.getElementById("strip-xiao-file").setAttribute("href", "strip-xiao-esp32s3.bin?v=" + s.xiaoMd5.slice(0, 12));
         }
         if (typeof s.wakeMd5 === "string") {
           document.getElementById("wake-link").setAttribute("href", "strip-wake-xiao-nrf52840.uf2?v=" + s.wakeMd5.slice(0, 12));
