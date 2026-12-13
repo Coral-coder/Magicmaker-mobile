@@ -300,14 +300,9 @@ final class AppViewModel: ObservableObject {
     func setNewWandName(hex: String, name: String) {
         // A library import may have replaced the stored names; edit those, not older ones.
         reloadNewWandNamesIfChanged()
-        let key = hex.uppercased()
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            newWandNames.removeValue(forKey: key)
-        } else {
-            newWandNames[key] = trimmed
-        }
-        saveNewWandNames()
+        // The store writes `newwand_names` and records the name for hub sync (blank = deleted).
+        store.syncNewWandName(hex.uppercased(), name: name)
+        reloadNewWandNamesIfChanged()
     }
 
     private func saveNewWandNames() {
@@ -390,6 +385,7 @@ final class AppViewModel: ObservableObject {
         firmware.attach(to: ble.bleCentral.espGatt)
         firmware.catalog.loadIfNeeded()
         loadNewWandNames()
+        startHubSync()
         loadCachedCatalog()          // reuse the saved library so we don't re-pull it every launch
         ble.activateBluetooth()
         startRouterTimer()
@@ -405,6 +401,28 @@ final class AppViewModel: ObservableObject {
         }
         observeAppLifecycle()
         updateBackgroundKeepAlive()
+    }
+
+    // MARK: - Hub sync
+
+    /// Learned patterns and New Wand names sync with a linked board's hub and with the Android app
+    /// over their SYNC characteristic, whenever a link exposes it (no setting, as on Android).
+    @Published private(set) var hubSync: HubSyncStatus = HubSyncStatus()
+    private var syncEngine: SyncEngine?
+
+    private func startHubSync() {
+        store.syncState.onNewWandNames = { [weak self] in
+            self?.reloadNewWandNamesIfChanged()
+        }
+        guard syncEngine == nil,
+              let engine = SyncEngine(store: store, board: ble.bleCentral.espGatt, android: ble.bleCentral.androidGatt) else {
+            return
+        }
+        engine.onStatus = { [weak self] status in
+            self?.hubSync = status
+        }
+        hubSync = engine.status
+        syncEngine = engine
     }
 
     // MARK: - Keep running in background

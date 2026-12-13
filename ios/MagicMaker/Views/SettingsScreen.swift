@@ -78,6 +78,8 @@ struct SettingsScreen: View {
                     .padding(.top, 8)
                 SettingsStripSection()
                     .padding(.top, 8)
+                SettingsHubSyncSection()
+                    .padding(.top, 8)
                 if vm.relayBackend == .esp32 {
                     SettingsBoardPowerSection()
                         .padding(.top, 8)
@@ -920,6 +922,42 @@ private struct SettingsFirmwareSection: View {
 /// reports the setting; the other chip asks first, as the board restarts to apply it), the state
 /// note and POWER OFF with a confirm (linked, firmware 1.5+). The board keeps the cutoff and RADIO
 /// SLEEP in its own flash; nothing is pushed to it on link.
+/// HUB SYNC: what the sync links are doing (no setting; it runs whenever a link offers it).
+private struct SettingsHubSyncSection: View {
+    @EnvironmentObject var vm: AppViewModel
+
+    init() {}
+
+    var body: some View {
+        let s: HubSyncStatus = vm.hubSync
+        VStack(alignment: .leading, spacing: 2) {
+            Text(HubSyncStatus.title)
+                .font(MMTheme.techHeader())
+                .foregroundStyle(MMTheme.cyan)
+            row("LINKS", s.summary.uppercased())
+            row("RECORDS", "\(s.records)")
+            row("LAST SYNC", s.lastSyncText)
+            Text(HubSyncStatus.caption)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func row(_ key: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(key)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.cyan)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
 private struct SettingsBoardPowerSection: View {
     @EnvironmentObject var vm: AppViewModel
     @State private var confirmPresented: Bool = false

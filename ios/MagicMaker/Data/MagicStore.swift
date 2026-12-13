@@ -68,6 +68,8 @@ struct StorePersistedState: Codable {
     /// Every app preference, type-tagged, so the file restores the settings as well.
     var settings: [String: PrefEntry]?
     var uiSettings: [String: PrefEntry]?
+    /// Hub sync ledger and peer table (same `sync` section as Android's file).
+    var sync: SyncStateJSON?
 
     init(
         presets: [MagicPacket] = [],
@@ -83,7 +85,8 @@ struct StorePersistedState: Codable {
         labHex: String = PacketBuilder.wakeupPing,
         labLabel: String = "",
         settings: [String: PrefEntry]? = nil,
-        uiSettings: [String: PrefEntry]? = nil
+        uiSettings: [String: PrefEntry]? = nil,
+        sync: SyncStateJSON? = nil
     ) {
         self.presets = presets
         self.learnedColors = learnedColors
@@ -99,12 +102,13 @@ struct StorePersistedState: Codable {
         self.labLabel = labLabel
         self.settings = settings
         self.uiSettings = uiSettings
+        self.sync = sync
     }
 
     enum CodingKeys: String, CodingKey {
         case presets, learnedColors, learnedLibrary, learnedRaw, recordings, autoRules
         case nextPacketId, nextRecordingId, nextRuleId
-        case starlightSerial, labHex, labLabel, settings, uiSettings
+        case starlightSerial, labHex, labLabel, settings, uiSettings, sync
     }
 
     /// Tolerant on purpose: a missing key takes its default and a bad row is skipped, so an
@@ -148,6 +152,8 @@ struct StorePersistedState: Codable {
         settings = main
         let ui: [String: PrefEntry]? = try? c.decodeIfPresent([String: PrefEntry].self, forKey: .uiSettings)
         uiSettings = ui
+        let syncSection: SyncStateJSON? = try? c.decodeIfPresent(SyncStateJSON.self, forKey: .sync)
+        sync = syncSection
     }
 
     /// The rows under `key`. A missing or null key is an empty list; a row that does not decode
@@ -215,12 +221,15 @@ private func decodeStoreState(_ raw: Data) throws -> StorePersistedState {
 }
 
 /// Runs on the save queue: encodes a value snapshot and replaces the store file.
-private func writeStoreSnapshot(_ state: StorePersistedState, to url: URL) {
+@discardableResult
+private func writeStoreSnapshot(_ state: StorePersistedState, to url: URL) -> Bool {
     do {
         let data = try encodeStoreState(state)
         try data.write(to: url, options: .atomic)
+        return true
     } catch {
         CrashLog.record(error, "MagicStore.save")
+        return false
     }
 }
 
@@ -517,24 +526,24 @@ final class MagicStore: ObservableObject {
     /// again when this changes.
     @Published private(set) var revision: Int = 0
 
-    private(set) var presets: [MagicPacket] = [] {
+    var presets: [MagicPacket] = [] {
         didSet { transmitCache = nil }
     }
-    private(set) var learnedColors: [MagicPacket] = [] {
+    var learnedColors: [MagicPacket] = [] {
         didSet {
             colorIndexValid = false
             transmitCache = nil
             learnedCache = nil
         }
     }
-    private(set) var learnedLibrary: [MagicPacket] = [] {
+    var learnedLibrary: [MagicPacket] = [] {
         didSet {
             libraryIndexValid = false
             transmitCache = nil
             learnedCache = nil
         }
     }
-    private(set) var learnedRaw: [MagicPacket] = [] {
+    var learnedRaw: [MagicPacket] = [] {
         didSet {
             transmitCache = nil
             learnedCache = nil
@@ -545,7 +554,11 @@ final class MagicStore: ObservableObject {
     /// Every csv file in the log directories (sidecars included), newest first.
     private(set) var scanSessions: [ScanSessionFile] = []
 
-    private var nextPacketId: Int64 = 1
+    var nextPacketId: Int64 = 1
+    /// Hub sync state (MagicStore+Sync.swift).
+    let syncState: StoreSyncState = StoreSyncState()
+    private var loadedStoreBase: Bool = false
+    private var loadedSyncSection: SyncStateJSON?
     private var nextRecordingId: Int64 = 1
     private var nextRuleId: Int64 = 1
     private var activeSessionURL: URL?
@@ -638,7 +651,8 @@ final class MagicStore: ObservableObject {
         isPrepared = true
         keepPreUpgradeCopy()
         load()
-        if presets.isEmpty {
+        let seedingPresets: Bool = presets.isEmpty
+        if seedingPresets {
             var seeded: [MagicPacket] = []
             for (index, packet) in PresetCatalog.asMagicPackets().enumerated() {
                 var copy = packet
@@ -651,6 +665,12 @@ final class MagicStore: ObservableObject {
         } else {
             mergeBuiltInPresets()
         }
+        // Hub sync: restore the ledger (or build it from the rows once), only when the library
+        // file can be written, since sync serves only what is on disk.
+        if !storeWriteBlocked && syncInstall(stored: loadedSyncSection, hadBase: loadedStoreBase) {
+            save()
+        }
+        loadedSyncSection = nil
         refreshSessions()
         observeBackgrounding()
         bumpRevision()
@@ -933,8 +953,8 @@ final class MagicStore: ObservableObject {
         let hex = HexUtils.canonicalHex(getLabHex())
         let tag = getLabLabel().trimmingCharacters(in: .whitespacesAndNewlines)
         if tag.isEmpty { return }
-        guard let index = learnedRaw.firstIndex(where: { Self.canonical($0.hex) == hex }) else { return }
-        learnedRaw[index].label = tag
+        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return }
+        syncUserEdit(hex, label: tag, category: nil, note: nil)
         save()
         bumpRevision()
     }
@@ -973,6 +993,8 @@ final class MagicStore: ObservableObject {
         var kept: [MagicPacket] = presets.filter { !($0.userRecorded && Self.canonical($0.hex) == canonical) }
         kept.append(packet)
         presets = kept
+        // USER|PRESET (beats a tombstone); the projection gives every row with the hex this state.
+        syncSavePreset(packet.hex, label: displayLabel, userTyped: !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         saveLabHex(canonical)
         saveLabLabel(displayLabel)
         save()
@@ -982,57 +1004,41 @@ final class MagicStore: ObservableObject {
 
     func deleteCustomPreset(id: Int64) {
         guard let target = presets.first(where: { $0.id == id && $0.userRecorded }) else { return }
-        presets = presets.filter { $0.id != target.id }
+        // Deleting a user preset tombstones its hex: every learned row with the packet goes too.
+        syncDelete([target.hex])
         save()
         bumpRevision()
     }
 
+    /// The first row with `id` in the order colours, library, raw, presets.
+    private func rowById(_ id: Int64) -> MagicPacket? {
+        return learnedColors.first { $0.id == id } ?? learnedLibrary.first { $0.id == id }
+            ?? learnedRaw.first { $0.id == id } ?? presets.first { $0.id == id }
+    }
+
+    /// Recategorise: a user edit applied to every row with that packet's hex (as on Android).
     func recategorizePacket(id: Int64, category: MagicCategory) {
-        let change: (inout MagicPacket) -> Void = { (packet: inout MagicPacket) in
-            packet.category = category
-        }
-        if !applyToPacket(id: id, change) { return }
+        guard let row = rowById(id) else { return }
+        syncUserEdit(row.hex, label: nil, category: LibRows.categoryCode(category), note: nil)
         save()
         bumpRevision()
     }
 
-    /// Renames a captured or library packet. Only the label changes.
+    /// Rename: a user edit applied to every row with that packet's hex. A blank name clears the
+    /// user's name and the generated label comes back (as on Android).
     func renamePacket(id: Int64, newLabel: String) {
-        let label = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        if label.isEmpty { return }
-        let change: (inout MagicPacket) -> Void = { (packet: inout MagicPacket) in
-            packet.label = label
-        }
-        if !applyToPacket(id: id, change) { return }
+        guard let row = rowById(id) else { return }
+        syncUserEdit(row.hex, label: newLabel, category: nil, note: nil)
         save()
         bumpRevision()
     }
 
-    /// Applies `change` to the rows with this id in the first list that has one — colours,
-    /// library, raw, then presets. False when no list has the id.
-    private func applyToPacket(id: Int64, _ change: (inout MagicPacket) -> Void) -> Bool {
-        if learnedColors.contains(where: { $0.id == id }) {
-            learnedColors = Self.updating(learnedColors, id: id, change)
-        } else if learnedLibrary.contains(where: { $0.id == id }) {
-            learnedLibrary = Self.updating(learnedLibrary, id: id, change)
-        } else if learnedRaw.contains(where: { $0.id == id }) {
-            learnedRaw = Self.updating(learnedRaw, id: id, change)
-        } else if presets.contains(where: { $0.id == id }) {
-            presets = Self.updating(presets, id: id, change)
-        } else {
-            return false
-        }
-        return true
-    }
-
-    private static func updating(
-        _ list: [MagicPacket], id: Int64, _ change: (inout MagicPacket) -> Void
-    ) -> [MagicPacket] {
-        var out = list
-        for index in out.indices where out[index].id == id {
-            change(&out[index])
-        }
-        return out
+    /// A row's note: a user edit when the row has user state, else a reset that keeps the note.
+    func setNote(id: Int64, note: String) {
+        guard let row = rowById(id) else { return }
+        syncNote(row.hex, note: note)
+        save()
+        bumpRevision()
     }
 
     func deletePacketById(_ id: Int64) {
@@ -1048,38 +1054,39 @@ final class MagicStore: ObservableObject {
     }
 
     func deleteLearnedColor(id: Int64) {
-        learnedColors = learnedColors.filter { $0.id != id }
+        guard let row = learnedColors.first(where: { $0.id == id }) else { return }
+        syncDelete([row.hex])
         save()
         bumpRevision()
     }
 
     func deleteLearnedLibrary(id: Int64) {
-        learnedLibrary = learnedLibrary.filter { $0.id != id }
+        guard let row = learnedLibrary.first(where: { $0.id == id }) else { return }
+        syncDelete([row.hex])
         save()
         bumpRevision()
     }
 
     func deleteLearnedRaw(id: Int64) {
-        learnedRaw = learnedRaw.filter { $0.id != id }
-        rebuildRawIndex()
+        guard let row = learnedRaw.first(where: { $0.id == id }) else { return }
+        syncDelete([row.hex])
         save()
         bumpRevision()
     }
 
     func clearLearnedStarlight() {
-        learnedColors = learnedColors.filter { $0.typeInfo != "starlight" }
+        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" }.map { $0.hex }
+        if hexes.isEmpty { return }
+        syncDelete(hexes, bulk: true)
         save()
         bumpRevision()
     }
 
     /// Older name for relabelling a raw row; a blank label restores the generated one.
     func renameLearnedRaw(id: Int64, label: String) {
-        guard let index = learnedRaw.firstIndex(where: { $0.id == id }) else { return }
-        var newLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if newLabel.isEmpty {
-            newLabel = MagicClassifier.rawLabel(learnedRaw[index].hex)
-        }
-        learnedRaw[index].label = newLabel
+        guard let row = learnedRaw.first(where: { $0.id == id }) else { return }
+        // A blank label is a reset: the generated label comes back.
+        syncUserEdit(row.hex, label: label, category: nil, note: nil)
         save()
         bumpRevision()
     }
@@ -1230,6 +1237,11 @@ final class MagicStore: ObservableObject {
     /// of new entries.
     @discardableResult
     func importHexesToLibrary(_ hexes: [String]) -> Int {
+        // Classified rows go through the learn path: one bulk hub-sync batch (raw rows: no record).
+        syncBeginLearnBatch()
+        defer {
+            syncEndLearnBatch()
+        }
         var existingRaw = Set<String>()
         for packet in learnedRaw {
             existingRaw.insert(Self.canonical(packet.hex))
@@ -1241,6 +1253,7 @@ final class MagicStore: ObservableObject {
             let canonical = HexUtils.canonicalHex(h)
             if canonical.isEmpty { continue }
             if MagicClassifier.isLibraryNoise(canonical) { continue }
+            if syncIsTombstoned(canonical) { continue }
             let classified: ClassifiedPacket? = MagicClassifier.classify(canonical)
             if let classified, classified.category != .unknown {
                 if addClassifiedToLibrary(classified, rawHex: canonical, rssi: 0).added {
@@ -1423,7 +1436,7 @@ final class MagicStore: ObservableObject {
         processHeardPacket(hex: hex, rssi: rssi, persistToSession: true)
     }
 
-    private func addClassifiedToLibrary(_ classified: ClassifiedPacket, rawHex: String, rssi: Int) -> RecordEvent {
+    func addClassifiedToLibrary(_ classified: ClassifiedPacket, rawHex: String, rssi: Int) -> RecordEvent {
         // Pings are background noise — keep them live and in logs, but never in the library.
         if classified.typeInfo == "ping" {
             return RecordEvent(packet: classified.toPacket(), added: false, reason: "Ping (not saved)")
@@ -1455,6 +1468,11 @@ final class MagicStore: ObservableObject {
         if rawHexIndex.contains(canonical) {
             let preview = rawPreview(canonical, label: displayLabel, rssi: rssi)
             return RecordEvent(packet: preview, added: false, reason: "Known raw")
+        }
+        // A named raw row the user deleted is tombstoned; it is not re-learned (sync spec §2.7).
+        if syncIsTombstoned(canonical) {
+            let preview = rawPreview(canonical, label: displayLabel, rssi: rssi)
+            return RecordEvent(packet: preview, added: false, reason: "Deleted (not re-learned)")
         }
         if learnedRaw.count >= Self.maxRawLibrary {
             let preview = rawPreview(canonical, label: displayLabel, rssi: rssi)
@@ -1507,10 +1525,14 @@ final class MagicStore: ObservableObject {
             updateLearnedColor(stored, verified: true)
             return RecordEvent(packet: stored, added: false, reason: "Verified \(stored.colors)")
         }
+        if syncIsTombstoned(key) {
+            return RecordEvent(packet: stored, added: false, reason: "Deleted (not re-learned)")
+        }
         var packet = stored
         packet.id = nextPacketId
         nextPacketId += 1
         learnedColors.append(packet)
+        syncLearned(packet.hex)
         save()
         bumpRevisionThrottled()
         return RecordEvent(packet: packet, added: true, reason: "Learned \(packet.colors) → Wand")
@@ -1525,10 +1547,14 @@ final class MagicStore: ObservableObject {
         if let index = colorIndexByHex[key], index < learnedColors.count {
             return RecordEvent(packet: learnedColors[index], added: false, reason: "Verified \(classified.colors)")
         }
+        if syncIsTombstoned(key) {
+            return RecordEvent(packet: classified.toPacket(), added: false, reason: "Deleted (not re-learned)")
+        }
         var packet = classified.toPacket(userRecorded: true)
         packet.id = nextPacketId
         nextPacketId += 1
         learnedColors.append(packet)
+        syncLearned(packet.hex)
         save()
         bumpRevisionThrottled()
         return RecordEvent(packet: packet, added: true, reason: "Learned \(packet.colors) → Colors")
@@ -1541,24 +1567,25 @@ final class MagicStore: ObservableObject {
         ensureLibraryIndex()
         if let index = libraryIndexByHex[key], index < learnedLibrary.count {
             let existing = learnedLibrary[index]
-            var updated = existing
-            updated.hex = classified.hex
-            updated.label = classified.label
+            // Re-hearing never rewrites the hex and never undoes a user's name (sync spec §5.4).
+            let updated: MagicPacket = LibRows.relabelOnRehear(existing, heard: classified.toPacket())
             if updated != existing {
-                learnedLibrary = Self.updating(learnedLibrary, id: existing.id) { (packet: inout MagicPacket) in
-                    packet = updated
-                }
+                learnedLibrary = learnedLibrary.map { $0.id == existing.id ? updated : $0 }
                 resortLibrary()
                 save()
                 bumpRevisionThrottled()
             }
             return RecordEvent(packet: updated, added: false, reason: "Verified \(classified.label)")
         }
+        if syncIsTombstoned(key) {
+            return RecordEvent(packet: classified.toPacket(), added: false, reason: "Deleted (not re-learned)")
+        }
         var packet = classified.toPacket(userRecorded: true)
         packet.id = nextPacketId
         nextPacketId += 1
         learnedLibrary.append(packet)
         resortLibrary()
+        syncLearned(packet.hex)
         save()
         bumpRevisionThrottled()
 
@@ -1595,7 +1622,8 @@ final class MagicStore: ObservableObject {
         if classified.typeInfo == "starlight" {
             let canonical = HexUtils.canonicalHex(rawHex)
             let heard: String? = StarlightSerial.extractSerial(canonical)
-            if let heard, let valid = StarlightSerial.normalizeSerial(heard) {
+            // A record from a peer is not a wand heard here: it never changes this phone's serial.
+            if !syncLearningFromSync, let heard, let valid = StarlightSerial.normalizeSerial(heard) {
                 if defaults.string(forKey: "starlight_serial") != valid {
                     defaults.set(valid, forKey: "starlight_serial")
                 }
@@ -1615,14 +1643,13 @@ final class MagicStore: ObservableObject {
     }
 
     private func updateLearnedColor(_ packet: MagicPacket, verified: Bool) {
-        ensureColorIndex()
-        guard let index = starlightIndexBySimKey[packet.simKey], index < learnedColors.count else { return }
+        // Matched by canonical hex (not simKey, which many wand codes share) and never rewrites
+        // the hex or a user's name (sync spec §5.4), so the row's sync key stays stable.
+        let key = Self.canonical(packet.hex)
+        guard let index = learnedColors.firstIndex(where: { $0.typeInfo == "starlight" && Self.canonical($0.hex) == key })
+        else { return }
         let existing = learnedColors[index]
-        var updated = existing
-        updated.hex = packet.hex
-        updated.label = packet.label
-        updated.colors = packet.colors
-        updated.wandVerified = verified || existing.wandVerified
+        let updated: MagicPacket = LibRows.relabelOnRehear(existing, heard: packet, verified: verified)
         // A wand broadcasts the same packet continuously; without this guard every repeat
         // would rewrite the entire library.
         if updated != existing {
@@ -1908,7 +1935,22 @@ final class MagicStore: ObservableObject {
         } catch {
             return false
         }
-        applyState(state, overwritePrefs: true)
+        if syncInstalled {
+            // Hub sync: the file's rows become local edits (a diff by canonical hex), so every
+            // change is a record the hub and the other phones receive. Same as Android.
+            let ops: [LibEditOp] = LibRows.diff(
+                internalLists: [(SyncPlace.presets, presets), (SyncPlace.colors, learnedColors),
+                                (SyncPlace.library, learnedLibrary), (SyncPlace.raw, learnedRaw)],
+                internalNames: syncNewWandNames,
+                externalLists: [(SyncPlace.presets, state.presets), (SyncPlace.colors, state.learnedColors),
+                                (SyncPlace.library, state.learnedLibrary), (SyncPlace.raw, state.learnedRaw)],
+                externalNames: LibRows.parseNewWandJSON(state.settings?["newwand_names"]?.value),
+                isSyncable: { [unowned self] hex in self.syncIsSyncable(hex) })
+            applyNonLibraryState(state, overwritePrefs: true)
+            syncDiff(ops)
+        } else {
+            applyState(state, overwritePrefs: true)
+        }
         storeWriteBlocked = false
         save()
         mergeBuiltInPresets()
@@ -2036,6 +2078,8 @@ final class MagicStore: ObservableObject {
         // The preferences on this phone are at least as new as the copy in the file, so at
         // launch the file only fills in what is missing. An import replaces them.
         applyState(state, overwritePrefs: false)
+        loadedStoreBase = true
+        loadedSyncSection = state.sync
     }
 
     /// Once, before this store first reads the library file an earlier iOS build wrote, keep a
@@ -2078,9 +2122,15 @@ final class MagicStore: ObservableObject {
         learnedRaw = state.learnedRaw
         rebuildRawIndex()
         recordings = Array(state.recordings.prefix(Self.maxRecordings))
-        autoRules = state.autoRules
         // The counters never fall behind the ids already in use, whatever the file says.
         nextPacketId = max(state.nextPacketId, highestPacketId() + 1)
+        applyNonLibraryState(state, overwritePrefs: overwritePrefs)
+    }
+
+    /// Everything but the library rows (an import with hub sync running diffs the rows instead).
+    private func applyNonLibraryState(_ state: StorePersistedState, overwritePrefs: Bool) {
+        autoRules = state.autoRules
+        nextPacketId = max(nextPacketId, state.nextPacketId, highestPacketId() + 1)
         nextRecordingId = max(state.nextRecordingId, 1)
         var highestRule: Int64 = 0
         for rule in autoRules where rule.id > highestRule {
@@ -2131,7 +2181,8 @@ final class MagicStore: ObservableObject {
             labHex: getLabHex(),
             labLabel: getLabLabel(),
             settings: prefs.main,
-            uiSettings: prefs.ui
+            uiSettings: prefs.ui,
+            sync: syncSnapshot()
         )
     }
 
@@ -2260,11 +2311,16 @@ final class MagicStore: ObservableObject {
             return
         }
         writeInFlight = true
+        // Every ledger seq below this one is in the snapshot (hub sync serves only what is on disk).
+        let syncSeq: Int64 = syncNextSeq
         let state = buildState()
         let url = storeURL
         Self.saveQueue.async { [weak self] in
-            writeStoreSnapshot(state, to: url)
+            let written: Bool = writeStoreSnapshot(state, to: url)
             Task { @MainActor [weak self] in
+                if written {
+                    self?.syncOnSaved(syncSeq)
+                }
                 self?.writeFinished()
             }
         }
@@ -2333,7 +2389,7 @@ final class MagicStore: ObservableObject {
 
     // MARK: - Lookups
 
-    private func rebuildRawIndex() {
+    func rebuildRawIndex() {
         var index = Set<String>()
         var noise = 0
         for packet in learnedRaw {
@@ -2382,7 +2438,7 @@ final class MagicStore: ObservableObject {
     }
 
     /// The library is kept ordered by label, ignoring case.
-    private func resortLibrary() {
+    func resortLibrary() {
         if deferLibrarySort {
             librarySortPending = true
             return

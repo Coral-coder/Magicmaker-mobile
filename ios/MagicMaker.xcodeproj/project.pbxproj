@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		6BDFFB50A445B48FCA0B22EB /* MagicStore+Sync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA96D59EE8E8602554E5B00 /* MagicStore+Sync.swift */; };
+		159D2E645D36A0EB1936953C /* SyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D62878F3D6D39FFB234186 /* SyncEngine.swift */; };
+		3F54645072303B282AF7B473 /* SyncIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E33884BDF3F833DC1450ED10 /* SyncIdentityStore.swift */; };
+		4DBBF0BD932A487D71CD2FC8 /* SyncStateJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8EEE521D59FE42FE064F09E /* SyncStateJSON.swift */; };
+		395E5FAFBEF1FE4244C817A6 /* SyncLinkChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B153A6D7B940851560B40899 /* SyncLinkChannel.swift */; };
+		149E97F177F4DEDB1719EFB1 /* SyncNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81DB8898408CAB70D29C35AF /* SyncNode.swift */; };
 		315E5283C2FE5E820EBFCC7D /* MagicBandSamples.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = 59BE5D3D50FF72DB645493C7 /* MagicBandSamples.swift (App) */; };
 		52DE2CB504EC40F83DD4709A /* Animagictotl.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = 42120237967EEBEBAFF69C07 /* Animagictotl.swift (App) */; };
 		C3B0B4D1D0A7A7BC26E1FFFA /* BandFaceAnimatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 750AEFC7E3B2C8552017D898 /* BandFaceAnimatorView.swift */; };
@@ -211,6 +217,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1FA96D59EE8E8602554E5B00 /* MagicStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicStore+Sync.swift; sourceTree = "<group>"; };
+		60D62878F3D6D39FFB234186 /* SyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngine.swift; sourceTree = "<group>"; };
+		E33884BDF3F833DC1450ED10 /* SyncIdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncIdentityStore.swift; sourceTree = "<group>"; };
+		D8EEE521D59FE42FE064F09E /* SyncStateJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStateJSON.swift; sourceTree = "<group>"; };
+		B153A6D7B940851560B40899 /* SyncLinkChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncLinkChannel.swift; sourceTree = "<group>"; };
+		81DB8898408CAB70D29C35AF /* SyncNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncNode.swift; sourceTree = "<group>"; };
 		59BE5D3D50FF72DB645493C7 /* MagicBandSamples.swift (App) */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicBandSamples.swift; sourceTree = "<group>"; };
 		42120237967EEBEBAFF69C07 /* Animagictotl.swift (App) */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Animagictotl.swift; sourceTree = "<group>"; };
 		750AEFC7E3B2C8552017D898 /* BandFaceAnimatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandFaceAnimatorView.swift; sourceTree = "<group>"; };
@@ -399,6 +411,11 @@
 		547B8F755AA0185CE79D4662 /* Sync */ = {
 			isa = PBXGroup;
 			children = (
+				60D62878F3D6D39FFB234186 /* SyncEngine.swift */,
+				E33884BDF3F833DC1450ED10 /* SyncIdentityStore.swift */,
+				D8EEE521D59FE42FE064F09E /* SyncStateJSON.swift */,
+				B153A6D7B940851560B40899 /* SyncLinkChannel.swift */,
+				81DB8898408CAB70D29C35AF /* SyncNode.swift */,
 				293FF8F0543F300FF1A2E26B /* SyncSession.swift */,
 				64064B66CE776C73479194D5 /* SyncLedger.swift */,
 				89A3CFCB16AB9A01F76F884B /* SyncRouting.swift */,
@@ -538,6 +555,7 @@
 		B82F0ED1387D3E7164DC7CEE /* Data */ = {
 			isa = PBXGroup;
 			children = (
+				1FA96D59EE8E8602554E5B00 /* MagicStore+Sync.swift */,
 				A7CD22C5F4DF44B51A2290C0 /* CrashLog.swift */,
 				1F8D4718D1C32F409174A115 /* MagicStore.swift */,
 			);
@@ -757,6 +775,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6BDFFB50A445B48FCA0B22EB /* MagicStore+Sync.swift in Sources */,
+				159D2E645D36A0EB1936953C /* SyncEngine.swift in Sources */,
+				3F54645072303B282AF7B473 /* SyncIdentityStore.swift in Sources */,
+				4DBBF0BD932A487D71CD2FC8 /* SyncStateJSON.swift in Sources */,
+				395E5FAFBEF1FE4244C817A6 /* SyncLinkChannel.swift in Sources */,
+				149E97F177F4DEDB1719EFB1 /* SyncNode.swift in Sources */,
 				315E5283C2FE5E820EBFCC7D /* MagicBandSamples.swift in Sources (App) */,
 				52DE2CB504EC40F83DD4709A /* Animagictotl.swift in Sources (App) */,
 				C3B0B4D1D0A7A7BC26E1FFFA /* BandFaceAnimatorView.swift in Sources */,

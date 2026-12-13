@@ -40,6 +40,7 @@ enum VFDSettingsScreen: VFDScreen {
         y = background(ctx, c, y, w)
         y = VFDWatchSection.draw(ctx, c, y, w)
         y = firmware(ctx, c, y, w)
+        y = hubSync(ctx, c, y, w)
         y = boardPower(ctx, c, y, w)
         y = ledStrip(ctx, c, y, w)
         y = about(ctx, c, y, w)
@@ -609,6 +610,19 @@ extension VFDSettingsScreen {
     /// is not current asks first; highlight when the board turned it off itself), the state note
     /// (highlight when the board was powered off from here) and [POWER OFF] (alarm, asks first;
     /// linked, firmware 1.5+).
+    /// HUB SYNC (SettingsHubSyncSection): LINKS, RECORDS, LAST SYNC and what it does.
+    fileprivate static func hubSync(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let s: HubSyncStatus = ctx.vm.hubSync
+        var y: Int = VFDW.section(fb, L, c, top, w, HubSyncStatus.title)
+        y = VFDW.kv(fb, L, c, y, w, "LINKS", VFDW.upper(s.summary), color: VFDInk.highlight)
+        y = VFDW.kv(fb, L, c, y, w, "RECORDS", "\(s.records)", color: VFDInk.highlight)
+        y = VFDW.kv(fb, L, c, y, w, "LAST SYNC", s.lastSyncText, color: VFDInk.highlight)
+        y = hint(fb, c, y, w, HubSyncStatus.caption)
+        return y
+    }
+
     fileprivate static func boardPower(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
         if ctx.vm.relayBackend != .esp32 {
             return top
