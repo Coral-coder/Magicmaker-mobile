@@ -62,6 +62,7 @@ struct StripSettingsView: View {
     @State private var editingBrightness: Bool = false
     @State private var confirmSleep: Bool = false
     @State private var holdText: String = ""
+    @State private var splitText: String = ""
 
     private static let colourOrders: [String] = ["grb", "rgb", "brg", "bgr", "rbg", "gbr", "grbw", "rgbw"]
     private static let sleepModes: [(key: String, label: String)] = [
@@ -262,6 +263,16 @@ struct StripSettingsView: View {
             fieldRow("LED COUNT", text: $ledsText, keyboard: .numberPad, note: "Restarts the strip.") {
                 client.send("leds " + ledsText)
             }
+            if !client.string("split").isEmpty {
+                fieldRow("FIRST SECTION LEDs", text: $splitText, keyboard: .numberPad,
+                         note: "Split the strip in two: the first this many LEDs, the rest the second. Each shows the whole pattern. 0 = one section.") {
+                    client.send("split " + splitText)
+                }
+                toggleRow("SECOND SECTION RUNS BACK", isOn: client.flag("flip", on: "on"),
+                          note: "On: for a strip folded over at the split, so both halves line up.") { on in
+                    client.send(on ? "flip on" : "flip off")
+                }
+            }
             caption("DATA PIN (restarts)")
             pinGrid(pins: StripPin.all, selected: client.int("pin") ?? -1, allowNone: false) { gpio in
                 client.send("pin \(gpio)")
@@ -421,6 +432,7 @@ struct StripSettingsView: View {
         everyText = client.string("every")
         listenText = client.string("listen")
         holdText = client.string("hold")
+        splitText = client.string("split")
         if !editingBrightness, let b = client.int("bright") { brightness = Double(b) }
     }
 

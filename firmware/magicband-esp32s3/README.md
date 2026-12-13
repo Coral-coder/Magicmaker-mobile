@@ -90,6 +90,8 @@ https://espressif.github.io/esptool-js/ Console). Type `help` for the list.
 |---|---|---|
 | `name TEXT` | Bluetooth name, up to 12 characters (restarts) | MagicStrip |
 | `leds N` | LEDs on the strip, up to 10000 (restarts) | 300 |
+| `split N` | LEDs in the first section; the rest are a second section, each showing the whole pattern (0 = one section) | 0 |
+| `flip on\|off` | the second section runs back the other way, for a strip folded over at the split | on |
 | `pin N` | data GPIO (restarts) | 1 (D0) |
 | `colour grb` | strip colour order, `grbw`/`rgbw` for RGBW strips (restarts) | grb |
 | `bright N` | brightness 0-255 | 128 |

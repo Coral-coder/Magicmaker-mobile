@@ -91,6 +91,24 @@ int main() {
         s.budgetMa = 310;
         mb::mapFrame(white, s, out);
         CHECK(out[0] == 127);
+        // Two sections: 4 + 6 LEDs, order 0 1 (red, green). The first runs red then green; the
+        // second, flipped, runs green then red from its start, so the fold lines them up.
+        s.budgetMa = 0;
+        s.order[0] = 0;
+        s.order[1] = 1;
+        s.orderLen = 2;
+        s.split = 4;
+        s.flip = true;
+        mb::mapFrame(band, s, out);
+        CHECK(out[0] == 255 && out[1] == 0);       // LED 0 red
+        CHECK(out[3 * 3 + 1] == 255);              // LED 3 green
+        CHECK(out[3 * 4 + 1] == 255);              // LED 4 (second section start) green
+        CHECK(out[3 * 9] == 255 && out[3 * 9 + 1] == 0);  // LED 9 (its far end) red
+        s.flip = false;
+        mb::mapFrame(band, s, out);
+        CHECK(out[3 * 4] == 255 && out[3 * 4 + 1] == 0);  // unflipped: second section starts red
+        CHECK(out[3 * 9 + 1] == 255);
+        s.split = 0;
     }
     {
         // Playback timing on a rendered effect: pre-delay, loops, fade, end.

@@ -6,6 +6,8 @@
 // - Layout: the strip is cut into equal segments; each segment shows one band LED, in the order
 //   given (default 0 1 2 3 4: centre core, then the corners clockwise from top-right). An order of
 //   "0" makes the whole strip the centre LED; "1 2 3 4 0 4 3 2 1" mirrors it, and so on.
+// - Sections: with split N the first N LEDs and the rest each show the whole layout on their own;
+//   flip runs the second section back the other way, for a strip folded over at the split.
 // - Power: a brightness scale, then a current budget. Each lit channel is estimated at 20 mA at
 //   full (the usual WS2812B figure); if the frame would draw more than the budget, the whole frame
 //   is dimmed to fit.
@@ -51,9 +53,42 @@ struct StripSettings {
     bool trueGreen = true;       // undo the band's green curve
     uint8_t order[16] = {0, 1, 2, 3, 4};
     int orderLen = 5;            // segments (1..16), each one band LED 0..4
+    int split = 0;               // LEDs in the first section; 0 = one section, the whole strip
+    bool flip = true;            // the second section runs back the other way (strip folded over)
 };
 
-/// Fill out[0..count) (3 bytes per LED, R G B) from the band's five LEDs.
+namespace detail {
+
+/// One section of the strip [start, start+len): the order's segments spread over its length,
+/// from its far end back when reverse. Returns the section's current estimate (mA at dim 1).
+inline double fillSection(const RGB8* c, const StripSettings& s, int start, int len, bool reverse,
+                          double dim, uint8_t* out) {
+    const int segs = s.orderLen > 0 ? s.orderLen : 1;
+    double ma = 0;
+    for (int k = 0; k < segs; k++) {
+        const int a = (int)((long)len * k / segs), b = (int)((long)len * (k + 1) / segs);
+        RGB8 x = c[s.order[k] % 5];
+        ma += (b - a) * ((x.r + x.g + x.b) * 20.0 / 255.0);
+        if (!out) continue;
+        if (dim < 1.0) {
+            x.r = (uint8_t)(x.r * dim);
+            x.g = (uint8_t)(x.g * dim);
+            x.b = (uint8_t)(x.b * dim);
+        }
+        for (int j = a; j < b; j++) {
+            const int i = start + (reverse ? len - 1 - j : j);
+            out[3 * i] = x.r;
+            out[3 * i + 1] = x.g;
+            out[3 * i + 2] = x.b;
+        }
+    }
+    return ma;
+}
+
+}  // namespace detail
+
+/// Fill out[0..count) (3 bytes per LED, R G B) from the band's five LEDs. With a split, each
+/// section shows the whole pattern over its own LEDs; the second one reversed when flip is on.
 inline void mapFrame(const RGB8 band[5], const StripSettings& s, uint8_t* out) {
     RGB8 c[5];
     for (int i = 0; i < 5; i++) {
@@ -62,34 +97,19 @@ inline void mapFrame(const RGB8 band[5], const StripSettings& s, uint8_t* out) {
         c[i].g = (uint8_t)((c[i].g * s.brightness + 127) / 255);
         c[i].b = (uint8_t)((c[i].b * s.brightness + 127) / 255);
     }
-    const int segs = s.orderLen > 0 ? s.orderLen : 1;
+    const bool two = s.split > 0 && s.split < s.count;
+    const int len1 = two ? s.split : s.count;
     // Current estimate: 20 mA per channel at 255, plus about 1 mA idle per LED.
-    double ma = 0;
-    for (int k = 0; k < segs; k++) {
-        const int a = (int)((long)s.count * k / segs), b = (int)((long)s.count * (k + 1) / segs);
-        const RGB8& x = c[s.order[k] % 5];
-        ma += (b - a) * ((x.r + x.g + x.b) * 20.0 / 255.0);
-    }
+    double ma = detail::fillSection(c, s, 0, len1, false, 1.0, nullptr);
+    if (two) ma += detail::fillSection(c, s, len1, s.count - len1, s.flip, 1.0, nullptr);
     double dim = 1.0;
     const double idle = s.count * 1.0;
     if (s.budgetMa > 0 && ma + idle > s.budgetMa) {
         const double room = s.budgetMa - idle;
         dim = room > 0 ? room / ma : 0.0;
     }
-    for (int k = 0; k < segs; k++) {
-        const int a = (int)((long)s.count * k / segs), b = (int)((long)s.count * (k + 1) / segs);
-        RGB8 x = c[s.order[k] % 5];
-        if (dim < 1.0) {
-            x.r = (uint8_t)(x.r * dim);
-            x.g = (uint8_t)(x.g * dim);
-            x.b = (uint8_t)(x.b * dim);
-        }
-        for (int i = a; i < b; i++) {
-            out[3 * i] = x.r;
-            out[3 * i + 1] = x.g;
-            out[3 * i + 2] = x.b;
-        }
-    }
+    detail::fillSection(c, s, 0, len1, false, dim, out);
+    if (two) detail::fillSection(c, s, len1, s.count - len1, s.flip, dim, out);
 }
 
 }  // namespace mb

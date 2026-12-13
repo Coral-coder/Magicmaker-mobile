@@ -31,7 +31,7 @@
 #include "settings_ble.h"
 #include "looks.h"
 
-#define MB_FIRMWARE_VERSION "1.2.0"
+#define MB_FIRMWARE_VERSION "1.3.0"
 
 // ------------------------------------------------------------------------------------------------
 // Settings
@@ -95,6 +95,8 @@ static void loadSettings() {
     S.strip.brightness = prefs.getUChar("bright", S.strip.brightness);
     S.strip.budgetMa = prefs.getInt("ma", S.strip.budgetMa);
     S.strip.trueGreen = prefs.getBool("green", S.strip.trueGreen);
+    S.strip.split = prefs.getInt("split", S.strip.split);
+    S.strip.flip = prefs.getBool("flip", S.strip.flip);
     size_t n = prefs.getBytes("order", S.strip.order, sizeof(S.strip.order));
     if (n >= 1 && n <= sizeof(S.strip.order)) S.strip.orderLen = (int)n;
     S.pin = prefs.getInt("pin", S.pin);
@@ -127,6 +129,7 @@ static void loadSettings() {
         S.buttonPin = -1;
     if (S.holdMs < 300 || S.holdMs > 3000) S.holdMs = 700;
     if (S.strip.count < 1) S.strip.count = 1;
+    if (S.strip.split < 0 || S.strip.split >= S.strip.count) S.strip.split = 0;
     for (int i = 0; i < S.strip.orderLen; i++) S.strip.order[i] %= 5;
     if (S.sleep > SLEEP_NRF) S.sleep = SLEEP_OFF;
     if (!validColourOrder(S.colourOrder)) strcpy(S.colourOrder, "grb");
@@ -138,6 +141,8 @@ static void saveSettings() {
     prefs.putUChar("bright", S.strip.brightness);
     prefs.putInt("ma", S.strip.budgetMa);
     prefs.putBool("green", S.strip.trueGreen);
+    prefs.putInt("split", S.strip.split);
+    prefs.putBool("flip", S.strip.flip);
     prefs.putBytes("order", S.strip.order, S.strip.orderLen);
     prefs.putInt("pin", S.pin);
     prefs.putString("colour", S.colourOrder);
@@ -371,11 +376,24 @@ static bool startEffect(const uint8_t* body, int len, const uint8_t* key, int ke
     return true;
 }
 
+static bool showLook(const mb::Look& l, bool asDefault, Print& out);
+
 static void handleHeard(const Heard& h) {
     const bool same = playing >= 0 && playingKeyLen == h.len && !memcmp(playingKey, h.data, h.len);
     if (same) return;  // the effect already playing keeps going
     mb::Received r = receiver.take(h.data, h.len, h.rssi, millis());
-    if (r.kind != mb::Received::Effect) return;
+    if (r.kind != mb::Received::Effect) {
+        // A Starlight wand colour: shown as its solid, as the button's cycle shows it.
+        const mb::Look l = mb::classify(h.data, h.len);
+        if (l.kind != mb::Look::STARLIGHT) return;
+        if (S.log) {
+            Serial.print("heard wand ");
+            printHex(Serial, h.data, h.len);
+            Serial.printf(" at %d dBm\n", h.rssi);
+        }
+        showLook(l, false, Serial);
+        return;
+    }
     if (S.log) {
         Serial.print("heard ");
         printHex(Serial, h.data, h.len);
@@ -577,13 +595,13 @@ static size_t settingsText(char* buf, size_t cap) {
                      "v=%s\nname=%s\nleds=%d\npin=%d\ncolour=%s\nbright=%d\nma=%d\ngreen=%s\norder=%s\n"
                      "gate=%s\nrssi=%d\nlog=%s\nsleep=%s\nidle=%d\nevery=%d\nlisten=%d\nwake=%d\n"
                      "wakelevel=%s\npower=%d\npoweron=%s\nuart=%d\nbutton=%d\nhold=%d\ndefault=%s\n"
-                     "showing=%s\nwoke=%s\nup=%lu\n",
+                     "showing=%s\nwoke=%s\nup=%lu\nsplit=%d\nflip=%s\n",
                      MB_FIRMWARE_VERSION, S.name, S.strip.count, S.pin, S.colourOrder, S.strip.brightness,
                      S.strip.budgetMa, S.strip.trueGreen ? "true" : "band", order, S.gate ? "on" : "off",
                      S.rssiOffset, S.log ? "on" : "off", SLEEP_NAMES[S.sleep], S.idleS, S.everyS, S.listenS,
                      S.wakePin, S.wakeHigh ? "high" : "low", S.powerPin, S.powerOnHigh ? "high" : "low",
                      S.uartPin, S.buttonPin, S.holdMs, defHex, showHex, wakeCauseText(),
-                     (unsigned long)(millis() / 1000));
+                     (unsigned long)(millis() / 1000), S.strip.split, S.strip.flip ? "on" : "off");
     if (n < 0) return 0;
     return (size_t)n < cap ? (size_t)n : cap - 1;
 }
@@ -597,6 +615,8 @@ static void help(Print& out) {
         "  show                 current settings\n"
         "  name TEXT            Bluetooth name, up to 12 characters (restarts)\n"
         "  leds N               LEDs on the strip (restarts)\n"
+        "  split N              LEDs in the first section; the rest are the second (0 = one section)\n"
+        "  flip on|off          the second section runs back the other way (folded strip)\n"
         "  pin N                data GPIO (D0=1 D1=2 D2=3 D3=4 D4=5 D5=6 D6=43 D7=44 D8=7 D9=8 D10=9) (restarts)\n"
         "  colour grb|rgb|brg|bgr|rbg|gbr|grbw|rgbw   strip colour order (restarts)\n"
         "  bright 0-255         overall brightness\n"
@@ -690,7 +710,17 @@ static CmdResult command(char* line, Print& out) {
             return CMD_BAD;
         }
         S.strip.count = n;
+        if (S.strip.split >= n) S.strip.split = 0;
         result = CMD_RESTART;
+    } else if (!strcmp(cmd, "split") && arg) {
+        int n = atoi(arg);
+        if (n < 0 || n >= S.strip.count) {
+            out.printf("split: 0 (one section) to %d, under the LED count\n", S.strip.count - 1);
+            return CMD_BAD;
+        }
+        S.strip.split = n;
+    } else if (!strcmp(cmd, "flip") && arg) {
+        S.strip.flip = strcmp(arg, "off") != 0;
     } else if (!strcmp(cmd, "pin") && arg) {
         int g = atoi(arg);
         if (!headerPin(g)) {
