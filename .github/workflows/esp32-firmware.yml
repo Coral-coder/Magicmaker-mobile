@@ -5,6 +5,8 @@ name: ESP32 Firmware
 # merged image per board (each flashed at offset 0x0) as a GitHub Release:
 #   magicmaker-esp32.bin      classic ESP32           (4MB, bootloader at 0x1000)
 #   magicmaker-heltec-v3.bin  Heltec WiFi LoRa 32 V3  (ESP32-S3, 8MB, bootloader at 0x0)
+#   magicmaker-tpager.bin     LilyGO T-LoRa Pager     (ESP32-S3, 16MB DIO header, 8MB QSPI PSRAM,
+#                                                      bootloader at 0x0; -DMM_TPAGER=1)
 # flash.ps1 / flash.sh detect which board is plugged in and flash the matching image -
 # no local Arduino toolchain needed.
 # Also published: the app-only images the iPhone sends over Bluetooth (OTA, firmware 1.2+)
@@ -52,6 +54,12 @@ jobs:
       ESPTOOL_VER: "4.8.1"
       FQBN_ESP32: "esp32:esp32:esp32"
       FQBN_HELTEC_V3: "esp32:esp32:heltec_wifi_lora_32_V3"
+      # LilyGO T-LoRa Pager: ESP32-S3, 16 MB QIO flash at 80 MHz, 8 MB QSPI PSRAM (LilyGoLib
+      # lilygo_t_lora_pager/sdkconfig.defaults.board). Stock 8 MB layout (same app0/spiffs as the
+      # Heltec) so the hub store and OTA code are unchanged; the top 8 MB is left free.
+      FQBN_TPAGER: "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=enabled,FlashMode=qio,PartitionScheme=default_8MB,CDCOnBoot=cdc,USBMode=hwcdc"
+      # ST25R3916 NFC reader driver (the pager's NFC chip), pinned to its v1.0.1 tag.
+      NFC_LIB_GIT: "https://github.com/lewisxhe/ST25R3916-NFC-RFAL.git#v1.0.1"
       SKETCH: "firmware/esp32-transmitter"
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +79,9 @@ jobs:
           arduino-cli lib install "NimBLE-Arduino@${NIMBLE_VER}"
           # OLED driver; the sketch only uses it in the Heltec V3 build.
           arduino-cli lib install "U8g2@${U8G2_VER}"
+          # Pager only (tpager_nfc.h); not in the library index, so installed from its git tag.
+          arduino-cli config set library.enable_unsafe_install true
+          arduino-cli lib install --git-url "$NFC_LIB_GIT"
           python3 -m pip install --quiet "esptool==${ESPTOOL_VER}"
 
       # Every host test (g++, ASan + UBSan): the SYNC v1 codec vectors and transcripts, the relay
@@ -96,6 +107,13 @@ jobs:
           echo "--- build outputs ---"
           ls -la build-heltec-v3
 
+      - name: Compile (LilyGO T-LoRa Pager)
+        run: |
+          arduino-cli compile --fqbn "$FQBN_TPAGER" --output-dir build-tpager --log-level warn \
+            --build-property "compiler.cpp.extra_flags=-DMM_TPAGER=1" "$SKETCH"
+          echo "--- build outputs ---"
+          ls -la build-tpager
+
       # Fails the build if the wrap did not reach the link (the image would silently lose
       # modem sleep): NimBLE must call the wrapper, and the wrapper must call the real init.
       - name: Check the BLE modem-sleep link wrap (Heltec V3)
@@ -115,9 +133,13 @@ jobs:
           python3 - <<'EOF'
           import glob, sys
           GATE = 0x130000
-          slots = {"esp32": 0x140000, "heltec-v3": 0x330000}
+          slots = {"esp32": 0x140000, "heltec-v3": 0x330000, "tpager": 0x330000}
+          # The pager carries the screen UI and the NFC stack; it has the 0x330000 slot, so gate
+          # it at that slot minus 256 KB.
+          gates = {"tpager": 0x330000 - 0x40000}
           bad = False
           for board, slot in slots.items():
+              GATE = gates.get(board, 0x130000)
               paths = glob.glob(f"build-{board}/*.ino.bin")
               if not paths:
                   print(f"{board}: no .ino.bin found"); bad = True; continue
@@ -152,6 +174,7 @@ jobs:
           want = {
               "esp32": (0x140000, 0x290000, 0x160000),
               "heltec-v3": (0x330000, 0x670000, 0x180000),
+              "tpager": (0x330000, 0x670000, 0x180000),
           }
           bad = False
           for board, (app0_size, spiffs_off, spiffs_size) in want.items():
@@ -200,7 +223,21 @@ jobs:
             0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
           cp "$APP" magicmaker-heltec-v3-app.bin
 
-          ls -la magicmaker-esp32.bin magicmaker-heltec-v3.bin magicmaker-esp32-app.bin magicmaker-heltec-v3-app.bin
+          # LilyGO T-LoRa Pager (ESP32-S3, 16MB @ 80MHz): bootloader at 0x0. The app image is
+          # also what the M5 Launcher installs from the SD card. Header mode is DIO, the same as
+          # the 2.0.17 core's own upload (boards.txt: esp32s3 FlashMode=qio -> build.flash_mode=dio,
+          # build.boot=qio); the qio bootloader switches the flash to QIO itself.
+          APP=$(ls build-tpager/*.ino.bin | head -1)
+          BOOT=$(ls build-tpager/*.bootloader.bin | head -1)
+          PART=$(ls build-tpager/*.partitions.bin | head -1)
+          echo "tpager: app=$APP boot=$BOOT part=$PART boot0=$BOOT0"
+          python3 -m esptool --chip esp32s3 merge_bin -o magicmaker-tpager.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 16MB \
+            0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
+          cp "$APP" magicmaker-tpager-app.bin
+
+          ls -la magicmaker-esp32.bin magicmaker-heltec-v3.bin magicmaker-tpager.bin \
+            magicmaker-esp32-app.bin magicmaker-heltec-v3-app.bin magicmaker-tpager-app.bin
 
       # The flashers check the same thing before writing: a merged image must carry the
       # bootloader header (magic 0xE9 + chip id) where that chip's ROM looks for it, and the
@@ -221,6 +258,18 @@ jobs:
 
           ok = check("magicmaker-esp32.bin", 0x1000, 0, "ESP32")
           ok = check("magicmaker-heltec-v3.bin", 0x0, 9, "ESP32-S3") and ok
+          ok = check("magicmaker-tpager.bin", 0x0, 9, "ESP32-S3") and ok
+          # The pager image's bootloader header must say 16MB (size nibble 4 in byte 3).
+          b = open("magicmaker-tpager.bin", "rb").read()
+          size_ok = (b[3] >> 4) == 4
+          print(f"magicmaker-tpager.bin: header flash size byte {b[3]:#04x}: {'16MB OK' if size_ok else 'NOT 16MB'}")
+          ok = ok and size_ok
+          # Header mode byte must be DIO (0x02), as the core's own upload writes it.
+          for path in ("magicmaker-tpager.bin", "magicmaker-heltec-v3.bin"):
+              h = open(path, "rb").read(4)
+              mode_ok = h[2] == 0x02
+              print(f"{path}: header bytes {h.hex(' ')}, mode byte {h[2]:#04x}: {'DIO OK' if mode_ok else 'NOT DIO'}")
+              ok = ok and mode_ok
           sys.exit(0 if ok else 1)
           EOF
 
@@ -234,7 +283,7 @@ jobs:
           echo "firmware version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           cp manifests/firmware.json firmware.json
-          cat manifests/firmware.json manifests/manifest.json
+          cat manifests/firmware.json manifests/manifest.json manifests/manifest-tpager.json
 
       - name: Package the one-click Windows flasher
         env:
@@ -265,7 +314,18 @@ jobs:
           python3 -m zipfile -c MagicMaker-Flasher-Windows.zip MagicMaker-Flasher/
           python3 -m zipfile -l MagicMaker-Flasher-Windows.zip
 
+      # Every run keeps its images as a workflow artifact (a branch run's only download).
+      - name: Keep the images as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magicmaker-firmware-${{ steps.manifest.outputs.version }}
+          path: |
+            magicmaker-*.bin
+            manifests/
+            MagicMaker-Flasher-Windows.zip
+
       - name: Publish firmware release
+        if: github.ref == 'refs/heads/main'   # a branch run must not replace the released images
         uses: softprops/action-gh-release@v2
         with:
           tag_name: esp32-firmware
@@ -277,6 +337,7 @@ jobs:
             Prebuilt MagicMaker ESP32 transmitter firmware ${{ steps.manifest.outputs.version }}: one merged image per board, each flashed at offset 0x0.
             - `magicmaker-esp32.bin`: classic ESP32 (DevKit / WROOM / WROVER, 4MB flash).
             - `magicmaker-heltec-v3.bin`: Heltec WiFi LoRa 32 V3 / V3.1 / V3.2 (ESP32-S3, 8MB flash). The OLED stays dark to save power; press PRG to light it.
+            - `magicmaker-tpager.bin`: LilyGO T-LoRa Pager (ESP32-S3, 16MB flash, 8MB PSRAM), flashed at 0x0. `magicmaker-tpager-app.bin` is the app image to install from the M5 Launcher's SD card menu.
 
             Windows, one click: download `MagicMaker-Flasher-Windows.zip`, unzip, double-click `flash.bat`.
             Or `./flash.ps1` (Windows) / `./flash.sh` (macOS/Linux) from firmware/esp32-transmitter/.
@@ -291,7 +352,10 @@ jobs:
             magicmaker-heltec-v3.bin
             magicmaker-esp32-app.bin
             magicmaker-heltec-v3-app.bin
+            magicmaker-tpager.bin
+            magicmaker-tpager-app.bin
             firmware.json
+            manifests/manifest-tpager.json
             MagicMaker-Flasher-Windows.zip
           fail_on_unmatched_files: true
 
@@ -307,18 +371,20 @@ jobs:
           cp magicmaker-esp32.bin magicmaker-heltec-v3.bin firmware/esp32-transmitter/
           mkdir -p web/flasher ios/MagicMaker/Firmware
           cp magicmaker-esp32.bin magicmaker-heltec-v3.bin manifests/firmware.json manifests/manifest.json web/flasher/
+          cp magicmaker-tpager.bin magicmaker-tpager-app.bin manifests/manifest-tpager.json web/flasher/
           cp magicmaker-esp32-app.bin magicmaker-heltec-v3-app.bin ios/MagicMaker/Firmware/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add firmware/esp32-transmitter/magicmaker-esp32.bin firmware/esp32-transmitter/magicmaker-heltec-v3.bin \
             web/flasher/magicmaker-esp32.bin web/flasher/magicmaker-heltec-v3.bin \
             web/flasher/firmware.json web/flasher/manifest.json \
+            web/flasher/magicmaker-tpager.bin web/flasher/magicmaker-tpager-app.bin web/flasher/manifest-tpager.json \
             ios/MagicMaker/Firmware/magicmaker-esp32-app.bin ios/MagicMaker/Firmware/magicmaker-heltec-v3-app.bin
           if git diff --cached --quiet; then
             echo "prebuilt bins unchanged"
             exit 0
           fi
-          git commit -m "ci: update prebuilt ESP32 firmware ${{ steps.manifest.outputs.version }} (classic + Heltec V3) [skip ci]"
+          git commit -m "ci: update prebuilt ESP32 firmware ${{ steps.manifest.outputs.version }} (classic + Heltec V3 + T-LoRa Pager) [skip ci]"
           # main may have moved while we built (other pushes): replay the bin commit on top.
           for attempt in 1 2 3; do
             if git push origin HEAD:main; then exit 0; fi

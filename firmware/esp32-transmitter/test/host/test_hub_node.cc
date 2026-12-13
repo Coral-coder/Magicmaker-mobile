@@ -727,6 +727,62 @@ void testFrameFuzz() {
 
 }  // namespace
 
+// T-LoRa Pager scanner: a packet the hub heard itself becomes a PRESENCE record on every member,
+// byte-identical to the one a phone would learn for the same packet.
+void testLearnHeard() {
+  Scene sc;
+  SimHub* H = sc.hub(true);
+  H->start(HUB_POLICY_PRODUCTION);
+  Phone* I = sc.addPhone("I", KIND_IOS, "A1B2C3D4E5F60718", true);
+  Phone* A = sc.addPhone("A", KIND_ANDROID, "4A1D0B5E77C2903F", true);
+  sc.sim.at(10, [&]() { sc.sim.linkUp("I-H", "I", "H", 185); });
+  sc.sim.at(400, [&]() { sc.sim.linkUp("A-H", "A", "H", 247); });
+  const Bytes heard = packet(0x41);
+  const Bytes both = packet(0x42);
+  uint8_t r1 = 0, r2 = 0, rBad = 0, rBoth = 0;
+  sc.sim.at(3000, [&]() {
+    r1 = H->node.learnHeard(heard.data(), heard.size(), (uint32_t)sc.sim.t);
+    r2 = H->node.learnHeard(heard.data(), heard.size(), (uint32_t)sc.sim.t);
+    const uint8_t bad[2] = {0x83, 0x01};
+    rBad = H->node.learnHeard(bad, sizeof(bad), (uint32_t)sc.sim.t);
+  });
+  sc.sim.at(3500, [&]() { A->localLearn(both); });
+  sc.sim.at(8000, [&]() { rBoth = H->node.learnHeard(both.data(), both.size(), (uint32_t)sc.sim.t); });
+  sc.run(20000);
+  check(r1 == DBR_ACCEPT, "learnHeard: first hear is accepted");
+  check(r2 == DBR_DUPLICATE, "learnHeard: second hear of the same packet is a duplicate");
+  check(rBad == DBR_BAD_MSG, "learnHeard: a too-short packet is refused");
+  check(rBoth == DBR_DUPLICATE, "learnHeard: a packet a phone already learned is a duplicate");
+  check(H->node.heardLearned() == 1, "learnHeard: one record learned");
+  auto find = [](const FakeLedger& l, const Bytes& p) -> const FakeEntry* {
+    const std::string k = keyStr(makeKey(NS_LIB, p.data(), p.size()));
+    for (const auto& e : l.entries)
+      if (keyStr(e.key) == k) return &e;
+    return (const FakeEntry*)NULL;
+  };
+  const FakeEntry* hi = find(I->ledger, heard);
+  const FakeEntry* ha = find(A->ledger, heard);
+  const FakeEntry* hh = find(H->db.ledger, heard);
+  check(hi != NULL && ha != NULL && hh != NULL, "learnHeard: the record reached both phones");
+  if (hi && ha && hh) {
+    check(hexOf(hi->body, hi->bodyLen) == hexOf(hh->body, hh->bodyLen), "learnHeard: iOS body matches hub");
+    check(hexOf(ha->body, ha->bodyLen) == hexOf(hh->body, hh->bodyLen), "learnHeard: Android body matches hub");
+  }
+  const FakeEntry* pa = find(A->ledger, both);
+  if (pa && hh) {
+    // a phone's own presence learn and the hub's are byte-identical (D7)
+    Body b;
+    clearBody(&b);
+    b.key = makeKey(NS_LIB, heard.data(), heard.size());
+    b.updatedAt = U_PRESENCE;
+    uint8_t buf[BODY_MAX];
+    size_t len = 0;
+    check(encodeBody(b, buf, sizeof(buf), &len).ok(), "learnHeard: presence body encodes");
+    check(hexOf(buf, len) == hexOf(hh->body, hh->bodyLen), "learnHeard: hub body is the canonical presence body");
+  }
+  check(H->db.durableHigh() == H->db.lastSeq(), "learnHeard: hub has no dirty records at rest");
+}
+
 int main() {
   testOutbox();
   testTaskTable();
@@ -740,6 +796,7 @@ int main() {
   testHeldPullBackpressure();
   testNextDueGatedFlush();
   testFrameFuzz();
+  testLearnHeard();
   std::printf("test_hub_node: %d checks, %d failures\n", g_check, g_fail);
   return g_fail ? 1 : 0;
 }

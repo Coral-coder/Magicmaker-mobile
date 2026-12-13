@@ -462,6 +462,7 @@ struct RelayEngine {
     s.plCount = plCount;
     s.plIndex = plIndex;
     s.plLoop = plLoop;
+    s.hubScan = -1;  // the sketch fills the 2.1 hub scanner keys
     if (program == RELAY_PROG_KEEP_AWAKE) {
       s.len = keepLen;
       memcpy(s.bytes, keepBytes, keepLen);

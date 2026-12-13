@@ -10,9 +10,9 @@ import UIKit
 /// own scroll region with the header of the section at the top pinned under the divider.
 /// Rows: tap sends, hold opens the packet menu, swipe left deletes, swipe right recategorizes,
 /// exactly as TxScreen's PacketRow / packetSwipeActions / packetActionSheet do.
-/// Between the controls and the library: GRID / LIST and the SEARCH row. GRID shows the
-/// favourites as tiles three across (a live band face and the name; tap sends, hold opens the
-/// row's menu); SEARCH filters the whole library by label or hex.
+/// Between the controls and the library: GRID / LIST and the SEARCH row. GRID shows the whole
+/// library as small tiles of just the live band face, as many across as fit (tap sends, hold
+/// opens the row's menu); SEARCH filters the whole library by label or hex.
 /// PLAYLIST opens the show playlist as a page over the controls (also reached from the IMAGINE
 /// tab, which has the show itself, its history and MORE LIKE THIS: VFDImagineScreen).
 @MainActor
@@ -31,11 +31,11 @@ enum VFDTxScreen: VFDScreen {
     static let collapsedGroupsKey: String = "tx_collapsed_groups"
     /// The line in place of the hint after a library action (added, saved, refused); "" = the hint.
     static let libraryNoteKey: String = "libraryNote"
-    /// The library shows the favourites as a grid of tiles (stored; this theme's own key).
+    /// The library shows as a grid of band-face tiles (stored; shared with TxScreen).
     static let libraryGridKey: String = "tx_library_grid"
     /// The search text (in memory; "" = the whole library).
     static let searchKey: String = "search"
-    /// Scroll region id of the favourites grid.
+    /// Scroll region id of the grid.
     static let gridRegion: String = "grid"
     /// A grid tile's band face, and the gap between tiles.
     static let tileFace: Int = 29
@@ -555,36 +555,49 @@ enum VFDTxScreen: VFDScreen {
         return y + VFDW.ctrlH + 2
     }
 
-    /// The favourites of the shown library (the FAVOURITES group), in the library's order.
-    fileprivate static func favouriteRows(_ st: VFDTxState) -> [VFDTxRow] {
-        for group in st.shown.groups where group.key == VFDTxGroupKeys.favourites {
-            return group.rows
+    /// What GRID shows: the whole library (the folders, then the sections the CLASS filter keeps,
+    /// or what the search found), in the list's order, each packet once. The FAVOURITES group is
+    /// left out, so a favourite stays in the section or folder it is in rather than being pulled
+    /// to the top; GRID only changes the layout. Folding does not apply: the grid has no headers.
+    fileprivate static func gridRows(_ st: VFDTxState) -> [VFDTxRow] {
+        var out: [VFDTxRow] = []
+        var seen = Set<String>()
+        for group in st.shown.groups {
+            if group.key == VFDTxGroupKeys.favourites { continue }
+            if group.builtIn && st.query.isEmpty && !st.visible.contains(group.key) { continue }
+            for row in group.rows {
+                let key: String = "\(row.packet.id)-\(row.packet.hex)"
+                if seen.insert(key).inserted {
+                    out.append(row)
+                }
+            }
         }
-        return []
+        return out
     }
 
-    /// GRID: the favourites as tiles three across in their own scroll region, each a live band
-    /// face over its name (a name wider than the tile runs past as a ticker). A tap sends, a hold
-    /// opens the row's menu. Only whole rows of tiles are drawn. Taps "fav:<index>".
+    /// GRID: the whole library as small tiles packed as many across as fit, in their own scroll
+    /// region. A tile is only the packet's live band face; a packet with no effect the face can
+    /// play shows its name instead (running as a ticker when it is wider than the tile). A tap
+    /// sends, a hold opens the row's menu. Only whole rows of tiles are drawn. Taps "tile:<index>".
     fileprivate static func drawGrid(_ ctx: VFDContext, _ ui: VFDUIState, _ st: VFDTxState, listTop: Int) {
         let fb: VFDFrameBuffer = ctx.fb
         let L: VFDLayout = ctx.L
         let bottom: Int = L.contentBottom
         let viewH: Int = bottom - listTop
         if viewH <= 0 { return }
-        let rows: [VFDTxRow] = VFDTxScreen.favouriteRows(st)
+        let rows: [VFDTxRow] = VFDTxScreen.gridRows(st)
         if rows.isEmpty {
             let text: String = st.query.isEmpty
-                ? "NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES"
-                : "NO FAVOURITE FOUND — × CLEARS THE SEARCH"
+                ? VFDTxScreen.emptyText
+                : "NOTHING FOUND — × CLEARS THE SEARCH"
             VFDTxScreen.drawEmpty(fb, L, listTop: listTop, viewH: viewH, text: text)
             return
         }
-        let cols: Int = 3
         let gap: Int = VFDTxScreen.tileGap
         let face: Int = VFDTxScreen.tileFace
+        let cols: Int = max(3, (L.width + gap) / (face + 4 + gap))
         let tileW: Int = (L.width - (cols - 1) * gap) / cols
-        let tileH: Int = 3 + face + 3 + 9 + 2
+        let tileH: Int = 2 + face + 2
         let pitch: Int = tileH + gap
         let lineCount: Int = (rows.count + cols - 1) / cols
         let top: Int = listTop + 2
@@ -609,21 +622,25 @@ enum VFDTxScreen: VFDScreen {
                 let packet: MagicPacket = row.packet
                 let selected: Bool = packet.id == st.selectedId
                 fb.box(x, ty, tileW, tileH, selected ? VFDInk.highlight : VFDInk.dim)
-                let fx: Int = x + (tileW - face) / 2
-                let fy: Int = ty + 3
-                let leds: [VFDRGB?] = faces.leds(packet.hex, ctx.time)
-                VFDTxScreen.drawTileFace(fb, fx, fy, leds, size: face)
-                let label: String = VFDW.upper(packet.label)
-                let room: Int = tileW - 6
-                let lw: Int = VFDText.width(label)
-                let ink: UInt8 = selected ? VFDInk.highlight : VFDInk.text
-                let ly: Int = fy + face + 3
-                if lw <= room {
-                    fb.text(x + 3 + (room - lw) / 2, ly, label, .small, ink)
+                if BandTimelineCache.plays(packet.hex) {
+                    let fx: Int = x + (tileW - face) / 2
+                    let fy: Int = ty + 2
+                    let leds: [VFDRGB?] = faces.leds(packet.hex, ctx.time)
+                    VFDTxScreen.drawTileFace(fb, fx, fy, leds, size: face)
                 } else {
-                    VFDTxScreen.drawRunningLabel(ctx, x + 3, ly, label, room: room, ink)
+                    // Nothing for the face to play: the name stands in for it.
+                    let label: String = VFDW.upper(VFDTxScreen.plainLabel(packet.label))
+                    let room: Int = tileW - 4
+                    let lw: Int = VFDText.width(label)
+                    let ink: UInt8 = selected ? VFDInk.highlight : VFDInk.text
+                    let ly: Int = ty + (tileH - VFDW.line) / 2
+                    if lw <= room {
+                        fb.text(x + 2 + (room - lw) / 2, ly, label, .small, ink)
+                    } else {
+                        VFDTxScreen.drawRunningLabel(ctx, x + 2, ly, label, room: room, ink)
+                    }
                 }
-                VFDW.tap(fb, x, ty, tileW, tileH, "fav:\(index)", action: {
+                VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(index)", action: {
                     VFDTxScreen.selectPacket(ctx, ui, packet)
                 }, long: {
                     VFDTxScreen.showActions(ctx, ui, packet)
@@ -1207,7 +1224,7 @@ private struct VFDTxState {
     let query: String
     /// Packets the search found (the library's size without a search).
     let found: Int
-    /// The favourites grid instead of the list.
+    /// The grid of band-face tiles instead of the list.
     let grid: Bool
     let selectedId: Int64
     let intervalSec: Float

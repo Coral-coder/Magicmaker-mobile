@@ -4,21 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MagicMaker</title>
-  <meta http-equiv="refresh" content="0; url=flasher/">
-  <link rel="canonical" href="flasher/">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="description" content="A small hobby project.">
   <meta name="color-scheme" content="light dark">
   <style>
-    :root { --bg: #f7f5f0; --text: #1d1b17; --accent: #a35f00; }
+    :root { --bg: #f7f5f0; --surface: #ffffff; --text: #1d1b17; --muted: #5f5a50; --border: #e2ddd2; --accent: #a35f00; --accent-text: #ffffff; }
     @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) { --bg: #15130f; --text: #f1ede4; --accent: #ffb347; }
+      :root { --bg: #15130f; --surface: #1f1c17; --text: #f1ede4; --muted: #b3ab9b; --border: #37322a; --accent: #ffb347; --accent-text: #1d1408; }
     }
-    :root[data-theme="dark"] { --bg: #15130f; --text: #f1ede4; --accent: #ffb347; }
-    body { margin: 0; padding: 40px 16px; background: var(--bg); color: var(--text);
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
            font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-    a { color: var(--accent); }
+    main { max-width: 680px; margin: 0 auto; padding: 48px 16px 56px; }
+    h1 { font-size: 2rem; margin: 0 0 12px; }
+    h2 { font-size: 1.15rem; margin: 0 0 8px; }
+    p { margin: 0 0 12px; }
+    .lede { color: var(--muted); font-size: 1.05rem; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-top: 18px; }
+    ul { margin: 0; padding-left: 1.2em; }
+    li { margin-bottom: 6px; }
+    .btn { display: inline-block; margin-top: 6px; padding: 11px 20px; border-radius: 8px; background: var(--accent);
+           color: var(--accent-text); font-weight: 600; text-decoration: none; }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.85rem; }
   </style>
 </head>
 <body>
-  <p>MagicMaker ESP32 transmitter: <a href="flasher/">open the web flasher</a>.</p>
+<main>
+  <h1>MagicMaker</h1>
+  <p class="lede">A small hobby project for a couple of people: a phone app that designs light patterns, and the little boards that play them.</p>
+
+  <section class="card">
+    <h2>What's in it</h2>
+    <ul>
+      <li><strong>The app</strong> lays out colours and animations and sends them over Bluetooth.</li>
+      <li><strong>A transmitter</strong> (ESP32 or Heltec V3) that sends what the app makes.</li>
+      <li><strong>A light strip</strong> (an ESP32-S3 with an addressable LED strip) that plays the app's patterns directly, with a button to step through looks.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Flash a board</h2>
+    <p>Write the firmware from Chrome or Edge on a computer, over USB. Nothing to install.</p>
+    <a class="btn" href="flasher/">Open the web flasher</a>
+  </section>
+
+  <footer>Personal project. Not a product, not for sale.</footer>
+</main>
 </body>
 </html>

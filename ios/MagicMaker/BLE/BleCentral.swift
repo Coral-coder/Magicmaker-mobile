@@ -49,6 +49,13 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     /// The app is in the background, where a scan with no service filter delivers nothing: the
     /// scan then looks for the relay service, so a relay link that drops can come back.
     var inBackground = false
+    /// Keep the full (no-filter) Disney scan running in the background instead of narrowing to the
+    /// relay service. Set when "Keep running in background" is on and a silent-audio keep-alive holds
+    /// the app out of the suspended state (see BackgroundAudioKeepAlive). While this is true and the
+    /// app is backgrounded, the scan is never restarted: a scan started while backgrounded falls
+    /// under iOS background rules (nil services deliver nothing), but the foreground scan, once it is
+    /// running, keeps delivering every advert for as long as the app stays alive.
+    var keepFullScanInBackground = false
 
     override init() {
         super.init()
@@ -131,7 +138,10 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
             if isRelayScanning && !isScanning {
                 central.stopScan()
                 isRelayScanning = false
-            } else if isScanning && inBackground {
+            } else if isScanning && inBackground && !keepFullScanInBackground {
+                // Narrowing to the relay service means restarting the scan; with the full-scan
+                // keep-alive on we must not restart while backgrounded, so the full scan (which
+                // also sees relay adverts) is left running and the relay link comes back through it.
                 issueDisneyScan(central)
             }
         }
@@ -163,6 +173,13 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     /// between scanning and connecting, and a connect that competes with a duplicate-reporting
     /// scan is slow and times out more often. Sends never pause the scan.
     func pauseScanForRelayConnect() {
+        if inBackground && keepFullScanInBackground && isScanning {
+            // Keep the full background scan alive: restarting it on resume would fall under iOS
+            // background-scan rules (nil services deliver nothing). The relay connect shares the
+            // radio with the scan and is a little slower, which is fine in the background.
+            pausedDisneyScanForRelay = false
+            return
+        }
         // A second link starting while the first is still paused must not forget the scan.
         pausedDisneyScanForRelay = pausedDisneyScanForRelay || isScanning
         central?.stopScan()
@@ -255,9 +272,10 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     }
 
     private func issueDisneyScan(_ central: CBCentralManager) {
+        let narrow: Bool = inBackground && !keepFullScanInBackground
         central.scanForPeripherals(
-            withServices: inBackground ? [AndroidRelayGattClient.serviceUUID] : nil,
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: !inBackground]
+            withServices: narrow ? [AndroidRelayGattClient.serviceUUID] : nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: !narrow]
         )
     }
 

@@ -2,12 +2,15 @@
 """Check the ESP32 transmitter release images and write their two manifests.
 
 Reads from --dir (default: the current directory):
-  magicmaker-esp32.bin, magicmaker-heltec-v3.bin           merged images, flashed at 0x0
-  magicmaker-esp32-app.bin, magicmaker-heltec-v3-app.bin   app images (what an OTA update sends)
+  magicmaker-esp32.bin, magicmaker-heltec-v3.bin, magicmaker-tpager.bin
+                       merged images, flashed at 0x0
+  magicmaker-<board>-app.bin
+                       app images (what an OTA update sends; also what the M5 Launcher installs
+                       on the T-LoRa Pager)
 
 Checks, per board: the app image is a bootloader-format image for that chip (magic 0xE9 +
 chip id), it carries exactly one "MMFW:<version>:<board>" marker naming that board, and it
-equals the merged image from offset 0x10000. Both boards must carry the same version.
+equals the merged image from offset 0x10000. Every board must carry the same version.
 
 Writes into --out (default: --dir):
   firmware.json  {"version", "release", "boards": {board: {"merged", "app", "size", "md5",
@@ -15,6 +18,8 @@ Writes into --out (default: --dir):
                   APP image (what the iPhone sends over BLE, and checks before it does).
   manifest.json  ESP Web Tools manifest for the web flasher: chip family ESP32 -> classic
                   image, ESP32-S3 -> Heltec V3 image, both at offset 0.
+  manifest-tpager.json  the same for the LilyGO T-LoRa Pager alone (its own button: it is an
+                  ESP32-S3 too, so it can't share manifest.json with the Heltec).
 
 Prints the firmware version on stdout (messages go to stderr). Deterministic: the same
 images give byte-identical manifests, so an unchanged build commits nothing.
@@ -30,13 +35,20 @@ import sys
 
 APP_OFFSET = 0x10000
 
-# board id (MMFW marker / OTA QUERY), file stem, ESP Web Tools chip family, image chip id
+# board id (MMFW marker / OTA QUERY), file stem, ESP Web Tools chip family, image chip id,
+# web flasher manifest the board's merged image goes in
 BOARDS = [
-    ("esp32", "magicmaker-esp32", "ESP32", 0),
-    ("heltec-v3", "magicmaker-heltec-v3", "ESP32-S3", 9),
+    ("esp32", "magicmaker-esp32", "ESP32", 0, "manifest.json"),
+    ("heltec-v3", "magicmaker-heltec-v3", "ESP32-S3", 9, "manifest.json"),
+    ("tpager", "magicmaker-tpager", "ESP32-S3", 9, "manifest-tpager.json"),
 ]
 
-MARKER = re.compile(rb"MMFW:([0-9][0-9A-Za-z._+-]{0,23}):(heltec-v3|esp32)(?![0-9A-Za-z_-])")
+MANIFEST_NAMES = {
+    "manifest.json": "MagicMaker ESP32 transmitter",
+    "manifest-tpager.json": "MagicMaker for the LilyGO T-LoRa Pager",
+}
+
+MARKER = re.compile(rb"MMFW:([0-9][0-9A-Za-z._+-]{0,23}):(heltec-v3|tpager|esp32)(?![0-9A-Za-z_-])")
 
 
 def fail(msg):
@@ -69,8 +81,8 @@ def main():
 
     version = None
     boards = {}
-    builds = []
-    for board, stem, family, chip_id in BOARDS:
+    builds = {name: [] for name in MANIFEST_NAMES}
+    for board, stem, family, chip_id, manifest in BOARDS:
         merged_name, app_name = stem + ".bin", stem + "-app.bin"
         merged = read(os.path.join(args.dir, merged_name))
         app = read(os.path.join(args.dir, app_name))
@@ -92,7 +104,7 @@ def main():
         if version is None:
             version = ver
         elif ver != version:
-            fail("version mismatch: %s carries %s, the other board %s" % (app_name, ver, version))
+            fail("version mismatch: %s carries %s, the other boards %s" % (app_name, ver, version))
 
         md5 = hashlib.md5(app).hexdigest()
         merged_md5 = hashlib.md5(merged).hexdigest()
@@ -106,7 +118,7 @@ def main():
             "mergedMd5": merged_md5,
         }
         # ?v= busts browser / Pages caches when an image changes under the same name.
-        builds.append({"chipFamily": family,
+        builds[manifest].append({"chipFamily": family,
                        "parts": [{"path": "%s?v=%s" % (merged_name, merged_md5[:12]), "offset": 0}]})
         print("%s: %s v%s, app %d bytes md5 %s, merged %d bytes"
               % (board, family, ver, len(app), md5, len(merged)), file=sys.stderr)
@@ -117,13 +129,14 @@ def main():
         "release": "https://github.com/%s/releases/download/esp32-firmware/" % args.repo,
         "boards": boards,
     })
-    write_json(os.path.join(out, "manifest.json"), {
-        "name": "MagicMaker ESP32 transmitter",
-        "version": version,
-        # The firmware doesn't speak Improv Wi-Fi; don't wait for it after flashing.
-        "new_install_improv_wait_time": 0,
-        "builds": builds,
-    })
+    for name, title in MANIFEST_NAMES.items():
+        write_json(os.path.join(out, name), {
+            "name": title,
+            "version": version,
+            # The firmware doesn't speak Improv Wi-Fi; don't wait for it after flashing.
+            "new_install_improv_wait_time": 0,
+            "builds": builds[name],
+        })
     print(version)
 
 

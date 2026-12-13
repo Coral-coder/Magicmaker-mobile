@@ -184,6 +184,23 @@ final class SyncLedger {
         return SyncApplyResult(status: .accept, entry: stored.entry, evicted: stored.evicted)
     }
 
+    /// Migration (§5.2): stores a ready-made canonical body as a local entry (no stamp rule, no
+    /// syncFrom), with the next seq.
+    @discardableResult
+    func insertLocal(_ body: [UInt8]) throws -> SyncLedgerEntry {
+        return try store(body, syncFrom: nil).entry
+    }
+
+    /// Replaces the whole ledger (restore from storage).
+    func reset(entries list: [SyncLedgerEntry], nextSyncSeq next: Int64, lastLocalStamp stamp: Int64) {
+        entries = [:]
+        for e in list {
+            entries[e.keyString] = e
+        }
+        nextSyncSeq = next
+        lastLocalStamp = stamp
+    }
+
     /// A learn path met a library packet (§6.3): a PRESENCE entry only when the key has no entry at
     /// all (a tombstone or any version blocks it). nil when blocked. Throws for a bad packet.
     func localLearn(packet: [UInt8]) throws -> SyncLedgerEntry? {

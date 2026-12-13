@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MagicMaker ESP32 Flasher</title>
-  <meta name="description" content="Flash the MagicMaker ESP32 transmitter firmware onto a classic ESP32 or a Heltec WiFi LoRa 32 V3 from the browser.">
+  <title>MagicMaker Flasher</title>
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="description" content="Browser flasher for MagicMaker hobby boards.">
   <meta name="color-scheme" content="light dark">
   <!-- ESP Web Tools (pinned). Reads manifest.json, asks the chip what it is and writes the
        matching merged image at offset 0: ESP32 -> classic, ESP32-S3 -> Heltec V3. -->
@@ -155,21 +157,25 @@
 <body>
 <main>
   <header>
-    <p class="eyebrow">MagicMaker &middot; ESP32 transmitter</p>
+    <p class="eyebrow">MagicMaker &middot; web flasher</p>
     <h1>Web flasher</h1>
-    <p class="lede">Put the MagicMaker transmitter firmware on a classic ESP32 or a Heltec WiFi LoRa 32 V3 straight from this page. Nothing to install.</p>
+    <p class="lede">Put MagicMaker firmware on a board straight from this page. Nothing to install. Pick the section for your board: each button only writes its own firmware.</p>
     <div class="meta">
-      <span class="badge" id="fw-version">Latest firmware</span>
-      <span>Classic ESP32 &middot; Heltec WiFi LoRa 32 V3 / V3.1 / V3.2</span>
+      <a href="#transmitter">Transmitter (ESP32, Heltec V3)</a>
+      <a href="#tpager">T-LoRa Pager</a>
+      <a href="#strip">Light strip (ESP32-S3)</a>
+      <a href="#wake">Wake board (XIAO nRF52840)</a>
     </div>
   </header>
 
-  <section class="card" aria-labelledby="install-h">
-    <h2 id="install-h">Install</h2>
+  <section class="card" id="transmitter" aria-labelledby="install-h">
+    <p class="eyebrow">Transmitter</p>
+    <h2 id="install-h">Transmitter: classic ESP32 or Heltec V3</h2>
+    <p><span class="badge" id="fw-version">Latest firmware</span></p>
     <ol class="steps">
       <li>Plug the board into this computer with a USB <strong>data</strong> cable.</li>
       <li>Click <strong>Connect</strong> and pick the board's port (it shows up as <em>CP210x</em>, <em>USB to UART</em> or <em>USB Serial</em>).</li>
-      <li>Click <strong>Install MagicMaker ESP32 transmitter</strong>. The page asks the chip what it is and picks the image itself: <strong>ESP32</strong> gets the classic image, <strong>ESP32-S3</strong> the Heltec V3 image. It erases the board and writes the firmware, which takes about a minute.</li>
+      <li>Click <strong>Install MagicMaker transmitter</strong>. The page asks the chip what it is and picks the image itself: <strong>ESP32</strong> gets the classic image, <strong>ESP32-S3</strong> the Heltec V3 image. It erases the board and writes the firmware, which takes about a minute.</li>
     </ol>
     <esp-web-install-button id="install" manifest="manifest.json">
       <button slot="activate" class="btn" type="button">Connect</button>
@@ -181,7 +187,70 @@
         <a href="https://coral-coder.github.io/Magicmaker-mobile/flasher/">coral-coder.github.io/Magicmaker-mobile/flasher</a>.
       </div>
     </esp-web-install-button>
-    <p class="after">When it finishes, the board restarts and advertises as <code>MM_ESP</code>. In the MagicMaker app, choose the <strong>ESP32 transmitter</strong> backend and it links by itself. On a Heltec the screen stays dark until you press <strong>PRG</strong>.</p>
+    <p class="after"><strong>The ESP32-S3 choice here is the Heltec V3 image, for a Heltec V3 only</strong> (8&nbsp;MB). The T-LoRa Pager has its own button below; any other ESP32-S3 board belongs in the light strip section.</p>
+    <p class="after">When it finishes, the board restarts and advertises as <code>MM_ESP</code>. In the MagicMaker app, choose the <strong>ESP32 transmitter</strong> backend and it links by itself. On a Heltec the screen stays dark until you press <strong>PRG</strong>. Don't use this button for the light strip's ESP32-S3: it would get the Heltec image.</p>
+  </section>
+
+  <section class="card" id="tpager" aria-labelledby="tpager-h">
+    <p class="eyebrow">Transmitter with a screen</p>
+    <h2 id="tpager-h">LilyGO T-LoRa Pager</h2>
+    <p><span class="badge" id="tpager-version">Latest firmware</span></p>
+    <p>The standard T-LoRa Pager (ESP32-S3, 16&nbsp;MB flash, 8&nbsp;MB PSRAM). This erases the whole pager, including the M5 Launcher and anything installed with it. To keep the Launcher, install <a id="tpager-app-link" href="magicmaker-tpager-app.bin" download>magicmaker-tpager-app.bin</a> from its SD card menu instead.</p>
+    <esp-web-install-button id="install-tpager" manifest="manifest-tpager.json">
+      <button slot="activate" class="btn" type="button">Connect: T-LoRa Pager</button>
+      <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
+      <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
+    </esp-web-install-button>
+    <p><button id="tpager-run" class="btn" type="button">Start the pager</button> <span id="tpager-run-msg"></span></p>
+    <p class="after">Clears the S3's "waiting for download" flag, which the installer leaves set, and restarts the pager into the firmware. Use it after Install.</p>
+    <p class="after">At start the pager shows the flash and PSRAM it found and whether it has a 32.768&nbsp;kHz crystal. It advertises as <code>MM_ESP</code>, like the other transmitters.</p>
+  </section>
+
+  <section class="card" id="strip" aria-labelledby="strip-h">
+    <p class="eyebrow">Light strip</p>
+    <h2 id="strip-h">Light strip: ESP32-S3</h2>
+    <p><span class="badge" id="strip-version">Latest firmware</span></p>
+    <p>Turns an ESP32-S3 board and an addressable LED strip (WS2812B / SK6812) into a light that plays the patterns the MagicMaker app sends, straight from the iPhone, no transmitter needed.</p>
+    <ol class="steps">
+      <li>Plug the board in with a USB-C <strong>data</strong> cable. If it doesn't show up, hold <strong>BOOT</strong> (B), tap <strong>RESET</strong> (R), let go of BOOT.</li>
+      <li>Click the button below, pick its port (<em>USB JTAG/serial debug unit</em>), then <strong>Install</strong>. Tap <strong>RESET</strong> afterwards if it doesn't restart by itself.</li>
+    </ol>
+    <p>One image for any ESP32-S3 board with 4&nbsp;MB of flash or more.</p>
+    <esp-web-install-button id="install-strip" manifest="strip-manifest.json">
+      <button slot="activate" class="btn" type="button">Connect: ESP32-S3</button>
+      <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
+      <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
+    </esp-web-install-button>
+
+    <h2 style="margin-top:22px">Wiring</h2>
+    <p>Pins are GPIO numbers, so they work on any ESP32-S3 board. On a XIAO-style board GPIO1 is labelled D0 and GPIO4 is D3.</p>
+    <ul class="plain">
+      <li><strong>Strip data in (DIN):</strong> <strong>GPIO1</strong> (D0 on a XIAO). A 330 &Omega; resistor in the line helps on long runs.</li>
+      <li><strong>Ground:</strong> strip GND to the board's <strong>GND</strong>, and to the power supply's minus. All grounds shared.</li>
+      <li><strong>Power for a long strip:</strong> a separate 5&nbsp;V supply into the strip (both ends on long runs), not through the board. About 60&nbsp;mA per LED at full white; set the current limit in the app to what the supply can give.</li>
+      <li><strong>Button:</strong> a push button from <strong>GPIO4</strong> (D3 on a XIAO) to <strong>GND</strong>. No resistor needed. You can move it to another pin in the app.</li>
+    </ul>
+
+    <h2 style="margin-top:22px">Use it</h2>
+    <ol class="steps">
+      <li>In the MagicMaker app: <strong>Settings &gt; LED STRIP &gt; STRIP SETTINGS</strong>. It finds the strip and links.</li>
+      <li>Set <strong>LED COUNT</strong> to your strip's length and <strong>CURRENT LIMIT mA</strong> to your supply. Fix <strong>COLOUR ORDER</strong> if red and green come out swapped.</li>
+      <li>Turn on <strong>SEND MY PATTERNS HERE</strong>. From then on everything you send from the app also plays on the strip.</li>
+      <li><strong>Button:</strong> a short press steps to the next look (every solid colour, then the rainbow, then 16 more colour codes) and keeps it as the default look. Hold it for 0.7&nbsp;s to transmit what the strip is showing.</li>
+    </ol>
+    <p class="after">The default look shows whenever nothing is being received; anything received plays over it, then the default comes back. The strip only transmits when you hold the button or press TRANSMIT NOW in the app. It never answers anything it hears.</p>
+  </section>
+
+  <section class="card" id="wake" aria-labelledby="wake-h">
+    <p class="eyebrow">Optional</p>
+    <h2 id="wake-h">Wake board: Seeed XIAO nRF52840</h2>
+    <p>Only needed if the strip should deep sleep and wake when something is sent. This board can't be flashed from a browser button; it takes a file instead.</p>
+    <ol class="steps">
+      <li>Download <a id="wake-link" href="strip-wake-xiao-nrf52840.uf2" download>strip-wake-xiao-nrf52840.uf2</a>.</li>
+      <li>Plug in the XIAO nRF52840 and double-tap its reset button. A drive called <code>XIAO-SENSE</code> or <code>XIAO-BOOT</code> appears.</li>
+      <li>Drag the file onto that drive. The board restarts by itself.</li>
+      <li>Wire it to the strip's ESP32-S3 as the strip's README describes, and set <strong>Sleep</strong> to <strong>nRF BOARD</strong> in the app.</li>
+    </ol>
   </section>
 
   <section class="card" aria-labelledby="where-h">
@@ -229,6 +298,24 @@
             <td class="num size">&ndash;</td>
             <td class="col-md5"><code class="md5">&ndash;</code></td>
           </tr>
+          <tr>
+            <td><strong>Light strip</strong><span class="sub">any ESP32-S3 &middot; 4&nbsp;MB or more</span></td>
+            <td><a class="img" id="strip-file" href="strip-esp32s3-4mb.bin" download>strip-esp32s3-4mb.bin</a></td>
+            <td class="num" id="strip-size">&ndash;</td>
+            <td class="col-md5"><code class="md5" id="strip-md5">&ndash;</code></td>
+          </tr>
+          <tr data-board="tpager">
+            <td><strong>T-LoRa Pager</strong><span class="sub">LilyGO &middot; ESP32-S3 &middot; 16&nbsp;MB</span></td>
+            <td><a class="img" href="magicmaker-tpager.bin" download>magicmaker-tpager.bin</a></td>
+            <td class="num size">&ndash;</td>
+            <td class="col-md5"><code class="md5">&ndash;</code></td>
+          </tr>
+          <tr>
+            <td><strong>T-LoRa Pager, M5 Launcher</strong><span class="sub">app only &middot; install from the SD card</span></td>
+            <td><a class="img" id="tpager-app-file" href="magicmaker-tpager-app.bin" download>magicmaker-tpager-app.bin</a></td>
+            <td class="num" id="tpager-app-size">&ndash;</td>
+            <td class="col-md5"><code class="md5" id="tpager-app-md5">&ndash;</code></td>
+          </tr>
           <tr data-board="heltec-v3">
             <td><strong>Heltec V3</strong><span class="sub">WiFi LoRa 32 V3 &middot; ESP32-S3 &middot; 8&nbsp;MB</span></td>
             <td><a class="img" href="magicmaker-heltec-v3.bin" download>magicmaker-heltec-v3.bin</a></td>
@@ -245,7 +332,6 @@
   </section>
 
   <footer>
-    Source: <a href="https://github.com/Coral-coder/Magicmaker-mobile/tree/main/firmware/esp32-transmitter">firmware/esp32-transmitter</a>.
     Flashing by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.
   </footer>
 </main>
@@ -255,6 +341,23 @@
     // Always fetch the current manifest; the images it names carry ?v=<md5> cache-busters.
     var button = document.getElementById("install");
     button.setAttribute("manifest", "manifest.json?t=" + Date.now());
+    document.getElementById("install-strip").setAttribute("manifest", "strip-manifest.json?t=" + Date.now());
+    document.getElementById("install-tpager").setAttribute("manifest", "manifest-tpager.json?t=" + Date.now());
+
+    fetch("strip.json", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (s) {
+        if (typeof s.version === "string") document.getElementById("strip-version").textContent = "Firmware " + s.version;
+        if (typeof s.size === "number") document.getElementById("strip-size").textContent = Math.round(s.size / 1024) + " KB";
+        if (typeof s.md5 === "string") {
+          document.getElementById("strip-md5").textContent = s.md5;
+          document.getElementById("strip-file").setAttribute("href", "strip-esp32s3-4mb.bin?v=" + s.md5.slice(0, 12));
+        }
+        if (typeof s.wakeMd5 === "string") {
+          document.getElementById("wake-link").setAttribute("href", "strip-wake-xiao-nrf52840.uf2?v=" + s.wakeMd5.slice(0, 12));
+        }
+      })
+      .catch(function () { /* keep the static text; flashing still works */ });
 
     function kb(n) { return typeof n === "number" ? Math.round(n / 1024) + " KB" : "–"; }
 
@@ -263,9 +366,18 @@
       .then(function (fw) {
         if (fw && typeof fw.version === "string") {
           document.getElementById("fw-version").textContent = "Firmware " + fw.version;
-          document.title = "MagicMaker ESP32 Flasher · " + fw.version;
+          document.getElementById("tpager-version").textContent = "Firmware " + fw.version;
+          document.title = "MagicMaker Flasher";
         }
         var boards = (fw && fw.boards) || {};
+        var tp = boards.tpager;
+        if (tp && typeof tp.app === "string" && typeof tp.md5 === "string") {
+          var href = tp.app + "?v=" + tp.md5.slice(0, 12);
+          document.getElementById("tpager-app-file").setAttribute("href", href);
+          document.getElementById("tpager-app-link").setAttribute("href", href);
+          document.getElementById("tpager-app-size").textContent = kb(tp.size);
+          document.getElementById("tpager-app-md5").textContent = tp.md5;
+        }
         Object.keys(boards).forEach(function (id) {
           var b = boards[id];
           var row = document.querySelector('tr[data-board="' + id + '"]');
@@ -286,6 +398,45 @@
       })
       .catch(function () { /* keep the static text; flashing still works */ });
   })();
+</script>
+<script type="module">
+  // ESP Web Tools 10.4.0 (esptool-js 0.6.0) resets the S3 with RTS only and never clears
+  // RTC_CNTL_OPTION1_REG bit 0 (FORCE_DOWNLOAD_BOOT). The ROM doesn't clear it either, so every
+  // reset lands in "waiting for download". esptool (Python) clears it in its S3 hard_reset.
+  import { ESPLoader, Transport } from "./vendor/esptool-js-0.6.0.js";
+  const RTC_CNTL_OPTION1_REG = 0x6000812C;
+  const btn = document.getElementById("tpager-run");
+  const msg = document.getElementById("tpager-run-msg");
+  const say = (t) => { msg.textContent = t; };
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  btn?.addEventListener("click", async () => {
+    if (!("serial" in navigator)) { say("This browser can't open USB serial ports."); return; }
+    let transport;
+    btn.disabled = true;
+    try {
+      const port = await navigator.serial.requestPort();
+      transport = new Transport(port);
+      const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200,
+        terminal: { clean() {}, writeLine() {}, write() {} } });
+      say("Connecting...");
+      const chip = await loader.main();
+      if (!/ESP32-S3/.test(chip)) { say("That port is a " + chip + ", not the pager."); return; }
+      await loader.writeReg(RTC_CNTL_OPTION1_REG, 0, 0x1);
+      const left = await loader.readReg(RTC_CNTL_OPTION1_REG);
+      if (left & 0x1) { say("The flag didn't clear."); return; }
+      await transport.setDTR(false);
+      await transport.setRTS(true);
+      await nap(200);
+      await transport.setRTS(false);
+      await nap(200);
+      say("Flag cleared, restarting into the firmware.");
+    } catch (e) {
+      say(e && e.message ? e.message : String(e));
+    } finally {
+      try { await transport?.disconnect(); } catch (_) {}
+      btn.disabled = false;
+    }
+  });
 </script>
 </body>
 </html>

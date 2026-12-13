@@ -11,13 +11,15 @@ for arg in sys.argv[1:]:
     if re.search(r"/\* %s \*/ = \{isa = PBXFileReference" % re.escape(name), s):
         print("skip (already registered)", arg); continue
     ref, build = ident("ref:" + arg), ident("build:" + arg)
+    # Unquoted pbxproj strings take only [A-Za-z0-9_./$]; anything else (e.g. "+") must be quoted.
+    pathval = name if re.fullmatch(r"[A-Za-z0-9_./$]+", name) else '"%s"' % name
     assert ref not in s and build not in s
     # PBXBuildFile
     m = re.search(r"/\* Begin PBXBuildFile section \*/\n", s)
     s = s[:m.end()] + "\t\t%s /* %s in Sources */ = {isa = PBXBuildFile; fileRef = %s /* %s */; };\n" % (build, name, ref, name) + s[m.end():]
     # PBXFileReference
     m = re.search(r"/\* Begin PBXFileReference section \*/\n", s)
-    s = s[:m.end()] + "\t\t%s /* %s */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = %s; sourceTree = \"<group>\"; };\n" % (ref, name, name) + s[m.end():]
+    s = s[:m.end()] + "\t\t%s /* %s */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = %s; sourceTree = \"<group>\"; };\n" % (ref, name, pathval) + s[m.end():]
     # Group child
     m = re.search(r"/\* %s \*/ = \{\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = \(\n" % re.escape(group), s)
     assert m, "group not found: " + group

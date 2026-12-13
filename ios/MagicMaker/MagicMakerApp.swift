@@ -15,6 +15,9 @@ struct MagicMakerApp: App {
     var body: some Scene {
         WindowGroup {
             LaunchBootstrapView()
+                // Full screen everywhere: no status bar, and the home bar fades away until touched.
+                .statusBarHidden(true)
+                .persistentSystemOverlays(.hidden)
         }
     }
 }

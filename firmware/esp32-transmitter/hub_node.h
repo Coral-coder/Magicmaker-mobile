@@ -308,6 +308,51 @@ class HubNode : public HubSync {
     return true;
   }
 
+  // A packet this hub heard itself (the T-LoRa Pager's Bluetooth scanner). It is learned as a
+  // PRESENCE record (D7: key only, updatedAt 1, byte-identical on every device), stored with
+  // syncFrom = this hub and pushed live to every record-subscribed member, the same way a member's
+  // live REC is forwarded. A tombstone or a user row already held wins (STALE / DUPLICATE).
+  uint8_t learnHeard(const uint8_t* packet, size_t n, uint32_t now) {
+    if (!begun_) return DBR_NOT_READY;
+    if (!checkPacket(packet, n).ok()) return DBR_BAD_MSG;
+    Body b;
+    clearBody(&b);
+    b.key = makeKey(NS_LIB, packet, n);
+    DbEntry cur;
+    if (db_->lookup(b.key, &cur)) return DBR_DUPLICATE;
+    b.updatedAt = U_PRESENCE;
+    uint8_t buf[BODY_MAX];
+    size_t len = 0;
+    if (!encodeBody(b, buf, sizeof(buf), &len).ok()) return DBR_BAD_MSG;
+    int64_t wall = 0;
+    const bool known = clock_->wallMs(now, &wall);
+    const DbAccept a = db_->accept(buf, len, cfg_.deviceId, known, wall, true, now);
+    if (a.result != DBR_ACCEPT) return a.result;
+    markDirty(now);
+    heardLearned_++;
+    RouteSession rs[HUB_MAX_LINKS];
+    uint8_t slots[HUB_MAX_LINKS];
+    const uint8_t rn = routeSessions(SUB_RECORDS, rs, slots);
+    const Route route = routeLiveRec(cfg_.deviceId, cfg_.deviceId, NULL, NULL, 0, rs, rn);
+    if (route.nTargets == 0) return DBR_ACCEPT;
+    if (!db_->reserveLive(a.seq, now)) {  // D-P2-4: the HB and the pulls deliver it instead
+      liveSkipped_++;
+      return DBR_ACCEPT;
+    }
+    Rec& out = scratch_.rec;
+    memset(&out, 0, sizeof(out));
+    out.seq = a.seq;
+    out.reqId = 0;
+    out.seenByCount = route.nSeen;
+    for (uint8_t k = 0; k < route.nSeen; k++) out.seenBy[k] = route.seenBy[k];
+    out.bodyLen = (uint16_t)len;
+    memcpy(out.body, buf, len);
+    const size_t elen = encode(out, txBuf_, sizeof(txBuf_));
+    for (uint8_t k = 0; k < route.nTargets; k++) enqueue(slots[route.targets[k]], OC_LIVE, txBuf_, elen);
+    return DBR_ACCEPT;
+  }
+  uint32_t heardLearned() const { return heardLearned_; }
+
   void leaveGroup(uint32_t now) override {
     if (!begun_) return;
     GroupState g;
@@ -450,6 +495,7 @@ class HubNode : public HubSync {
     lastReady_ = false;
     lastSkew_ = false;
     liveSkipped_ = 0;
+    heardLearned_ = 0;
     rxNoLink_ = 0;
     resets_ = 0;
     badFramesClosed_ = 0;
@@ -1547,6 +1593,7 @@ class HubNode : public HubSync {
   bool lastReady_;
   bool lastSkew_;
   uint32_t liveSkipped_;
+  uint32_t heardLearned_;
   uint32_t rxNoLink_;
   uint32_t resets_;
   uint32_t badFramesClosed_;

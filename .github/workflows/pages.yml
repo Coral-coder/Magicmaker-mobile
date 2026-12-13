@@ -1,24 +1,29 @@
 name: Pages
 
-# Publishes web/ to GitHub Pages: the ESP32 web flasher lives at
-#   https://coral-coder.github.io/Magicmaker-mobile/flasher/
-# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# Publishes web/ to GitHub Pages: https://coral-coder.github.io/Magicmaker-mobile/
+#   /          short landing page (noindex)
+#   /flasher/  web flasher: transmitter (ESP32 / Heltec V3), light strip (ESP32-S3, 4 MB) and the
+#              strip's optional wake board (XIAO nRF52840, a .uf2 download)
 #
-# The ESP32 Firmware workflow commits fresh images into web/flasher/ with [skip ci] (and a
-# GITHUB_TOKEN push starts no workflow anyway), so that case is covered by workflow_run:
-# this deploys once that workflow has finished on main.
-
-# Manual only: Pages is not enabled on this repo and the web flasher is shelved, so automatic
-# runs only failed. Enable Pages (Source: GitHub Actions), then run this by hand to publish.
+# The transmitter images are the ones the ESP32 Firmware workflow commits into web/flasher/.
+# The strip images are taken from the newest strip firmware release at deploy time and served
+# under neutral names (strip-*.bin / .uf2) with their own manifest, so the flasher always
+# offers what the release has. Runs by hand, on a push to web/ on main, and after either
+# firmware workflow succeeds.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: ["ESP32 Firmware", "MagicBand ESP32-S3 firmware"]
+    types: [completed]
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# One deployment at a time; a queued one is replaced by a newer one, a running one finishes.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -31,27 +36,79 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # On workflow_run this checks out the newest main, i.e. including the images the
-      # firmware run just committed.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch the strip firmware from its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="${GITHUB_REPOSITORY}"
+          TAG=magicband-esp32s3
+          mkdir -p dl
+          gh release download "$TAG" -R "$R" -D dl -p '*.bin' -p '*.uf2'
+          ls -la dl
+          # 4 MB image: any ESP32-S3 with 4 MB flash or more (the flasher's default).
+          cp dl/magicband-esp32s3-4mb.bin web/flasher/strip-esp32s3-4mb.bin
+          cp dl/magicband-wake-xiao-nrf52840.uf2 web/flasher/strip-wake-xiao-nrf52840.uf2
+          # Version from the source the release was built from ("Built from <sha>").
+          sha=$(gh api "repos/$R/releases/tags/$TAG" --jq .body | grep -oE 'Built from [0-9a-f]{40}' | awk '{print $3}' | head -n1)
+          ver=""
+          if [ -n "$sha" ]; then
+            ver=$(gh api "repos/$R/contents/firmware/magicband-esp32s3/magicband-esp32s3.ino?ref=$sha" \
+                    -H "Accept: application/vnd.github.raw" | grep -oE 'MB_FIRMWARE_VERSION "[^"]+"' | cut -d'"' -f2 || true)
+          fi
+          echo "strip firmware ${ver:-unknown} from ${sha:-unknown}"
+          python3 - "$ver" <<'PY'
+          import hashlib, json, os, sys
+          d = "web/flasher"
+          ver = sys.argv[1] or "latest"
+          def md5(p): return hashlib.md5(open(p, "rb").read()).hexdigest()
+          b4 = os.path.join(d, "strip-esp32s3-4mb.bin")
+          u = os.path.join(d, "strip-wake-xiao-nrf52840.uf2")
+          m4 = md5(b4)
+          # The 4 MB image's header must say 4 MB, or a 4 MB board boot loops.
+          h = open(b4, "rb").read(4)
+          assert h[0] == 0xE9 and h[3] >> 4 == 2, "4 MB image header is not 4 MB"
+          def manifest(name, path, m):
+              return {"name": name, "version": ver, "new_install_prompt_erase": True,
+                      "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": path + "?v=" + m[:12], "offset": 0}]}]}
+          json.dump(manifest("MagicMaker light strip (ESP32-S3, 4 MB)", "strip-esp32s3-4mb.bin", m4),
+                    open(os.path.join(d, "strip-manifest.json"), "w"), indent=2)
+          json.dump({"version": ver, "size": os.path.getsize(b4), "md5": m4,
+                     "wakeSize": os.path.getsize(u), "wakeMd5": md5(u)},
+                    open(os.path.join(d, "strip.json"), "w"), indent=2)
+          PY
+          cat web/flasher/strip-manifest.json
 
       - name: Check the flasher files
         run: |
-          python3 - <<'EOF'
+          python3 - <<'EOF2'
           import json, os, sys
           d = "web/flasher"
           ok = True
-          m = json.load(open(os.path.join(d, "manifest.json")))
-          for b in m["builds"]:
-              for p in b["parts"]:
-                  f = os.path.join(d, p["path"].split("?")[0])
-                  good = os.path.isfile(f) and os.path.getsize(f) > 100 * 1024
-                  print(f"{b['chipFamily']}: {f} {'OK' if good else 'MISSING'}")
-                  ok = ok and good
+          # manifest-tpager.json (T-LoRa Pager) arrives with the first esp32-firmware run on main.
+          names = ["manifest.json", "strip-manifest.json"]
+          if os.path.isfile(os.path.join(d, "manifest-tpager.json")):
+              names.append("manifest-tpager.json")
+          for name in names:
+              m = json.load(open(os.path.join(d, name)))
+              for b in m["builds"]:
+                  for p in b["parts"]:
+                      f = os.path.join(d, p["path"].split("?")[0])
+                      good = os.path.isfile(f) and os.path.getsize(f) > 100 * 1024
+                      print(f"{name} {b['chipFamily']}: {f} {os.path.getsize(f) if os.path.isfile(f) else 0} {'OK' if good else 'MISSING'}")
+                      ok = ok and good
+          u = os.path.join(d, "strip-wake-xiao-nrf52840.uf2")
+          good = os.path.isfile(u) and os.path.getsize(u) > 50 * 1024
+          print(f"{u} {'OK' if good else 'MISSING'}")
+          ok = ok and good
           fw = json.load(open(os.path.join(d, "firmware.json")))
-          print("firmware", fw["version"])
+          print("transmitter firmware", fw["version"])
           sys.exit(0 if ok else 1)
-          EOF
+          EOF2
 
       - uses: actions/configure-pages@v5
 

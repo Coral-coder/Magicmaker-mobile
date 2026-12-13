@@ -754,11 +754,11 @@ final class FirmwareUpdater: ObservableObject {
         case .waitingForButton:
             let named: String
             if let kind {
-                named = "Press \(kind.buttonName) on the \(kind.boardName) now"
+                named = kind.armInstruction
             } else {
                 named = "Press the board's button now"
             }
-            instruction = named + " (PRG on the Heltec, BOOT on a classic ESP32). The update starts by itself."
+            instruction = named + (kind == .tpager ? "." : " (PRG on the Heltec, BOOT on a classic ESP32).") + " The update starts by itself."
             prompt = true
         case .starting:
             instruction = "Starting the update…"
@@ -769,7 +769,9 @@ final class FirmwareUpdater: ObservableObject {
         case .restarting:
             instruction = "The board is restarting into v\(version) — linking again…"
         case .idle, .succeeded, .failed:
-            if hasOta {
+            if hasOta, kind == .tpager {
+                instruction = "UPDATE asks for SETTINGS > BT UPDATE on the pager: it only takes an update for 2 minutes after that."
+            } else if hasOta {
                 instruction = "UPDATE asks you to press PRG on the Heltec (BOOT on a classic ESP32): the board only takes an update for 2 minutes after a press."
             } else if linked {
                 instruction = "This board's firmware has no Bluetooth updates. Flash 1.2 or newer once over USB (the web flasher, or flash.sh / flash.ps1 in firmware/esp32-transmitter); later updates come from here."

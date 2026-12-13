@@ -1,0 +1,1788 @@
+// tpager_app.h - the LilyGO T-LoRa Pager's own interface (MM_TPAGER builds only).
+//
+// Included by the sketch after its globals (gEngine, gHub, gDb, gClock, gCmdQueue, gShadow, ...).
+// Everything here runs in loop()'s task. What the pager does goes through the same command queue
+// as the phone's writes, so the engine, the hub and STATUS see one set of rules.
+//
+// Pages: HOME (status + menu), LIBRARY (the hub's patterns: send / loop), PROGRAMS (keep-awake,
+// TX loop, wand loop), SCANNER (hub scanner switch, SD log, heard list), NFC (band reader),
+// DEVICES (hub, phones), SETTINGS, INFO (boot readout: flash, PSRAM, 32 kHz crystal).
+//
+// Input: wheel = move / change a value; wheel press or Enter = select; BOOT or Backspace = back.
+// Letters on LIBRARY filter the list (by name, hex, and the colour and effect names the packet
+// carries). Holding a letter (TP_HOLD_MS) sends the pattern saved on it (ACTION > HOLD KEY).
+// Any input while the screen is dark only lights it.
+//
+// The frame around the text plays the band's four corners for every pattern the pager sends or
+// hears (band_engine.h, the app's band engine); the rest of the screen keeps the theme's colours.
+// Updates: Bluetooth from the app (ota.h, SETTINGS > BT UPDATE) or Wi-Fi from a browser
+// (SETTINGS > WIFI UPDATE: the pager's own access point and upload page). A new image must start
+// and run TP_VALID_MS before it is kept; one that stops first is rolled back by the bootloader.
+#pragma once
+
+#if MM_TPAGER
+
+#include <Preferences.h>
+#include <esp_flash.h>
+#include <esp_partition.h>
+#include <esp_ota_ops.h>
+#include <soc/rtc.h>
+#include <driver/rtc_io.h>
+#include "tpager_hw.h"
+#include "tpager_display.h"
+#include "tpager_sd.h"
+#include "tpager_nfc.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Update.h>
+#pragma GCC push_options
+#include "band_engine.h"  // the app's band engine (bit-exact port): the corners' preview
+#pragma GCC pop_options
+#include "band_names.h"   // colour and effect names of a packet, for the library search
+
+// ---- settings (NVS "mmpager") ------------------------------------------------------------------
+struct TpSettings {
+  uint8_t  bl;         // backlight 1..16
+  uint16_t tmoS;       // screen timeout (s), 0 = never
+  bool     kbBl;       // keyboard backlight while the screen is lit
+  bool     flip;       // screen turned 180 degrees
+  bool     revWheel;   // wheel direction
+  bool     sdLog;      // heard packets / tags to the SD card
+  uint16_t wakeMs, cmdMs, starMs;  // transmit timing at boot (the phone's values replace them on link)
+  uint8_t  power;      // beacon power 0..3
+  bool     interleave;
+  uint32_t loopMs;     // TX / wand loop interval
+  uint8_t  theme;      // TPD_THEMES index
+};
+static TpSettings gTp;
+static Preferences gTpPrefs;
+static bool gTpPrefsOk = false;
+static const uint16_t TP_TIMEOUTS[] = {10, 30, 60, 120, 300, 0};
+
+static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
+  gTpPrefsOk = gTpPrefs.begin("mmpager", false);
+  gTp.bl = 10; gTp.tmoS = 30; gTp.kbBl = false; gTp.flip = false; gTp.revWheel = true; gTp.sdLog = true;
+  gTp.theme = 0;
+  gTp.wakeMs = d.wakeMs; gTp.cmdMs = d.cmdMs; gTp.starMs = d.starMs; gTp.power = d.powerLevel;
+  gTp.interleave = d.interleave; gTp.loopMs = loopMs;
+  if (gTpPrefsOk) {
+    gTp.bl = gTpPrefs.getUChar("bl", gTp.bl);
+    gTp.tmoS = gTpPrefs.getUShort("tmo", gTp.tmoS);
+    gTp.kbBl = gTpPrefs.getBool("kbbl", gTp.kbBl);
+    gTp.flip = gTpPrefs.getBool("flip", gTp.flip);
+    gTp.revWheel = gTpPrefs.getBool("rev", gTp.revWheel);
+    gTp.sdLog = gTpPrefs.getBool("sd", gTp.sdLog);
+    gTp.wakeMs = gTpPrefs.getUShort("wake", gTp.wakeMs);
+    gTp.cmdMs = gTpPrefs.getUShort("cmd", gTp.cmdMs);
+    gTp.starMs = gTpPrefs.getUShort("star", gTp.starMs);
+    gTp.power = gTpPrefs.getUChar("pwr", gTp.power);
+    gTp.interleave = gTpPrefs.getBool("il", gTp.interleave);
+    gTp.loopMs = gTpPrefs.getUInt("loop", gTp.loopMs);
+    gTp.theme = gTpPrefs.getUChar("theme", gTp.theme);
+  }
+  if (gTp.theme >= TPD_THEME_N) gTp.theme = 0;
+  if (gTp.bl < 1 || gTp.bl > 16) gTp.bl = 10;
+  if (gTp.power > 3) gTp.power = 3;
+  d.wakeMs = gTp.wakeMs; d.cmdMs = gTp.cmdMs; d.starMs = gTp.starMs;
+  d.powerLevel = gTp.power; d.interleave = gTp.interleave;
+  loopMs = gTp.loopMs;
+}
+
+static void tpSaveSettings() {
+  if (!gTpPrefsOk) return;
+  gTpPrefs.putUChar("bl", gTp.bl);
+  gTpPrefs.putUShort("tmo", gTp.tmoS);
+  gTpPrefs.putBool("kbbl", gTp.kbBl);
+  gTpPrefs.putBool("flip", gTp.flip);
+  gTpPrefs.putBool("rev", gTp.revWheel);
+  gTpPrefs.putBool("sd", gTp.sdLog);
+  gTpPrefs.putUShort("wake", gTp.wakeMs);
+  gTpPrefs.putUShort("cmd", gTp.cmdMs);
+  gTpPrefs.putUShort("star", gTp.starMs);
+  gTpPrefs.putUChar("pwr", gTp.power);
+  gTpPrefs.putBool("il", gTp.interleave);
+  gTpPrefs.putUInt("loop", gTp.loopMs);
+  gTpPrefs.putUChar("theme", gTp.theme);
+}
+// The saved theme, read before the screen starts (the rest of the settings load later).
+static uint8_t tpEarlyTheme(bool* flip) {
+  Preferences p;
+  *flip = false;
+  if (!p.begin("mmpager", true)) return 0;
+  const uint8_t t = p.getUChar("theme", 0);
+  *flip = p.getBool("flip", false);
+  p.end();
+  return t < TPD_THEME_N ? t : 0;
+}
+
+// ---- favourites: a pattern on each letter, sent by holding the letter -----------------------------
+// NVS "mmpager" keys "fa".."fz": the packet bytes (3..29). Kept in RAM as well.
+static const uint32_t TP_HOLD_MS = 600;
+static int16_t gTpKeyLast = -1;    // the last key number pressed (INFO), raw event below
+static uint8_t gTpKeyLastRaw = 0;
+struct TpFav { uint8_t len; uint8_t pkt[29]; };
+static TpFav gTpFav[26];
+static void tpFavLoad() {
+  memset(gTpFav, 0, sizeof(gTpFav));
+  if (!gTpPrefsOk) return;
+  char k[3] = {'f', 'a', 0};
+  for (uint8_t i = 0; i < 26; i++) {
+    k[1] = (char)('a' + i);
+    if (!gTpPrefs.isKey(k)) continue;
+    const size_t n = gTpPrefs.getBytes(k, gTpFav[i].pkt, sizeof(gTpFav[i].pkt));
+    gTpFav[i].len = (n >= 3 && n <= 29) ? (uint8_t)n : 0;
+  }
+}
+static void tpFavSet(uint8_t i, const uint8_t* p, uint8_t n) {
+  if (i >= 26) return;
+  char k[3] = {'f', (char)('a' + i), 0};
+  if (n >= 3 && n <= 29) {
+    memcpy(gTpFav[i].pkt, p, n);
+    gTpFav[i].len = n;
+    if (gTpPrefsOk) gTpPrefs.putBytes(k, p, n);
+  } else {
+    gTpFav[i].len = 0;
+    if (gTpPrefsOk && gTpPrefs.isKey(k)) gTpPrefs.remove(k);
+  }
+}
+// The letter a packet is saved on, or -1.
+static int tpFavOf(const uint8_t* p, uint8_t n) {
+  for (uint8_t i = 0; i < 26; i++)
+    if (gTpFav[i].len == n && memcmp(gTpFav[i].pkt, p, n) == 0) return i;
+  return -1;
+}
+static uint32_t gTpSaveAt = 0;  // a change waits this long before the write (0: none pending)
+static void tpSaveSoon(uint32_t now) { gTpSaveAt = now + 2000; if (!gTpSaveAt) gTpSaveAt = 1; }
+
+// ---- boot readout -----------------------------------------------------------------------------
+struct TpBootInfo {
+  uint32_t flashJedec;     // JEDEC id (0: read failed)
+  uint32_t flashDetected;  // bytes, from the JEDEC capacity byte
+  uint32_t flashConfigured;// the image header's size
+  uint32_t psram;          // bytes (0: none found)
+  int8_t   xtal32k;        // 1 found, 0 not found
+  uint32_t xtalCal;        // rtc_clk_cal() result (period in us, Q13.19), 0: no clock
+  char     runPart[17];    // running app partition label
+  uint32_t runAddr;
+  bool     launcher;       // a "test" app partition (M5 Launcher's own) exists
+  bool     otaOk;          // an update slot that is not the running one, same layout as ours
+};
+static TpBootInfo gTpBoot;
+
+// ---- start trace: which step a reset stopped, kept in RTC memory across resets ----------------
+// Every start step writes its number here first. After a reset that was not a power-on (a crash,
+// a watchdog, a brownout), the number still there names the step that never finished; the screen
+// shows it on the next start. Two such resets in a row: a safe start that skips the charger
+// setup, the crystal check, the SD log and the scanner, until a power-on (the step that crashed is
+// then shown, so it can be fixed). A start counts as good after 10 s in loop().
+enum : uint8_t {
+  TPS_NONE = 0, TPS_RAILS, TPS_SCREEN, TPS_RADIO, TPS_KEYS, TPS_CHARGER, TPS_SETTINGS, TPS_CHIPINFO,
+  TPS_XTAL, TPS_LIBRARY, TPS_SDLOG, TPS_STORAGE, TPS_BLE, TPS_HUB, TPS_LOOP, TPS_OK, TPS_COUNT
+};
+static const char* const TPS_NAME[TPS_COUNT] = {
+  "NONE", "I2C AND POWER RAILS", "SCREEN", "LORA RADIO SLEEP", "KEYBOARD AND WHEEL",
+  "CHARGER AND BATTERY", "SAVED SETTINGS", "FLASH AND PSRAM", "32 KHZ CRYSTAL", "LIBRARY MEMORY",
+  "SD CARD", "LIBRARY STORAGE", "BLUETOOTH", "HUB", "FIRST 10 SECONDS", "OK"};
+static const uint32_t TPS_MAGIC = 0x4D4D5054;  // "MMPT"
+struct TpTrace {
+  uint32_t magic;
+  uint8_t stage;   // the step running now (TPS_OK once the start counted as good)
+  uint8_t fails;   // starts in a row that a reset stopped
+  uint8_t safe;    // this start runs safe
+  uint8_t spare;
+};
+static RTC_NOINIT_ATTR TpTrace gTpTrace;
+static uint8_t gTpLastStage = TPS_NONE;     // the step the last start stopped at (TPS_NONE: it did not stop)
+static esp_reset_reason_t gTpResetReason = ESP_RST_UNKNOWN;
+static bool gTpSafe = false;
+static bool gTpTraceDone = false;
+
+static const char* tpResetName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "POWER ON";
+    case ESP_RST_SW: return "RESTART";
+    case ESP_RST_PANIC: return "CRASH";
+    case ESP_RST_INT_WDT: return "INTERRUPT WATCHDOG";
+    case ESP_RST_TASK_WDT: return "TASK WATCHDOG";
+    case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_DEEPSLEEP: return "WAKE";
+    case ESP_RST_BROWNOUT: return "LOW VOLTAGE";
+    case ESP_RST_EXT: return "RESET PIN";
+    default: return "OTHER";
+  }
+}
+
+static void tpTraceBegin() {
+  gTpResetReason = esp_reset_reason();
+  const bool kept = gTpTrace.magic == TPS_MAGIC && gTpResetReason != ESP_RST_POWERON &&
+                    gTpTrace.stage < TPS_COUNT;
+  if (!kept) {
+    memset(&gTpTrace, 0, sizeof(gTpTrace));
+    gTpTrace.magic = TPS_MAGIC;
+  }
+  const bool stopped = kept && gTpTrace.stage != TPS_NONE && gTpTrace.stage != TPS_OK;
+  gTpLastStage = stopped ? gTpTrace.stage : TPS_NONE;
+  if (stopped) {
+    if (gTpTrace.fails < 250) gTpTrace.fails++;
+  } else if (!(kept && gTpTrace.safe)) {
+    gTpTrace.fails = 0;  // a good start, or a power-on; a good safe start stays safe
+  }
+  gTpSafe = gTpTrace.fails >= 2;
+  gTpTrace.safe = gTpSafe ? 1 : 0;
+  gTpTrace.stage = TPS_NONE;
+  Serial.printf("[pager] start: reset %s, last start %s%s\n", tpResetName(gTpResetReason),
+                stopped ? "stopped at " : "ok", stopped ? TPS_NAME[gTpLastStage] : "");
+}
+
+static void tpStage(uint8_t st) {
+  gTpTrace.stage = st;
+  Serial.printf("[pager] step %u %s\n", (unsigned)st, st < TPS_COUNT ? TPS_NAME[st] : "?");
+  Serial.flush();
+  if (gTpdOk && st < TPS_COUNT) {
+    tpdLinef(9, TPC_DIM, "STARTING: %s", TPS_NAME[st]);
+    tpdFlush();
+  }
+}
+
+// loop(): after 10 s the start counts as good.
+static void tpTraceService(uint32_t now) {
+  if (gTpTraceDone || now < 10000) return;
+  gTpTraceDone = true;
+  gTpTrace.stage = TPS_OK;
+  Serial.println("[pager] start ok");
+}
+
+// The 32.768 kHz crystal on XTAL_32K_P/N (GPIO15/16): start it and time it against the main
+// crystal. No oscillation: the calibration times out and returns 0. Stopped again afterwards
+// (this build keeps the internal RC slow clock; the readout says what the hardware has).
+static void tpCheck32k() {
+  rtc_clk_32k_enable(true);
+  uint32_t cal = 0;
+  for (int i = 0; i < 8 && cal == 0; i++) {
+    delay(100);
+    cal = rtc_clk_cal(RTC_CAL_32K_XTAL, 100);
+  }
+  rtc_clk_32k_enable(false);
+  const float us = cal / 524288.0f;  // Q13.19 microseconds; 30.52 us at 32.768 kHz
+  gTpBoot.xtalCal = cal;
+  gTpBoot.xtal32k = (cal != 0 && us > 29.0f && us < 32.0f) ? 1 : 0;
+  Serial.printf("[pager] 32.768 kHz crystal: %s (cal %lu)\n", gTpBoot.xtal32k ? "found" : "not found",
+                (unsigned long)cal);
+}
+
+static void tpReadBootInfo() {
+  memset(&gTpBoot, 0, sizeof(gTpBoot));
+  uint32_t id = 0;
+  if (esp_flash_read_id(nullptr, &id) == ESP_OK) {
+    gTpBoot.flashJedec = id;
+    const uint8_t capByte = (uint8_t)(id & 0xFF);
+    if (capByte >= 0x10 && capByte <= 0x20) gTpBoot.flashDetected = 1UL << capByte;
+  }
+  gTpBoot.flashConfigured = ESP.getFlashChipSize();
+  gTpBoot.psram = ESP.getPsramSize();
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  if (run) {
+    strncpy(gTpBoot.runPart, run->label, sizeof(gTpBoot.runPart) - 1);
+    gTpBoot.runAddr = run->address;
+  }
+  gTpBoot.launcher = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_TEST, nullptr) != nullptr;
+  const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+  gTpBoot.otaOk = !gTpBoot.launcher && run && next && next != run && next->size == run->size &&
+                  (run->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 || run->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1);
+  Serial.printf("[pager] flash JEDEC %06lX: %lu MB detected, %lu MB in the image header\n",
+                (unsigned long)gTpBoot.flashJedec, (unsigned long)(gTpBoot.flashDetected >> 20),
+                (unsigned long)(gTpBoot.flashConfigured >> 20));
+  Serial.printf("[pager] PSRAM %lu KB\n", (unsigned long)(gTpBoot.psram >> 10));
+  Serial.printf("[pager] running %s at 0x%lX, launcher layout %d, BT update %s\n", gTpBoot.runPart,
+                (unsigned long)gTpBoot.runAddr, gTpBoot.launcher ? 1 : 0, gTpBoot.otaOk ? "ok" : "off");
+}
+
+// ---- rollback: an update is kept only once it has run ------------------------------------------
+// The 2.0.17 core's bootloader has app rollback on (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). A new
+// image from the Bluetooth or Wi-Fi update starts as "pending verify"; the core would mark it good
+// at once in initArduino(). Returning true here leaves that to tpValidService(): the image is kept
+// after TP_VALID_MS of running (or a deliberate power-off / restart). If it resets before then, the
+// bootloader starts the previous image again. Under the M5 Launcher (a "test" app partition) the
+// core's own behaviour is kept, so the Launcher's layout is never rolled back by us.
+extern "C" bool verifyRollbackLater() {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_TEST, nullptr) == nullptr;
+}
+static const uint32_t TP_VALID_MS = 20000;
+static bool gTpValidDone = false;
+static bool tpPendingVerify() {
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  esp_ota_img_states_t st;
+  return run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+static void tpMarkValid() {
+  if (gTpValidDone) return;
+  gTpValidDone = true;
+  if (tpPendingVerify()) {
+    const esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
+    Serial.printf("[pager] update kept (%d)\n", (int)e);
+  }
+}
+static void tpValidService(uint32_t now) {
+  if (!gTpValidDone && now >= TP_VALID_MS) tpMarkValid();
+}
+
+// ---- commands (the same parser as the phone's CMD writes) ---------------------------------------
+static const char* gTpLastErr = nullptr;
+// ---- the band's corners on the screen frame -------------------------------------------------------
+// A pattern the pager sends or hears plays on the frame: the band's E9 effect through the app's
+// band engine (corners LED1..4; the centre LED0 is the screen itself, which keeps the theme), a
+// wand code as its palette colour on all four corners. A corner that is dark shows the theme.
+static mb::Timeline gTpGlowTl;
+static bool     gTpGlowOn = false, gTpGlowWand = false;
+static uint32_t gTpGlowAt = 0, gTpGlowWandMs = 0, gTpGlowDrawAt = 0;
+static uint16_t gTpGlowWandC = 0;
+static uint8_t  gTpGlowPend[29], gTpGlowPendLen = 0;
+static uint8_t  gTpGlowCur[29], gTpGlowCurLen = 0;
+static const uint32_t TP_GLOW_FRAME_MS = 33;
+
+static void tpGlowQueue(const uint8_t* p, uint8_t n) {
+  if (n < 3 || n > 29) return;
+  // The same pattern again while it still plays (a heard band repeats its packet) is not restarted.
+  if (gTpGlowOn && n == gTpGlowCurLen && memcmp(p, gTpGlowCur, n) == 0) return;
+  memcpy(gTpGlowPend, p, n);
+  gTpGlowPendLen = n;
+}
+
+static uint8_t tpHexNib(char c) { return (uint8_t)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10); }
+
+static void tpGlowStart(uint32_t now) {
+  const uint8_t n = gTpGlowPendLen;
+  gTpGlowPendLen = 0;
+  const uint8_t* p = gTpGlowPend;
+  const uint8_t* body = nullptr;
+  uint8_t bodyLen = 0;
+  if (relayPacketKind(p, n) == RELAY_KIND_WAND) {
+    const uint8_t idx = p[n - 1] & 0x1F;
+    if (idx >= 30) return;  // off / unique / random: no single colour to show
+    const char* h = mb::detail::kPaletteHex + idx * 6;
+    gTpGlowWandC = tpd565((uint8_t)(tpHexNib(h[0]) << 4 | tpHexNib(h[1])), (uint8_t)(tpHexNib(h[2]) << 4 | tpHexNib(h[3])),
+                          (uint8_t)(tpHexNib(h[4]) << 4 | tpHexNib(h[5])));
+    gTpGlowWand = true;
+    gTpGlowWandMs = gEngine.set.starMs ? gEngine.set.starMs : 1000;
+  } else if (bandE9Body(p, n, &body, &bodyLen) && bodyLen > 0 && mb::render(body, bodyLen, &gTpGlowTl)) {
+    gTpGlowWand = false;
+  } else {
+    return;
+  }
+  memcpy(gTpGlowCur, p, n);
+  gTpGlowCurLen = n;
+  gTpGlowOn = true;
+  gTpGlowAt = now;
+  gTpGlowDrawAt = 0;
+}
+
+static void tpGlowService(uint32_t now, bool lit) {
+  if (gTpGlowPendLen) tpGlowStart(now);
+  if (!gTpGlowOn) return;
+  const uint32_t t = now - gTpGlowAt;
+  bool ended = false;
+  uint16_t c[4];
+  if (gTpGlowWand) {
+    ended = t >= gTpGlowWandMs;
+    for (uint8_t i = 0; i < 4; i++) c[i] = gTpGlowWandC;
+  } else {
+    mb::RGB8 leds[5];
+    gTpGlowTl.ledsAt((int)t, leds, &ended);
+    for (uint8_t i = 0; i < 4; i++) {
+      const mb::RGB8& l = leds[1 + i];
+      c[i] = (l.r | l.g | l.b) ? tpd565(l.r, l.g, l.b) : gTpdBg;
+    }
+  }
+  if (ended) {
+    gTpGlowOn = false;
+    gTpGlowCurLen = 0;
+    if (lit) tpdCornersRest();
+    else gTpdCornerOk = false;  // put back at the next draw
+    return;
+  }
+  if (!lit || now - gTpGlowDrawAt < TP_GLOW_FRAME_MS) return;
+  gTpGlowDrawAt = now;
+  tpdCorners(c);
+}
+
+static bool tpCommand(const char* json) {
+  RelayShadow sh;
+  memset(&sh, 0, sizeof(sh));
+  sh.hasBattery = true;
+  sh.hasHubScan = true;
+  sh.haveTxLoopPacket = gEngine.txLoop.len > 0;
+  sh.haveWandLoopPacket = gEngine.wandLoop.len > 0;
+  ChipCmd cmd;
+  RelayReply reply;
+  if (!relayParseCommand(json, strlen(json), sh, cmd, reply)) {
+    gTpLastErr = reply.ok ? nullptr : "REFUSED";
+    return false;
+  }
+  cmd.conn = HUB_CONN_NONE;
+  if (xQueueSend(gCmdQueue, &cmd, 0) != pdTRUE) {
+    gTpLastErr = "BUSY";
+    return false;
+  }
+  if (cmd.flags & RELAY_CMDF_PACKET) {
+    if (cmd.type == RELAY_CMD_TX_LOOP) gShadow.haveTxLoopPacket = true;
+    if (cmd.type == RELAY_CMD_WAND_LOOP) gShadow.haveWandLoopPacket = true;
+  }
+  gTpLastErr = nullptr;
+  return true;
+}
+
+static void tpHex(char* out, const uint8_t* p, uint8_t n) {
+  static const char H[] = "0123456789ABCDEF";
+  for (uint8_t i = 0; i < n; i++) { out[2 * i] = H[p[i] >> 4]; out[2 * i + 1] = H[p[i] & 15]; }
+  out[2 * n] = '\0';
+}
+
+// Sends / loops a packet. label may be "".
+static void tpSendPacket(const uint8_t* p, uint8_t n) {
+  char hex[2 * 31 + 1], json[120];
+  tpHex(hex, p, n);
+  snprintf(json, sizeof(json), "{\"action\":\"transmit\",\"hex\":\"%s\"}", hex);
+  if (tpCommand(json)) tpGlowQueue(p, n);
+}
+static void tpLoopPacket(const uint8_t* p, uint8_t n, const char* label) {
+  char hex[2 * 31 + 1], safe[40], json[200];
+  tpHex(hex, p, n);
+  uint8_t j = 0;
+  for (const char* s = label; s && *s && j < sizeof(safe) - 1; s++) {
+    const char c = *s;
+    if (c >= 32 && c < 127 && c != '"' && c != '\\') safe[j++] = c;
+  }
+  safe[j] = '\0';
+  const bool wand = relayPacketKind(p, n) == RELAY_KIND_WAND;
+  snprintf(json, sizeof(json), "{\"action\":\"%s\",\"enabled\":true,\"hex\":\"%s\",\"label\":\"%s\",\"intervalMs\":%lu}",
+           wand ? "wand_loop" : "tx_loop", hex, safe, (unsigned long)gTp.loopMs);
+  if (tpCommand(json)) tpGlowQueue(p, n);
+}
+
+// ---- library (the hub's current records, NS_LIB) -----------------------------------------------
+struct TpLib {
+  uint32_t seq;
+  uint8_t  len;
+  uint8_t  kind;      // RelayKind
+  uint8_t  pkt[29];
+  char     label[37];
+  char     desc[64];  // bandDescribe(): the app's name, colours and effect, uppercase, for search
+};
+static TpLib*    gTpLib = nullptr;
+static uint16_t  gTpLibN = 0, gTpLibCap = 0;
+static FeedCursor gTpLibCur;
+static bool      gTpLibBusy = false;    // a feed pass is running
+static bool      gTpLibFull = false;    // the pass started from 0
+static uint32_t  gTpLibSeq = 0;         // lastSeq the list matches
+static uint32_t  gTpLibUntil = 0;       // the running pass stops at this seq
+
+static void tpLibAlloc() {
+  if (gTpLib) return;
+  gTpLibCap = 8192;
+  gTpLib = (TpLib*)heap_caps_malloc((size_t)gTpLibCap * sizeof(TpLib), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!gTpLib) {
+    gTpLibCap = 512;
+    gTpLib = (TpLib*)malloc((size_t)gTpLibCap * sizeof(TpLib));
+  }
+  if (!gTpLib) gTpLibCap = 0;
+}
+
+static int tpLibFind(const uint8_t* p, uint8_t n) {
+  for (uint16_t i = 0; i < gTpLibN; i++) {
+    if (gTpLib[i].len == n && memcmp(gTpLib[i].pkt, p, n) == 0) return i;
+  }
+  return -1;
+}
+
+static void tpLibTake(const DbEntry& e) {
+  Body b;
+  RecordClass cls;
+  if (!decodeBody(e.body, e.bodyLen, &b, &cls).ok()) return;
+  if (b.key.ns != NS_LIB) return;
+  int at = gTpLibFull ? -1 : tpLibFind(b.key.packet, b.key.len);
+  if (cls == CLS_TOMBSTONE) {
+    if (at >= 0) {
+      memmove(&gTpLib[at], &gTpLib[at + 1], (size_t)(gTpLibN - at - 1) * sizeof(TpLib));
+      gTpLibN--;
+    }
+    return;
+  }
+  if (at < 0) {
+    if (gTpLibN >= gTpLibCap) return;
+    at = gTpLibN++;
+  }
+  TpLib& t = gTpLib[at];
+  t.seq = e.seq;
+  t.len = b.key.len;
+  memcpy(t.pkt, b.key.packet, b.key.len);
+  t.kind = relayPacketKind(t.pkt, t.len);
+  uint8_t j = 0;
+  for (uint8_t i = 0; i < b.labelLen && j < sizeof(t.label) - 1; i++) {
+    const uint8_t c = b.label[i];
+    if (c >= 32 && c < 127) t.label[j++] = (char)c;
+    else if (c >= 0xC0 && j > 0 && t.label[j - 1] != '?') t.label[j++] = '?';  // a non-ASCII letter
+  }
+  t.label[j] = '\0';
+  bandDescribe(t.pkt, t.len, t.desc, sizeof(t.desc));
+}
+
+// A few entries per loop pass while the list is behind the DB.
+static void tpLibService() {
+  if (!gTpLib || gDb.state() != DB_READY) return;
+  if (!gTpLibBusy) {
+    const uint32_t last = gDb.lastSeq();
+    if (last == gTpLibSeq) return;
+    gTpLibFull = gTpLibSeq == 0 || last < gTpLibSeq;  // first pass, or the DB was reset
+    if (gTpLibFull) gTpLibN = 0;
+    gDb.feedBegin(&gTpLibCur, gTpLibFull ? 0 : gTpLibSeq, last);
+    gTpLibUntil = last;
+    gTpLibBusy = true;
+  }
+  FeedBudget bud = {48, 12000};
+  for (;;) {
+    DbEntry e;
+    const uint8_t st = gDb.feedNext(&gTpLibCur, &bud, &e);
+    if (st == DB_FEED_ENTRY) { tpLibTake(e); continue; }
+    if (st == DB_FEED_YIELD) return;
+    gTpLibBusy = false;
+    if (st == DB_FEED_END) gTpLibSeq = gTpLibUntil;
+    return;
+  }
+}
+
+// ---- heard list (hub scanner) and NFC hooks ------------------------------------------------------
+struct TpHeard {
+  uint32_t at;
+  int8_t   rssi;
+  uint8_t  len;
+  uint8_t  bytes[29];
+  bool     show;
+  bool     learned;
+  uint16_t count;
+};
+static const uint8_t TP_HEARD = 24;
+static TpHeard gTpHeard[TP_HEARD];  // newest first
+static uint8_t gTpHeardN = 0;
+static bool gTpDirty = true;        // redraw wanted
+
+static int64_t tpWall(uint32_t now) {
+  int64_t w;
+  return gClock.wallMs(now, &w) ? w : -1;
+}
+
+static void tpOnHeard(const HsHeard& h, bool show, bool learned) {
+  const uint32_t now = millis();
+  int at = -1;
+  for (uint8_t i = 0; i < gTpHeardN; i++) {
+    if (gTpHeard[i].len == h.len && memcmp(gTpHeard[i].bytes, h.bytes, h.len) == 0) { at = i; break; }
+  }
+  TpHeard t;
+  if (at >= 0) {
+    t = gTpHeard[at];
+    memmove(&gTpHeard[1], &gTpHeard[0], (size_t)at * sizeof(TpHeard));
+    if (t.count < 0xFFFF) t.count++;
+  } else {
+    memset(&t, 0, sizeof(t));
+    t.len = h.len;
+    memcpy(t.bytes, h.bytes, h.len);
+    t.count = 1;
+    if (gTpHeardN < TP_HEARD) gTpHeardN++;
+    memmove(&gTpHeard[1], &gTpHeard[0], (size_t)(gTpHeardN - 1) * sizeof(TpHeard));
+  }
+  t.at = now;
+  t.rssi = h.rssi;
+  t.show = show;
+  t.learned = t.learned || learned;
+  gTpHeard[0] = t;
+  gTpDirty = true;
+  tpGlowQueue(h.bytes, h.len);
+  sdlLog(now, tpWall(now), "ble", h.rssi, h.bytes, h.len, show, learned);
+}
+#undef MM_HEARD_HOOK
+#define MM_HEARD_HOOK tpOnHeard
+
+static void tpOnTag(const TpTag& t, bool isNew) {
+  const uint32_t now = millis();
+  sdlLog(now, tpWall(now), "nfc", 0, t.uid, t.uidLen, false, isNew);
+  gTpDirty = true;
+}
+
+// ---- UI state ------------------------------------------------------------------------------------
+enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
+                        TP_ACTION, TP_WIFI };
+static const char* const TP_MENU[] = {"LIBRARY", "PROGRAMS", "SCANNER", "NFC READER", "DEVICES", "SETTINGS", "INFO"};
+static const uint8_t TP_MENU_N = 7;
+
+static uint8_t  gTpPage = TP_HOME;
+static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
+static int16_t  gTpBackSel = 0, gTpBackTop = 0;  // the list position ACTION returns to
+static int16_t  gTpSel = 0, gTpTop = 0;
+static int16_t  gTpHomeSel = 0;
+static char     gTpFilter[17] = "";
+static bool     gTpLit = true;
+static uint32_t gTpLastInput = 0;
+static bool     gTpEditing = false;     // SETTINGS: the wheel changes the value
+static bool     gTpOffArmed = false;    // SETTINGS: POWER OFF pressed once
+static uint32_t gTpOffArmedAt = 0;
+static bool     gTpOffRequest = false;  // the sketch turns the board off
+static uint32_t gTpDrawAt = 0;
+static char     gTpToast[41] = "";
+static uint32_t gTpToastAt = 0;
+
+// ACTION's packet (from LIBRARY or the heard list).
+static uint8_t gTpActLen = 0;
+static uint8_t gTpActPkt[29];
+static char    gTpActLabel[37];
+
+// Buttons (polled; the interrupts only wake loop()).
+static bool gTpPressDown = false, gTpBootDown = false;
+static uint32_t gTpPressAt = 0, gTpBootAt = 0;
+
+static void tpToast(const char* s) {
+  strncpy(gTpToast, s, sizeof(gTpToast) - 1);
+  gTpToastAt = millis();
+  gTpDirty = true;
+}
+
+static void tpLight(bool on) {
+  if (on == gTpLit) return;
+  gTpLit = on;
+  if (on) {
+    tpdWake();
+    tpBacklight(gTp.bl);
+    if (gTp.kbBl) digitalWrite(TP_KB_BL, HIGH);
+    gTpDirty = true;
+  } else {
+    tpBacklight(0);
+    digitalWrite(TP_KB_BL, LOW);
+    tpdSleep();
+  }
+}
+
+// ---- filtered library view ---------------------------------------------------------------------
+static bool tpMatch(const TpLib& t) {
+  if (!gTpFilter[0]) return true;
+  char hay[37 + 64 + 2 * 29 + 4];
+  char hex[2 * 29 + 1];
+  tpHex(hex, t.pkt, t.len);
+  snprintf(hay, sizeof(hay), "%s %s %s", t.label, t.desc, hex);
+  for (char* p = hay; *p; p++) *p = (char)toupper((unsigned char)*p);
+  return strstr(hay, gTpFilter) != nullptr;
+}
+// The i-th entry of the filtered list, newest first; -1 when out of range. count: the total.
+static int tpLibView(int16_t i, int* count) {
+  int n = 0, found = -1;
+  for (int k = (int)gTpLibN - 1; k >= 0; k--) {
+    if (!tpMatch(gTpLib[k])) continue;
+    if (n == i) found = k;
+    n++;
+  }
+  if (count) *count = n;
+  return found;
+}
+
+static const char* tpKindName(uint8_t k) {
+  switch (k) {
+    case RELAY_KIND_BAND: return "B";
+    case RELAY_KIND_WAND: return "W";
+    case RELAY_KIND_PING: return "P";
+    default: return "?";
+  }
+}
+
+static void tpListRow(uint8_t row, bool sel, const char* text) {
+  char buf[TPD_COLS + 1];
+  snprintf(buf, sizeof(buf), "%c%s", sel ? '>' : ' ', text);
+  tpdLine(row, buf, sel ? TPC_SEL : TPC_NORMAL);
+}
+
+static void tpScrollTo(int16_t sel, int16_t rows) {
+  if (sel < gTpTop) gTpTop = sel;
+  if (sel >= gTpTop + rows) gTpTop = (int16_t)(sel - rows + 1);
+  if (gTpTop < 0) gTpTop = 0;
+}
+
+static void tpTitle(const char* title) {
+  tpdLine(0, title, TPC_TITLE);
+  char b[16];
+  if (gTpPower.pct >= 0) snprintf(b, sizeof(b), "%s%d%% ", tpCharging() ? "+" : "", gTpPower.pct);
+  else snprintf(b, sizeof(b), "%s ", tpOnUsb() ? "USB" : "--");
+  tpdRight(0, b, TPC_TITLE);
+}
+
+static void tpFooter() {
+  if (gTpToast[0] && millis() - gTpToastAt < 3000) {
+    tpdLine(10, gTpToast, TPC_ACCENT);
+    return;
+  }
+  gTpToast[0] = '\0';
+  const RelayStarted& st = gEngine.started;
+  if (gEngine.sent == 0) {
+    tpdLinef(10, TPC_DIM, "SENT 0");
+    return;
+  }
+  char hex[2 * 29 + 1];
+  tpHex(hex, st.bytes, st.len > 29 ? 29 : st.len);
+  tpdLinef(10, TPC_DIM, "SENT %lu LAST %s", (unsigned long)gEngine.sent, hex);
+}
+
+static const char* tpProgName() {
+  switch (gEngine.program) {
+    case RELAY_PROG_KEEP_AWAKE: return "KEEP AWAKE";
+    case RELAY_PROG_TX_LOOP: return "TX LOOP";
+    case RELAY_PROG_WAND_LOOP: return "WAND LOOP";
+    default: return "";
+  }
+}
+
+// ---- Wi-Fi update (SETTINGS > WIFI UPDATE) ------------------------------------------------------
+// The pager opens its own access point (WPA2, a new random password each time, shown on the screen
+// so only someone holding the pager can join) and serves one upload page at http://192.168.4.1/.
+// It takes the app image (magicmaker-tpager-app.bin, the one the app's Bluetooth update sends) or
+// the full image (magicmaker-tpager.bin; its app part from 0x10000 is used). The image must carry
+// this board's "MMFW:<version>:tpager" marker; Update checks the image format and esp_ota_end()
+// its appended SHA-256 and chip. Then the pager restarts into it, and the new image has to run
+// TP_VALID_MS before it is kept (otherwise the bootloader goes back to this one).
+static WebServer* gTpWeb = nullptr;
+static bool       gTpWifiOn = false;
+static uint32_t   gTpWifiAt = 0;          // last activity (start, a request, upload progress)
+static const uint32_t TP_WIFI_IDLE_MS = 600000;
+static char       gTpWifiSsid[24] = "", gTpWifiPass[12] = "";
+static uint8_t    gTpWifiMode = 0;        // upload: 0 not started, 1 app image, 2 full image, 3 refused
+static uint32_t   gTpWifiOff = 0;         // upload: bytes of the file seen
+static uint32_t   gTpWifiWritten = 0;     // upload: bytes given to Update
+static bool       gTpWifiTag = false;     // upload: this board's marker seen
+static const char* gTpWifiErr = nullptr;  // last upload's error (nullptr: none)
+static uint8_t    gTpWifiDone = 0;        // 1 ok (restarting), 2 failed
+static uint8_t    gTpWifiCarry[48 + 1460];
+static uint16_t   gTpWifiCarryN = 0;
+static const uint32_t TP_APP_BASE = 0x10000;  // the app's place in the full image
+
+static bool tpWifiOn() { return gTpWifiOn; }
+
+// The marker search runs over the data given to Update, carried across upload chunks.
+static void tpWifiScanTag(const uint8_t* d, size_t n) {
+  if (gTpWifiTag) return;
+  static const char tail[] = ":tpager";
+  while (n) {
+    size_t take = n;
+    if (gTpWifiCarryN + take > sizeof(gTpWifiCarry)) take = sizeof(gTpWifiCarry) - gTpWifiCarryN;
+    memcpy(gTpWifiCarry + gTpWifiCarryN, d, take);
+    gTpWifiCarryN = (uint16_t)(gTpWifiCarryN + take);
+    d += take;
+    n -= take;
+    for (uint16_t i = 0; i + 5 <= gTpWifiCarryN; i++) {
+      if (memcmp(gTpWifiCarry + i, "MMFW:", 5) != 0) continue;
+      // "MMFW:" <version, no ':' > ":tpager" NUL
+      uint16_t j = (uint16_t)(i + 5);
+      while (j < gTpWifiCarryN && j - i < 40 && gTpWifiCarry[j] != ':' && gTpWifiCarry[j] != 0) j++;
+      if (j + sizeof(tail) > gTpWifiCarryN) break;  // may finish in the next chunk
+      if (memcmp(gTpWifiCarry + j, tail, sizeof(tail)) == 0) { gTpWifiTag = true; return; }
+    }
+    if (gTpWifiCarryN > 48) {  // keep the last 48 bytes for a marker split across chunks
+      memmove(gTpWifiCarry, gTpWifiCarry + gTpWifiCarryN - 48, 48);
+      gTpWifiCarryN = 48;
+    }
+  }
+}
+
+static void tpWifiFail(const char* why) {
+  if (Update.isRunning()) Update.abort();
+  gTpWifiMode = 3;
+  if (!gTpWifiErr) gTpWifiErr = why;
+}
+
+static void tpWifiWrite(const uint8_t* d, size_t n) {
+  if (!n || gTpWifiMode == 3) return;
+  if (Update.write((uint8_t*)d, n) != n) { tpWifiFail("WRITE FAILED"); return; }
+  gTpWifiWritten += (uint32_t)n;
+  tpWifiScanTag(d, n);
+}
+
+static void tpWifiUpload() {
+  HTTPUpload& up = gTpWeb->upload();
+  gTpWifiAt = millis();
+  gTpDirty = true;
+  if (up.status == UPLOAD_FILE_START) {
+    gTpWifiMode = 0; gTpWifiOff = 0; gTpWifiWritten = 0; gTpWifiTag = false; gTpWifiErr = nullptr;
+    gTpWifiDone = 0; gTpWifiCarryN = 0;
+    if (otaBusy()) tpWifiFail("BT UPDATE RUNNING");
+    return;
+  }
+  if (up.status == UPLOAD_FILE_WRITE) {
+    const uint8_t* d = up.buf;
+    size_t n = up.currentSize;
+    const uint32_t at = gTpWifiOff;
+    gTpWifiOff += (uint32_t)n;
+    if (gTpWifiMode == 3) return;
+    if (gTpWifiMode == 0) {
+      // The first chunk decides the layout: an app image has its app description (magic
+      // 0xABCD5432) at 0x20; anything else is taken as the full image and checked at 0x10000.
+      if (at != 0 || n < 0x24 || d[0] != 0xE9) { tpWifiFail("NOT A FIRMWARE IMAGE"); return; }
+      const bool app = d[0x20] == 0x32 && d[0x21] == 0x54 && d[0x22] == 0xCD && d[0x23] == 0xAB;
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) { tpWifiFail("NO UPDATE SLOT"); return; }
+      gTpWifiMode = app ? 1 : 2;
+    }
+    if (gTpWifiMode == 2) {  // skip the bootloader and partition table
+      if (gTpWifiOff <= TP_APP_BASE) return;
+      const uint32_t skip = at < TP_APP_BASE ? TP_APP_BASE - at : 0;
+      d += skip;
+      n -= skip;
+    }
+    tpWifiWrite(d, n);
+    return;
+  }
+  if (up.status == UPLOAD_FILE_END) {
+    if (gTpWifiMode == 1 || gTpWifiMode == 2) {
+      if (!gTpWifiTag) tpWifiFail("NOT A PAGER IMAGE");
+      else if (!Update.end(true)) tpWifiFail("IMAGE CHECK FAILED");
+      else gTpWifiDone = 1;
+    } else if (gTpWifiMode == 0) {
+      tpWifiFail("EMPTY FILE");
+    }
+    if (gTpWifiDone != 1) gTpWifiDone = 2;
+    return;
+  }
+  if (up.status == UPLOAD_FILE_ABORTED) { tpWifiFail("UPLOAD STOPPED"); gTpWifiDone = 2; }
+}
+
+static const char TP_WIFI_PAGE[] PROGMEM =
+    "<!doctype html><meta name=viewport content='width=device-width'><title>Magic Maker pager</title>"
+    "<body style='font-family:sans-serif;background:#111;color:#eee;padding:16px'>"
+    "<h3>Magic Maker pager " MM_FW_VERSION "</h3>"
+    "<form method=POST action=/update enctype=multipart/form-data>"
+    "<input type=file name=fw accept=.bin> <input type=submit value=Update></form></body>";
+
+static void tpWifiStop() {
+  if (!gTpWifiOn) return;
+  if (Update.isRunning() && gTpWifiDone == 0) Update.abort();
+  if (gTpWeb) { gTpWeb->stop(); delete gTpWeb; gTpWeb = nullptr; }
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  gTpWifiOn = false;
+  gTpDirty = true;
+}
+
+static bool tpWifiStart(uint32_t now) {
+  if (gTpWifiOn) { gTpWifiAt = now; return true; }
+  const uint8_t* a = NimBLEDevice::getAddress().getNative();
+  snprintf(gTpWifiSsid, sizeof(gTpWifiSsid), "MagicMaker-%02X%02X", a[1], a[0]);
+  static const char abc[] = "abcdefghjkmnpqrstuvwxyz23456789";
+  for (uint8_t i = 0; i < 10; i++) gTpWifiPass[i] = abc[esp_random() % (sizeof(abc) - 1)];
+  gTpWifiPass[10] = '\0';
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(gTpWifiSsid, gTpWifiPass, 6, 0, 1)) { WiFi.mode(WIFI_OFF); return false; }
+  gTpWeb = new WebServer(80);
+  gTpWeb->on("/", HTTP_GET, []() { gTpWifiAt = millis(); gTpWeb->send_P(200, "text/html", TP_WIFI_PAGE); });
+  gTpWeb->on(
+      "/update", HTTP_POST,
+      []() {
+        gTpWeb->sendHeader("Connection", "close");
+        if (gTpWifiDone == 1) {
+          gTpWeb->send(200, "text/plain", "OK. The pager is restarting into the new firmware.");
+          gOtaRebootAt = millis() + 1500;
+          if (gOtaRebootAt == 0) gOtaRebootAt = 1;
+        } else {
+          gTpWeb->send(400, "text/plain", gTpWifiErr ? gTpWifiErr : "UPDATE FAILED");
+        }
+      },
+      tpWifiUpload);
+  gTpWeb->begin();
+  gTpWifiOn = true;
+  gTpWifiAt = now;
+  gTpWifiDone = 0;
+  gTpWifiErr = nullptr;
+  gTpWifiMode = 0;
+  gTpWifiOff = 0;
+  return true;
+}
+
+static void tpWifiService(uint32_t now) {
+  if (!gTpWifiOn) return;
+  gTpWeb->handleClient();
+  if (gOtaRebootAt == 0 && now - gTpWifiAt >= TP_WIFI_IDLE_MS && !Update.isRunning()) tpWifiStop();
+}
+
+static void tpDrawWifi() {
+  tpTitle("WIFI UPDATE");
+  if (!gTpWifiOn) {
+    tpdLine(1, "WIFI OFF", TPC_DIM);
+    for (uint8_t r = 2; r < 10; r++) tpdLine(r, "");
+    tpFooter();
+    return;
+  }
+  tpdLinef(1, TPC_NORMAL, "WIFI      %s", gTpWifiSsid);
+  tpdLinef(2, TPC_NORMAL, "PASSWORD  %s", gTpWifiPass);
+  tpdLine(3, "OPEN      192.168.4.1", TPC_NORMAL);
+  tpdLinef(4, TPC_DIM, "JOINED %u", (unsigned)WiFi.softAPgetStationNum());
+  if (gTpWifiDone == 1) tpdLinef(6, TPC_GOOD, "DONE %lu KB  RESTARTING", (unsigned long)(gTpWifiWritten >> 10));
+  else if (gTpWifiDone == 2 || gTpWifiMode == 3) tpdLinef(6, TPC_BAD, "FAILED: %s", gTpWifiErr ? gTpWifiErr : "?");
+  else if (gTpWifiMode == 1 || gTpWifiMode == 2)
+    tpdLinef(6, TPC_ACCENT, "RECEIVING %lu KB", (unsigned long)(gTpWifiOff >> 10));
+  else tpdLine(6, "");
+  tpdLine(5, "");
+  for (uint8_t r = 7; r < 10; r++) tpdLine(r, "");
+  tpdLine(9, "BACK TURNS WIFI OFF", TPC_DIM);
+  tpFooter();
+}
+
+// ---- pages ----------------------------------------------------------------------------------------
+static void tpDrawHome() {
+  tpTitle("MAGIC MAKER " MM_FW_VERSION " PAGER");
+  const int linked = gLinked;
+  tpdLinef(1, linked > 0 ? TPC_GOOD : TPC_DIM, "PHONE %s", linked > 0 ? "LINKED" : "NONE");
+  tpdRight(1, tpProgName(), TPC_ACCENT);
+  if (gDb.state() == DB_READY) tpdLinef(2, TPC_NORMAL, "HUB %lu PATTERNS", (unsigned long)gTpLibN);
+  else tpdLine(2, gDb.state() == DB_FAILED ? "HUB STORAGE FAILED" : "HUB LOADING", TPC_WARN);
+  uint32_t heard = 0, show = 0;
+  hubScanCounts(&heard, &show, nullptr);
+  if (hubScanEnabled()) tpdLinef(3, TPC_NORMAL, "SCAN ON  HEARD %lu  NEW %lu", (unsigned long)show, (unsigned long)hubScanLearned());
+  else tpdLine(3, "SCAN OFF", TPC_DIM);
+  // Rows 4..9 show six of the menu's entries; the window follows the selection.
+  static const int16_t kRows = 6;
+  static int16_t top = 0;
+  if (gTpHomeSel < top) top = gTpHomeSel;
+  if (gTpHomeSel >= top + kRows) top = (int16_t)(gTpHomeSel - kRows + 1);
+  if (top > TP_MENU_N - kRows) top = TP_MENU_N > kRows ? (int16_t)(TP_MENU_N - kRows) : 0;
+  if (top < 0) top = 0;
+  for (int16_t r = 0; r < kRows; r++) {
+    const int16_t i = (int16_t)(top + r);
+    if (i < TP_MENU_N) tpListRow((uint8_t)(4 + r), gTpHomeSel == i, TP_MENU[i]);
+    else tpdLine((uint8_t)(4 + r), "");
+  }
+  tpFooter();
+}
+
+static void tpDrawLibrary() {
+  int count = 0;
+  tpLibView(-1, &count);
+  char t[TPD_COLS + 1];
+  snprintf(t, sizeof(t), "LIBRARY %d%s", count, gTpLibBusy ? " ..." : "");
+  tpTitle(t);
+  if (gTpFilter[0]) { char f[20]; snprintf(f, sizeof(f), " /%s ", gTpFilter); tpdPut(0, 18, f, TPC_TITLE); }
+  if (gTpSel >= count) gTpSel = (int16_t)(count > 0 ? count - 1 : 0);
+  tpScrollTo(gTpSel, 9);
+  for (uint8_t r = 0; r < 9; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    const int k = i < count ? tpLibView(i, nullptr) : -1;
+    if (k < 0) { tpdLine((uint8_t)(1 + r), ""); continue; }
+    const TpLib& e = gTpLib[k];
+    char text[TPD_COLS + 1], hex[2 * 29 + 1];
+    tpHex(hex, e.pkt, e.len);
+    snprintf(text, sizeof(text), "%s %s", tpKindName(e.kind), e.label[0] ? e.label : (e.desc[0] ? e.desc : hex));
+    tpListRow((uint8_t)(1 + r), i == gTpSel, text);
+  }
+  if (count == 0) tpdLine(1, gTpLibN ? " NOTHING MATCHES" : " NO PATTERNS YET", TPC_DIM);
+  const int k = count > 0 ? tpLibView(gTpSel, nullptr) : -1;
+  if (k >= 0) {
+    char hex[2 * 29 + 1];
+    tpHex(hex, gTpLib[k].pkt, gTpLib[k].len);
+    tpdLine(10, hex, TPC_DIM);
+  } else {
+    tpFooter();
+  }
+}
+
+// PROGRAMS rows
+enum : uint8_t { PG_STOP = 0, PG_KEEP, PG_TX, PG_WAND, PG_INTERVAL, PG_PING, PG_VIBRATE, PG_N };
+static void tpDrawPrograms() {
+  tpTitle("PROGRAMS");
+  char b[TPD_COLS + 1];
+  tpListRow(1, gTpSel == PG_STOP, "STOP ALL");
+  snprintf(b, sizeof(b), "KEEP AWAKE      %s", gEngine.program == RELAY_PROG_KEEP_AWAKE ? "ON" : "OFF");
+  tpListRow(2, gTpSel == PG_KEEP, b);
+  snprintf(b, sizeof(b), "TX LOOP   %-5s %.20s", gEngine.program == RELAY_PROG_TX_LOOP ? "ON" : "OFF",
+           gEngine.txLoop.len ? (gEngine.txLoop.label[0] ? gEngine.txLoop.label : "(PACKET)") : "(NONE)");
+  tpListRow(3, gTpSel == PG_TX, b);
+  snprintf(b, sizeof(b), "WAND LOOP %-5s %.20s", gEngine.program == RELAY_PROG_WAND_LOOP ? "ON" : "OFF",
+           gEngine.wandLoop.len ? (gEngine.wandLoop.label[0] ? gEngine.wandLoop.label : "(PACKET)") : "(NONE)");
+  tpListRow(4, gTpSel == PG_WAND, b);
+  snprintf(b, sizeof(b), "LOOP INTERVAL   %lu MS%s", (unsigned long)gTp.loopMs,
+           gTpEditing && gTpSel == PG_INTERVAL ? " <>" : "");
+  tpListRow(5, gTpSel == PG_INTERVAL, b);
+  tpListRow(6, gTpSel == PG_PING, "SEND WAKE PING");
+  tpListRow(7, gTpSel == PG_VIBRATE, "SEND VIBRATE");
+  tpdLine(8, "");
+  tpdLine(9, "");
+  tpFooter();
+}
+
+enum : uint8_t { SC_SCAN = 0, SC_SD, SC_LIST };
+static void tpDrawScanner() {
+  tpTitle("SCANNER");
+  char b[TPD_COLS + 1];
+  snprintf(b, sizeof(b), "HUB SCANNER     %s", hubScanEnabled() ? (hubScanRunning() ? "ON" : "ON (PAUSED)") : "OFF");
+  tpListRow(1, gTpSel == SC_SCAN, b);
+  if (!gTp.sdLog) snprintf(b, sizeof(b), "SD LOG          OFF");
+  else if (!gSdlMounted) snprintf(b, sizeof(b), "SD LOG          ON  NO CARD");
+  else snprintf(b, sizeof(b), "SD LOG          ON  %lu LINES", (unsigned long)gSdlLines);
+  tpListRow(2, gTpSel == SC_SD, b);
+  uint32_t heard = 0, show = 0, dropped = 0;
+  hubScanCounts(&heard, &show, &dropped);
+  tpdLinef(3, TPC_DIM, "HEARD %lu  SHOW %lu  NEW %lu  LOST %lu", (unsigned long)heard, (unsigned long)show,
+           (unsigned long)hubScanLearned(), (unsigned long)dropped);
+  const int16_t listSel = (int16_t)(gTpSel - SC_LIST);
+  if (listSel >= 0) tpScrollTo(listSel, 6); else gTpTop = 0;
+  const uint32_t now = millis();
+  for (uint8_t r = 0; r < 6; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    if (i >= gTpHeardN) { tpdLine((uint8_t)(4 + r), r == 0 && gTpHeardN == 0 ? " NOTHING HEARD YET" : "", TPC_DIM); continue; }
+    const TpHeard& h = gTpHeard[i];
+    char hex[2 * 29 + 1];
+    tpHex(hex, h.bytes, h.len);
+    const uint32_t age = (now - h.at) / 1000;
+    snprintf(b, sizeof(b), "%s%4d %3lus %s", h.learned ? "NEW" : (h.show ? "SHW" : "   "), h.rssi,
+             (unsigned long)(age > 999 ? 999 : age), hex);
+    tpListRow((uint8_t)(4 + r), i == listSel, b);
+  }
+  tpFooter();
+}
+
+static void tpDrawNfc() {
+  tpTitle("NFC READER");
+  char b[TPD_COLS + 1];
+  snprintf(b, sizeof(b), "READER          %s", gTpNfcFailed ? "NO CHIP" : (tpNfcOn() ? "ON" : "OFF"));
+  tpListRow(1, true, b);
+  tpdLinef(2, TPC_DIM, "READS %lu  TAGS %u", (unsigned long)gTpTagReads, (unsigned)gTpTagCount);
+  const uint32_t now = millis();
+  for (uint8_t r = 0; r < 7; r++) {
+    if (r >= gTpTagCount) { tpdLine((uint8_t)(3 + r), r == 0 && gTpTagCount == 0 ? " HOLD A BAND TO THE BACK" : "", TPC_DIM); continue; }
+    const TpTag& t = gTpTags[r];
+    char hex[21];
+    tpHex(hex, t.uid, t.uidLen > 10 ? 10 : t.uidLen);
+    const uint32_t age = (now - t.at) / 1000;
+    tpdLinef((uint8_t)(3 + r), TPC_NORMAL, " %-6.6s %s x%u %lus", tpNfcTypeName(t.type), hex, (unsigned)t.reads,
+             (unsigned long)(age > 9999 ? 9999 : age));
+  }
+  tpFooter();
+}
+
+static void tpDrawDevices() {
+  tpTitle("DEVICES");
+  const HubStatus& s = gSyncSnap;
+  if (!gSyncSnapValid) { for (uint8_t r = 1; r < 10; r++) tpdLine(r, ""); tpFooter(); return; }
+  tpdLinef(1, TPC_NORMAL, "GROUP %s  RECORDS %lu/%lu", s.grouped ? "YES" : "NO", (unsigned long)s.records,
+           (unsigned long)s.cap);
+  tpdLinef(2, TPC_DIM, "SEQ %lu  FLASH %lu/%lu KB  CLOCK %s", (unsigned long)s.lastSeq, (unsigned long)s.fsUsedKB,
+           (unsigned long)s.fsTotalKB, s.clockKnown ? "SET" : "UNSET");
+  for (uint8_t r = 0; r < 7; r++) {
+    if (r >= s.nPhones) { tpdLine((uint8_t)(3 + r), r == 0 ? " NO PHONES SEEN" : "", TPC_DIM); continue; }
+    const HubPhoneRow& p = s.phones[r];
+    char batt[8] = "--";
+    if (p.battPct >= 0) snprintf(batt, sizeof(batt), "%d%%", p.battPct);
+    char seen[12] = "";
+    if (p.agoS != 0xFFFFFFFFu) snprintf(seen, sizeof(seen), "%lus", (unsigned long)(p.agoS > 99999 ? 99999 : p.agoS));
+    tpdLinef((uint8_t)(3 + r), p.conn != HUB_CONN_NONE ? TPC_GOOD : TPC_NORMAL, " %-7s %-6s %4s %s",
+             p.kind == KIND_ANDROID ? "ANDROID" : (p.kind == KIND_IOS ? "IPHONE" : "DEVICE"),
+             p.conn != HUB_CONN_NONE ? "LINKED" : "", batt, seen);
+  }
+  tpFooter();
+}
+
+// SETTINGS rows
+enum : uint8_t { ST_THEME = 0, ST_BL, ST_TMO, ST_KBBL, ST_FLIP, ST_REV, ST_SCAN, ST_SD, ST_WAKE, ST_CMD, ST_STAR,
+                 ST_PWR, ST_IL, ST_LOOP, ST_OTA, ST_WIFI, ST_OFF, ST_N };
+static void tpSettingText(uint8_t i, char* b, size_t n) {
+  static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
+  switch (i) {
+    case ST_THEME: snprintf(b, n, "THEME           %s", TPD_THEMES[gTp.theme].name); break;
+    case ST_BL: snprintf(b, n, "BRIGHTNESS      %u", gTp.bl); break;
+    case ST_TMO:
+      if (gTp.tmoS) snprintf(b, n, "SCREEN TIMEOUT  %u S", gTp.tmoS);
+      else snprintf(b, n, "SCREEN TIMEOUT  NEVER");
+      break;
+    case ST_KBBL: snprintf(b, n, "KEY LIGHT       %s", gTp.kbBl ? "ON" : "OFF"); break;
+    case ST_FLIP: snprintf(b, n, "FLIP SCREEN     %s", gTp.flip ? "ON" : "OFF"); break;
+    case ST_REV: snprintf(b, n, "REVERSE WHEEL   %s", gTp.revWheel ? "ON" : "OFF"); break;
+    case ST_SCAN: snprintf(b, n, "HUB SCANNER     %s", hubScanEnabled() ? "ON" : "OFF"); break;
+    case ST_SD: snprintf(b, n, "SD LOG          %s", gTp.sdLog ? "ON" : "OFF"); break;
+    case ST_WAKE: snprintf(b, n, "WAKE PING       %u MS", gEngine.set.wakeMs); break;
+    case ST_CMD: snprintf(b, n, "COMMAND STREAM  %u MS", gEngine.set.cmdMs); break;
+    case ST_STAR: snprintf(b, n, "WAND BURST      %u MS", gEngine.set.starMs); break;
+    case ST_PWR: snprintf(b, n, "TX POWER        %s", PWR[gEngine.set.powerLevel & 3]); break;
+    case ST_IL: snprintf(b, n, "INTERLEAVE      %s", gEngine.set.interleave ? "ON" : "OFF"); break;
+    case ST_LOOP: snprintf(b, n, "LOOP INTERVAL   %lu MS", (unsigned long)gTp.loopMs); break;
+    case ST_OTA:
+      if (!gTpBoot.otaOk) snprintf(b, n, "BT UPDATE       OFF (LAUNCHER)");
+      else if (otaArmedNow(millis())) snprintf(b, n, "BT UPDATE       READY %lus",
+                                                (unsigned long)((OTA_ARM_MS - (millis() - gOtaArmedAt)) / 1000));
+      else snprintf(b, n, "BT UPDATE       ALLOW 2 MIN");
+      break;
+    case ST_WIFI:
+      if (!gTpBoot.otaOk) snprintf(b, n, "WIFI UPDATE     OFF (LAUNCHER)");
+      else snprintf(b, n, "WIFI UPDATE     %s", tpWifiOn() ? "ON" : "OPEN");
+      break;
+    case ST_OFF: snprintf(b, n, gTpOffArmed ? "POWER OFF       PRESS AGAIN" : "POWER OFF"); break;
+    default: b[0] = '\0';
+  }
+}
+static bool tpSettingEditable(uint8_t i) {
+  return i == ST_THEME || i == ST_BL || i == ST_TMO || i == ST_WAKE || i == ST_CMD || i == ST_STAR || i == ST_PWR || i == ST_LOOP;
+}
+static void tpDrawSettings() {
+  tpTitle(gTpEditing ? "SETTINGS (TURN TO CHANGE)" : "SETTINGS");
+  tpScrollTo(gTpSel, 9);
+  for (uint8_t r = 0; r < 9; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    if (i >= ST_N) { tpdLine((uint8_t)(1 + r), ""); continue; }
+    char b[TPD_COLS + 1];
+    tpSettingText((uint8_t)i, b, sizeof(b));
+    if (gTpEditing && i == gTpSel) {
+      char e[TPD_COLS + 1];
+      snprintf(e, sizeof(e), "%s <>", b);
+      tpdLine((uint8_t)(1 + r), e, TPC_ACCENT);
+    } else {
+      tpListRow((uint8_t)(1 + r), i == gTpSel, b);
+    }
+  }
+  tpFooter();
+}
+
+static void tpDrawInfo() {
+  tpTitle("INFO");
+  if (gTpLastStage != TPS_NONE)
+    tpdLinef(1, TPC_BAD, "%sLAST START STOPPED: %s", gTpSafe ? "SAFE. " : "", TPS_NAME[gTpLastStage]);
+  else
+    tpdLinef(1, TPC_NORMAL, "FIRMWARE %s %s", MM_FW_VERSION, MM_SYNC_BOARD);
+  tpdLinef(2, TPC_NORMAL, "FLASH %lu MB (JEDEC %06lX) IMAGE %lu MB", (unsigned long)(gTpBoot.flashDetected >> 20),
+           (unsigned long)gTpBoot.flashJedec, (unsigned long)(gTpBoot.flashConfigured >> 20));
+  tpdLinef(3, TPC_NORMAL, "PSRAM %lu KB  FREE %lu KB", (unsigned long)(gTpBoot.psram >> 10),
+           (unsigned long)(ESP.getFreePsram() >> 10));
+  if (gTpSafe) tpdLine(4, "32.768 KHZ CRYSTAL NOT CHECKED (SAFE)", TPC_DIM);
+  else tpdLinef(4, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
+  const bool undone = esp_ota_get_last_invalid_partition() != nullptr;
+  tpdLinef(5, undone ? TPC_WARN : TPC_NORMAL, "APP %s 0x%lX%s%s", gTpBoot.runPart, (unsigned long)gTpBoot.runAddr,
+           gTpBoot.launcher ? " LAUNCHER" : "", tpPendingVerify() ? " NEW" : (undone ? " UPDATE UNDONE" : ""));
+  const uint8_t* a = NimBLEDevice::getAddress().getNative();
+  tpdLinef(6, TPC_NORMAL, "BT %s %02X:%02X:%02X:%02X:%02X:%02X", DEVICE_NAME, a[5], a[4], a[3], a[2], a[1], a[0]);
+  char key[16] = "-";
+  if (gTpKeyLast >= 0) snprintf(key, sizeof(key), "%d (%02X)", gTpKeyLast, gTpKeyLastRaw);
+  tpdLinef(7, TPC_NORMAL, "HEAP %lu KB MIN %lu KB  KEY %s", (unsigned long)(ESP.getFreeHeap() >> 10),
+           (unsigned long)(ESP.getMinFreeHeap() >> 10), key);
+  const uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000LL);
+  tpdLinef(8, TPC_NORMAL, "UP %luH %02luM  BATT %d MV %d MA", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60),
+           gTpPower.mv, gTpPower.ma);
+  tpdLinef(9, TPC_DIM, "SD %s  %llu/%llu MB", gSdlMounted ? gSdlPath : "NOT MOUNTED", (unsigned long long)gSdlUsedMb,
+           (unsigned long long)gSdlCardMb);
+  tpFooter();
+}
+
+enum : uint8_t { AC_SEND = 0, AC_LOOP, AC_FAV, AC_KEEP, AC_N };
+static bool gTpFavAssign = false;  // ACTION > HOLD KEY: the next letter takes this pattern
+static void tpDrawAction() {
+  tpTitle(gTpActLabel[0] ? gTpActLabel : "PACKET");
+  char hex[2 * 29 + 1];
+  tpHex(hex, gTpActPkt, gTpActLen);
+  tpdLine(1, hex, TPC_DIM);
+  const uint8_t kind = relayPacketKind(gTpActPkt, gTpActLen);
+  tpListRow(3, gTpSel == AC_SEND, "SEND NOW");
+  char b[TPD_COLS + 1];
+  snprintf(b, sizeof(b), "%s EVERY %lu MS", kind == RELAY_KIND_WAND ? "WAND LOOP" : "TX LOOP", (unsigned long)gTp.loopMs);
+  tpListRow(4, gTpSel == AC_LOOP, b);
+  const int fav = tpFavOf(gTpActPkt, gTpActLen);
+  if (gTpFavAssign) snprintf(b, sizeof(b), "HOLD KEY: PRESS A LETTER (DEL CLEARS)");
+  else if (fav >= 0) snprintf(b, sizeof(b), "HOLD KEY: %c", (char)('A' + fav));
+  else snprintf(b, sizeof(b), "HOLD KEY: SET");
+  if (gTpFavAssign) tpdLine(5, b, TPC_ACCENT);
+  else tpListRow(5, gTpSel == AC_FAV, b);
+  if (gTpActLen >= RELAY_KEEP_MIN) tpListRow(6, gTpSel == AC_KEEP, "KEEP AWAKE WITH THIS");
+  else tpdLine(6, "");
+  if (gTpActLen >= 3) {
+    char d[64];
+    bandDescribe(gTpActPkt, gTpActLen, d, sizeof(d));
+    tpdLine(2, d, TPC_ACCENT);
+  } else {
+    tpdLine(2, "");
+  }
+  for (uint8_t r = 7; r < 10; r++) tpdLine(r, "");
+  tpFooter();
+}
+
+static void tpDraw() {
+  switch (gTpPage) {
+    case TP_LIBRARY: tpDrawLibrary(); break;
+    case TP_PROGRAMS: tpDrawPrograms(); break;
+    case TP_SCANNER: tpDrawScanner(); break;
+    case TP_NFC: tpDrawNfc(); break;
+    case TP_DEVICES: tpDrawDevices(); break;
+    case TP_SETTINGS: tpDrawSettings(); break;
+    case TP_INFO: tpDrawInfo(); break;
+    case TP_ACTION: tpDrawAction(); break;
+    case TP_WIFI: tpDrawWifi(); break;
+    default: tpDrawHome(); break;
+  }
+  tpdFlush();
+}
+
+// ---- actions ------------------------------------------------------------------------------------
+static void tpGo(uint8_t page) {
+  gTpPage = page;
+  gTpSel = 0;
+  gTpTop = 0;
+  gTpEditing = false;
+  gTpOffArmed = false;
+  gTpFavAssign = false;
+  gTpDirty = true;
+}
+
+static void tpOpenAction(const uint8_t* p, uint8_t n, const char* label) {
+  gTpBack = gTpPage;
+  gTpBackSel = gTpSel;
+  gTpBackTop = gTpTop;
+  gTpActLen = n > 29 ? 29 : n;
+  memcpy(gTpActPkt, p, gTpActLen);
+  strncpy(gTpActLabel, label ? label : "", sizeof(gTpActLabel) - 1);
+  gTpActLabel[sizeof(gTpActLabel) - 1] = '\0';
+  gTpPage = TP_ACTION;
+  gTpSel = 0;
+  gTpFavAssign = false;
+  gTpDirty = true;
+}
+
+static void tpSetHubScan(bool on) {
+  char j[64];
+  snprintf(j, sizeof(j), "{\"action\":\"set_hub_scan\",\"enabled\":%s}", on ? "true" : "false");
+  tpCommand(j);
+}
+
+static void tpSettingStep(uint8_t i, int d, uint32_t now) {
+  char j[80];
+  switch (i) {
+    case ST_THEME: {
+      int v = ((int)gTp.theme + d) % (int)TPD_THEME_N;
+      if (v < 0) v += TPD_THEME_N;
+      gTp.theme = (uint8_t)v;
+      tpdSetTheme(gTp.theme);
+      break;
+    }
+    case ST_BL: {
+      int v = gTp.bl + d;
+      gTp.bl = (uint8_t)(v < 1 ? 1 : (v > 16 ? 16 : v));
+      tpBacklight(gTp.bl);
+      break;
+    }
+    case ST_TMO: {
+      int k = 0;
+      for (int q = 0; q < 6; q++) if (TP_TIMEOUTS[q] == gTp.tmoS) k = q;
+      k += d;
+      gTp.tmoS = TP_TIMEOUTS[k < 0 ? 0 : (k > 5 ? 5 : k)];
+      break;
+    }
+    case ST_WAKE: {
+      int v = (int)gEngine.set.wakeMs + d * 20;
+      v = v < (int)RELAY_WAKE_MIN_MS ? RELAY_WAKE_MIN_MS : (v > (int)RELAY_WAKE_MAX_MS ? RELAY_WAKE_MAX_MS : v);
+      gTp.wakeMs = (uint16_t)v;
+      snprintf(j, sizeof(j), "{\"action\":\"set_wakeup_preamble\",\"ms\":%d}", v);
+      tpCommand(j);
+      break;
+    }
+    case ST_CMD: {
+      int v = (int)gEngine.set.cmdMs + d * 100;
+      v = v < (int)RELAY_CMD_MIN_MS ? RELAY_CMD_MIN_MS : (v > (int)RELAY_CMD_MAX_MS ? RELAY_CMD_MAX_MS : v);
+      gTp.cmdMs = (uint16_t)v;
+      snprintf(j, sizeof(j), "{\"action\":\"set_command_burst\",\"ms\":%d}", v);
+      tpCommand(j);
+      break;
+    }
+    case ST_STAR: {
+      int v = (int)gEngine.set.starMs + d * 50;
+      v = v < (int)RELAY_STAR_MIN_MS ? RELAY_STAR_MIN_MS : (v > (int)RELAY_STAR_MAX_MS ? RELAY_STAR_MAX_MS : v);
+      gTp.starMs = (uint16_t)v;
+      snprintf(j, sizeof(j), "{\"action\":\"set_starlight_burst\",\"ms\":%d}", v);
+      tpCommand(j);
+      break;
+    }
+    case ST_PWR: {
+      int v = (int)gEngine.set.powerLevel + d;
+      v = v < 0 ? 0 : (v > 3 ? 3 : v);
+      gTp.power = (uint8_t)v;
+      snprintf(j, sizeof(j), "{\"action\":\"set_tx_power\",\"level\":%d}", v);
+      tpCommand(j);
+      break;
+    }
+    case ST_LOOP: {
+      long v = (long)gTp.loopMs + d * 250;
+      v = v < (long)RELAY_LOOP_MIN_MS ? RELAY_LOOP_MIN_MS : (v > (long)RELAY_LOOP_MAX_MS ? RELAY_LOOP_MAX_MS : v);
+      gTp.loopMs = (uint32_t)v;
+      break;
+    }
+    default: break;
+  }
+  tpSaveSoon(now);
+}
+
+static void tpSettingPress(uint8_t i, uint32_t now) {
+  if (tpSettingEditable(i)) { gTpEditing = !gTpEditing; return; }
+  char j[64];
+  switch (i) {
+    case ST_KBBL: gTp.kbBl = !gTp.kbBl; digitalWrite(TP_KB_BL, gTp.kbBl ? HIGH : LOW); break;
+    case ST_FLIP: gTp.flip = !gTp.flip; tpdSetFlip(gTp.flip); break;
+    case ST_REV: gTp.revWheel = !gTp.revWheel; break;
+    case ST_SCAN: tpSetHubScan(!hubScanEnabled()); break;
+    case ST_SD: gTp.sdLog = !gTp.sdLog; sdlSetEnabled(gTp.sdLog, now); break;
+    case ST_IL:
+      gTp.interleave = !gEngine.set.interleave;
+      snprintf(j, sizeof(j), "{\"action\":\"set_tx_interleave\",\"enabled\":%s}", gTp.interleave ? "true" : "false");
+      tpCommand(j);
+      break;
+    case ST_OTA:
+      if (gTpBoot.otaOk && tpWifiOn()) tpToast("WIFI UPDATE IS ON");
+      else if (gTpBoot.otaOk) { otaArm(now); tpToast("BT UPDATE ALLOWED FOR 2 MIN"); }
+      else tpToast("BT UPDATE OFF UNDER LAUNCHER");
+      return;
+    case ST_WIFI:
+      if (!gTpBoot.otaOk) { tpToast("WIFI UPDATE OFF UNDER LAUNCHER"); return; }
+      if (otaBusy()) { tpToast("BT UPDATE RUNNING"); return; }
+      if (tpWifiStart(now)) tpGo(TP_WIFI);
+      else tpToast("WIFI DID NOT START");
+      return;
+    case ST_OFF:
+      if (gTpOffArmed && now - gTpOffArmedAt < 5000) {
+        gTpOffRequest = true;
+      } else {
+        gTpOffArmed = true;
+        gTpOffArmedAt = now;
+      }
+      return;
+    default: return;
+  }
+  tpSaveSoon(now);
+}
+
+static void tpSelect(uint32_t now) {
+  switch (gTpPage) {
+    case TP_HOME: tpGo((uint8_t)(TP_LIBRARY + gTpHomeSel)); break;
+    case TP_LIBRARY: {
+      const int k = tpLibView(gTpSel, nullptr);
+      if (k >= 0) {
+        tpOpenAction(gTpLib[k].pkt, gTpLib[k].len, gTpLib[k].label[0] ? gTpLib[k].label : "");
+      }
+      break;
+    }
+    case TP_PROGRAMS:
+      switch (gTpSel) {
+        case PG_STOP:
+          tpCommand("{\"action\":\"keep_awake\",\"enabled\":false}");
+          tpCommand("{\"action\":\"set_tx_loop\",\"enabled\":false}");
+          tpCommand("{\"action\":\"set_starlight_loop\",\"enabled\":false}");
+          tpToast("STOPPED");
+          break;
+        case PG_KEEP:
+          tpCommand(gEngine.program == RELAY_PROG_KEEP_AWAKE ? "{\"action\":\"keep_awake\",\"enabled\":false}"
+                                                              : "{\"action\":\"keep_awake\",\"enabled\":true}");
+          break;
+        case PG_TX:
+          if (gEngine.program == RELAY_PROG_TX_LOOP) tpCommand("{\"action\":\"set_tx_loop\",\"enabled\":false}");
+          else if (gEngine.txLoop.len) tpCommand("{\"action\":\"set_tx_loop\",\"enabled\":true}");
+          else tpToast("PICK A PATTERN IN THE LIBRARY");
+          break;
+        case PG_WAND:
+          if (gEngine.program == RELAY_PROG_WAND_LOOP) tpCommand("{\"action\":\"set_starlight_loop\",\"enabled\":false}");
+          else if (gEngine.wandLoop.len) tpCommand("{\"action\":\"set_starlight_loop\",\"enabled\":true}");
+          else tpToast("PICK A WAND PATTERN IN THE LIBRARY");
+          break;
+        case PG_INTERVAL: gTpEditing = !gTpEditing; break;
+        case PG_PING: tpCommand("{\"action\":\"interrogate\"}"); break;
+        case PG_VIBRATE: tpCommand("{\"action\":\"vibrate\"}"); break;
+      }
+      break;
+    case TP_SCANNER:
+      if (gTpSel == SC_SCAN) tpSetHubScan(!hubScanEnabled());
+      else if (gTpSel == SC_SD) { gTp.sdLog = !gTp.sdLog; sdlSetEnabled(gTp.sdLog, now); tpSaveSoon(now); }
+      else {
+        const int16_t i = (int16_t)(gTpSel - SC_LIST);
+        if (i >= 0 && i < gTpHeardN) tpOpenAction(gTpHeard[i].bytes, gTpHeard[i].len, "HEARD");
+      }
+      break;
+    case TP_NFC:
+      if (tpNfcOn()) tpNfcStop();
+      else if (!tpNfcStart()) tpToast("NFC CHIP DID NOT ANSWER");
+      break;
+    case TP_SETTINGS: tpSettingPress((uint8_t)gTpSel, now); break;
+    case TP_ACTION:
+      if (gTpSel == AC_SEND) { tpSendPacket(gTpActPkt, gTpActLen); if (!gTpLastErr) tpToast("SENDING"); }
+      else if (gTpSel == AC_LOOP) { tpLoopPacket(gTpActPkt, gTpActLen, gTpActLabel); if (!gTpLastErr) tpToast("LOOP ON"); }
+      else if (gTpSel == AC_FAV) { gTpFavAssign = !gTpFavAssign; gTpLastErr = nullptr; }
+      else if (gTpSel == AC_KEEP) {
+        char hex[2 * 29 + 1], j[110];
+        tpHex(hex, gTpActPkt, gTpActLen);
+        snprintf(j, sizeof(j), "{\"action\":\"keep_awake\",\"enabled\":true,\"hex\":\"%s\"}", hex);
+        tpCommand(j);
+        if (!gTpLastErr) tpToast("KEEP AWAKE ON");
+      }
+      if (gTpLastErr) tpToast(gTpLastErr);
+      break;
+    default: break;
+  }
+  gTpDirty = true;
+}
+
+static void tpBackKey() {
+  if (gTpEditing) { gTpEditing = false; gTpDirty = true; return; }
+  if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
+  if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
+  if (gTpPage == TP_LIBRARY && gTpFilter[0]) { gTpFilter[0] = '\0'; gTpSel = 0; gTpDirty = true; return; }
+  if (gTpPage == TP_ACTION) {
+    gTpPage = gTpBack;
+    gTpSel = gTpBackSel;  // back to the same row (each page's draw clamps it if the list shrank)
+    gTpTop = gTpBackTop;
+    gTpDirty = true;
+    return;
+  }
+  if (gTpPage != TP_HOME) tpGo(TP_HOME);
+}
+
+static int tpItemCount() {
+  switch (gTpPage) {
+    case TP_HOME: return TP_MENU_N;
+    case TP_LIBRARY: { int c = 0; tpLibView(-1, &c); return c; }
+    case TP_PROGRAMS: return PG_N;
+    case TP_SCANNER: return SC_LIST + gTpHeardN;
+    case TP_SETTINGS: return ST_N;
+    case TP_ACTION: return gTpActLen >= RELAY_KEEP_MIN ? AC_N : AC_N - 1;
+    default: return 1;
+  }
+}
+
+static void tpWheel(int steps, uint32_t now) {
+  if (gTp.revWheel) steps = -steps;
+  if (gTpEditing) {
+    if (gTpPage == TP_SETTINGS) tpSettingStep((uint8_t)gTpSel, steps, now);
+    else if (gTpPage == TP_PROGRAMS && gTpSel == PG_INTERVAL) tpSettingStep(ST_LOOP, steps, now);
+    gTpDirty = true;
+    return;
+  }
+  const int n = tpItemCount();
+  if (n <= 0) return;
+  int16_t& sel = gTpPage == TP_HOME ? gTpHomeSel : gTpSel;
+  int v = sel + steps;
+  sel = (int16_t)(v < 0 ? 0 : (v >= n ? n - 1 : v));
+  gTpOffArmed = false;
+  gTpDirty = true;
+}
+
+// Keyboard: TCA8418 event -> row * 10 + col (LilyGoLib's map for this board).
+static const char TP_KEYS[4][10] = {
+    {'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'},
+    {'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '\n'},
+    {0, 'z', 'x', 'c', 'v', 'b', 'n', 'm', 0, 0},
+    {' ', 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+static const uint8_t TP_KEY_BACKSPACE = 29;  // row 2, col 9
+
+static void tpKey(uint8_t k, uint32_t now) {
+  if (k == TP_KEY_BACKSPACE) {
+    if (gTpPage == TP_ACTION && gTpFavAssign) {
+      const int fav = tpFavOf(gTpActPkt, gTpActLen);
+      if (fav >= 0) tpFavSet((uint8_t)fav, nullptr, 0);
+      gTpFavAssign = false;
+      tpToast("HOLD KEY CLEARED");
+      gTpDirty = true;
+      return;
+    }
+    const size_t n = strlen(gTpFilter);
+    if (gTpPage == TP_LIBRARY && n > 0) { gTpFilter[n - 1] = '\0'; gTpSel = 0; gTpDirty = true; }
+    else tpBackKey();
+    return;
+  }
+  const uint8_t row = k / 10, col = k % 10;
+  if (row >= 4) return;
+  const char c = TP_KEYS[row][col];
+  if (c == '\n') { tpSelect(now); return; }
+  if (gTpPage == TP_LIBRARY && c >= 'a' && c <= 'z') {
+    const size_t n = strlen(gTpFilter);
+    if (n < sizeof(gTpFilter) - 1) { gTpFilter[n] = (char)toupper(c); gTpFilter[n + 1] = '\0'; }
+    gTpSel = 0;
+    gTpDirty = true;
+    return;
+  }
+  if (gTpPage == TP_LIBRARY && c == ' ') {
+    const size_t n = strlen(gTpFilter);
+    if (n > 0 && n < sizeof(gTpFilter) - 1) { gTpFilter[n] = ' '; gTpFilter[n + 1] = '\0'; gTpDirty = true; }
+  }
+}
+
+// Letters act on release (a tap types the letter, as before) so that a hold can mean the favourite
+// instead; every other key acts on press.
+static uint8_t  gTpKeyDown = 0xFF;   // the letter key held now (0xFF: none)
+static uint32_t gTpKeyDownAt = 0;
+static bool     gTpKeyFired = false; // its hold already sent the favourite
+static uint32_t gTpKbPollAt = 0;     // missed-interrupt poll (LilyGoLib polls the TCA8418 too)
+
+static char tpKeyChar(uint8_t k) {
+  const uint8_t row = k / 10, col = k % 10;
+  return row < 4 ? TP_KEYS[row][col] : 0;
+}
+
+static void tpFavFire(uint8_t i) {
+  char t[TPD_COLS + 1];
+  if (i >= 26 || !gTpFav[i].len) {
+    snprintf(t, sizeof(t), "NOTHING ON HOLD %c", (char)('A' + i));
+    tpToast(t);
+    return;
+  }
+  tpSendPacket(gTpFav[i].pkt, gTpFav[i].len);
+  if (gTpLastErr) { tpToast(gTpLastErr); return; }
+  snprintf(t, sizeof(t), "SENDING HOLD %c", (char)('A' + i));
+  tpToast(t);
+}
+
+static void tpKeyEdge(uint8_t k, bool pressed, uint32_t now) {
+  const char c = tpKeyChar(k);
+  const bool letter = c >= 'a' && c <= 'z';
+  if (!letter) {
+    if (pressed) tpKey(k, now);
+    return;
+  }
+  if (pressed) {
+    if (gTpPage == TP_ACTION && gTpFavAssign) {
+      const int was = tpFavOf(gTpActPkt, gTpActLen);
+      if (was >= 0) tpFavSet((uint8_t)was, nullptr, 0);
+      tpFavSet((uint8_t)(c - 'a'), gTpActPkt, gTpActLen);
+      gTpFavAssign = false;
+      char t[TPD_COLS + 1];
+      snprintf(t, sizeof(t), "HOLD %c SAVED", (char)toupper(c));
+      tpToast(t);
+      gTpKeyDown = 0xFF;
+      gTpDirty = true;
+      return;
+    }
+    if (gTpKeyDown != 0xFF && !gTpKeyFired) tpKey(gTpKeyDown, now);  // fast typing: the earlier key first
+    gTpKeyDown = k;
+    gTpKeyDownAt = now;
+    gTpKeyFired = false;
+    return;
+  }
+  if (k != gTpKeyDown) return;
+  if (!gTpKeyFired) tpKey(k, now);
+  gTpKeyDown = 0xFF;
+}
+
+static void tpKeyHoldService(uint32_t now) {
+  if (gTpKeyDown == 0xFF || gTpKeyFired || now - gTpKeyDownAt < TP_HOLD_MS) return;
+  gTpKeyFired = true;
+  const char c = tpKeyChar(gTpKeyDown);
+  if (c >= 'a' && c <= 'z') tpFavFire((uint8_t)(c - 'a'));
+  gTpDirty = true;
+}
+
+// ---- sketch hooks --------------------------------------------------------------------------------
+// setup(), first: hardware, settings, screen, boot readout.
+static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
+  Serial.begin(115200);
+  tpTraceBegin();
+  // The rails first (LilyGoLib's order: the expander before the panel), then the screen, so every
+  // later step is named on it while it runs.
+  tpStage(TPS_RAILS);
+  tpRailsBegin();
+  tpStage(TPS_SCREEN);
+  bool earlyFlip = false;
+  tpdLoadTheme(tpEarlyTheme(&earlyFlip));
+  tpdBegin(earlyFlip);
+  tpBacklight(10);
+  if (gTpLastStage == TPS_NONE) {  // the splash; skipped when the last start stopped, to show why
+    tpdSplash("PAGER " MM_FW_VERSION);
+    delay(900);
+    tpdFillRect(0, 0, TPD_W, TPD_H, gTpdBg);
+    tpdInvalidate();
+  }
+  tpdLine(0, "MAGIC MAKER " MM_FW_VERSION " PAGER", TPC_TITLE);
+  if (gTpLastStage != TPS_NONE) {
+    tpdLinef(1, TPC_BAD, "LAST START STOPPED: %s", TPS_NAME[gTpLastStage]);
+    tpdLinef(2, TPC_BAD, "RESET: %s", tpResetName(gTpResetReason));
+  }
+  if (gTpSafe) {
+    tpdLine(3, "SAFE START: CHARGER SETUP, CRYSTAL", TPC_WARN);
+    tpdLine(4, "CHECK, SD LOG AND SCANNER SKIPPED", TPC_WARN);
+  }
+  tpdFlush();
+  tpDevicesBegin(tpStage, gTpSafe);
+  tpStage(TPS_SETTINGS);
+  tpLoadSettings(defaults, loopMs);
+  tpFavLoad();
+  if (gTp.theme != gTpdTheme) tpdSetTheme(gTp.theme);
+  if (gTp.flip) {
+    tpdSetFlip(true);
+    tpdInvalidate();
+  }
+  tpBacklight(gTp.bl);
+  tpdFlush();
+  tpStage(TPS_CHIPINFO);
+  tpReadBootInfo();
+  if (!gTpSafe) {
+    tpStage(TPS_XTAL);
+    tpCheck32k();
+  }
+  tpdLinef(5, TPC_NORMAL, "FLASH %lu MB  PSRAM %lu MB", (unsigned long)(gTpBoot.flashDetected >> 20),
+           (unsigned long)(gTpBoot.psram >> 20));
+  if (gTpSafe) tpdLine(6, "32.768 KHZ CRYSTAL NOT CHECKED", TPC_DIM);
+  else tpdLinef(6, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
+  tpdLine(7, gTpBoot.launcher ? "RUNNING UNDER LAUNCHER" : "", TPC_DIM);
+  tpdFlush();
+  if (gTpLastStage != TPS_NONE) delay(3000);  // time to read why the last start stopped
+  tpStage(TPS_LIBRARY);
+  tpLibAlloc();
+  if (!gTpSafe) {
+    tpStage(TPS_SDLOG);
+    sdlBegin(gTp.sdLog);
+  }
+  gTpNfcHook = tpOnTag;
+  gTpLastInput = millis();
+  gTpPressDown = digitalRead(TP_ROT_PRESS) == LOW;
+  gTpBootDown = digitalRead(TP_BOOT) == LOW;
+}
+
+// loop(): input, the library list, the screen. Returns true when the board should turn off.
+static bool tpLoop(uint32_t now) {
+  tpTraceService(now);
+  bool input = false;
+  int steps = tpTakeWheelSteps();
+  const bool press = digitalRead(TP_ROT_PRESS) == LOW;
+  const bool boot = digitalRead(TP_BOOT) == LOW;
+  bool pressEdge = false, bootEdge = false;
+  if (press != gTpPressDown && now - gTpPressAt > 30) {
+    gTpPressDown = press; gTpPressAt = now;
+    if (press) pressEdge = true;
+    input = true;
+  }
+  if (boot != gTpBootDown && now - gTpBootAt > 30) {
+    gTpBootDown = boot; gTpBootAt = now;
+    if (boot) bootEdge = true;
+    input = true;
+  }
+  uint8_t keys[16];
+  bool keyDown[16];
+  uint8_t nk = 0;
+  // The interrupt, or the poll: an event the interrupt edge missed would otherwise sit in the
+  // TCA8418's FIFO (its INT stays low, so no new edge) until another key is pressed.
+  const uint32_t pollMs = gTpLit ? 100 : 500;
+  if (gTpKbIrq || now - gTpKbPollAt >= pollMs) {
+    gTpKbIrq = false;
+    gTpKbPollAt = now;
+    for (int i = 0; i < 16; i++) {
+      const uint8_t ev = tpKbEvent();
+      if (!ev) break;
+      input = true;
+      const uint8_t k = (uint8_t)((ev & 0x7F) - 1);
+      if (k >= 40) continue;
+      if (ev & 0x80) { gTpKeyLast = k; gTpKeyLastRaw = ev; }
+      if (nk < sizeof(keys)) { keys[nk] = k; keyDown[nk] = (ev & 0x80) != 0; nk++; }
+    }
+  }
+  if (steps) input = true;
+
+  bool realInput = steps || pressEdge || bootEdge;
+  for (uint8_t i = 0; i < nk; i++) if (keyDown[i]) realInput = true;
+  if (input && !realInput && gTpLit) gTpLastInput = now;  // a release keeps the screen on
+  if (realInput) {
+    gTpLastInput = now;
+    if (!gTpLit) {  // the first touch only lights the screen
+      tpLight(true);
+      steps = 0; pressEdge = false; bootEdge = false; nk = 0;
+    }
+  }
+  if (steps) tpWheel(steps, now);
+  if (pressEdge) tpSelect(now);
+  if (bootEdge) tpBackKey();
+  for (uint8_t i = 0; i < nk; i++) tpKeyEdge(keys[i], keyDown[i], now);
+  tpKeyHoldService(now);
+  tpWifiService(now);
+  tpGlowService(now, gTpLit);
+  tpValidService(now);
+
+  if (gTpOffArmed && now - gTpOffArmedAt >= 5000) { gTpOffArmed = false; gTpDirty = true; }
+  if (gTpLit && gTp.tmoS && now - gTpLastInput >= (uint32_t)gTp.tmoS * 1000) tpLight(false);
+  if (gTpSaveAt && (int32_t)(now - gTpSaveAt) >= 0) { gTpSaveAt = 0; tpSaveSettings(); }
+
+  tpLibService();
+  tpPowerPoll(now);
+  tpNfcService(now);
+  sdlService(now, gEngine.timedJob());
+
+  if (gTpLit && (gTpDirty || now - gTpDrawAt >= 1000)) {
+    gTpDirty = false;
+    gTpDrawAt = now;
+    tpDraw();
+  }
+  if (gTpOffRequest) {
+    gTpOffRequest = false;
+    tpLight(true);
+    tpdClear();
+    tpdLine(5, "          TURNING OFF", TPC_WARN);
+    tpdLine(6, "   BOOT OR WHEEL PRESS TURNS IT ON", TPC_DIM);
+    tpdFlush();
+    return true;
+  }
+  return false;
+}
+
+// loop()'s sleep.
+static uint32_t tpNextMs(uint32_t now) {
+  uint32_t d = tpPowerNextMs(now);
+  if (gTpLit) {
+    const uint32_t draw = now - gTpDrawAt >= 1000 ? 0 : 1000 - (now - gTpDrawAt);
+    if (draw < d) d = draw;
+    if (gTp.tmoS) {
+      const uint32_t off = (uint32_t)gTp.tmoS * 1000, since = now - gTpLastInput;
+      const uint32_t left = since >= off ? 0 : off - since;
+      if (left < d) d = left;
+    }
+  }
+  if (gTpLibBusy || (gTpLib && gDb.state() == DB_READY && gDb.lastSeq() != gTpLibSeq)) d = 0;
+  if (gTpSaveAt) { const int32_t s = (int32_t)(gTpSaveAt - now); const uint32_t u = s > 0 ? (uint32_t)s : 0; if (u < d) d = u; }
+  const uint32_t sd = sdlNextMs(now);
+  if (sd < d) d = sd;
+  if (tpNfcOn() && d > 50) d = 50;
+  if (gTpPressDown || gTpBootDown) { if (d > 50) d = 50; }  // debounce the release
+  {  // the keyboard poll
+    const uint32_t poll = gTpLit ? 100 : 500, since = now - gTpKbPollAt;
+    const uint32_t left = since >= poll ? 0 : poll - since;
+    if (left < d) d = left;
+  }
+  if (gTpKeyDown != 0xFF && !gTpKeyFired) {
+    const uint32_t since = now - gTpKeyDownAt, left = since >= TP_HOLD_MS ? 0 : TP_HOLD_MS - since;
+    if (left < d) d = left;
+  }
+  if ((gTpGlowOn || gTpGlowPendLen) && gTpLit && d > 15) d = 15;
+  if (gTpWifiOn && d > 10) d = 10;
+  if (!gTpValidDone) { const uint32_t left = now >= TP_VALID_MS ? 0 : TP_VALID_MS - now; if (left < d) d = left; }
+  return d;
+}
+
+// Power-off / restart: the SD buffer, the pager settings.
+static void tpBeforeOff() {
+  gTpTrace.stage = TPS_OK;  // turning off or restarting on purpose is not a stopped start
+  tpMarkValid();            // a deliberate off or restart keeps a new image (see verifyRollbackLater)
+  tpWifiStop();
+  sdlFlush(millis(), true);
+  if (gTpSaveAt) { gTpSaveAt = 0; tpSaveSettings(); }
+}
+
+// The pager's off: screen and rails down, then deep sleep until the BOOT button or the wheel press.
+[[noreturn]] static void tpDeepSleep() {
+  tpBeforeOff();
+  if (tpNfcOn()) tpNfcStop();
+  tpBacklight(0);
+  digitalWrite(TP_KB_BL, LOW);
+  tpdSleep();
+  tpLoraSleep();
+  if (gTpXOk) {
+    tpxOut(TPX_KB_EN, false);
+    tpxOut(TPX_SD_EN, false);
+    tpxOut(TPX_NFC_EN, false);
+    tpxOut(TPX_GPS_EN, false);
+  }
+  // Wait for the button that chose POWER OFF to be let go, or it wakes the board at once.
+  const uint32_t start = millis();
+  while ((digitalRead(TP_BOOT) == LOW || digitalRead(TP_ROT_PRESS) == LOW) && millis() - start < 5000) delay(10);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  rtc_gpio_pullup_en(GPIO_NUM_0);
+  rtc_gpio_pulldown_dis(GPIO_NUM_0);
+  rtc_gpio_pullup_en(GPIO_NUM_7);
+  rtc_gpio_pulldown_dis(GPIO_NUM_7);
+  esp_sleep_enable_ext1_wakeup((1ULL << 0) | (1ULL << 7), ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // the pull-ups
+  esp_deep_sleep_start();
+  for (;;) {}
+}
+
+#endif  // MM_TPAGER
