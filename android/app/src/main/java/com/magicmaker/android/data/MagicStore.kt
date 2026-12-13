@@ -859,9 +859,9 @@ class MagicStore(context: Context) {
         return now
     }
 
-    // MARK: - TX view (the library as a grid of favourite tiles, folded groups)
+    // MARK: - TX view (the library as a grid of band-face tiles, folded groups)
 
-    /** The library shows the favourites as a grid of tiles. */
+    /** The library shows as a grid of band-face tiles. */
     fun getTxLibraryGrid(): Boolean = CorePrefs.main.getBoolean(KEY_TX_GRID) ?: false
 
     fun saveTxLibraryGrid(on: Boolean) = CorePrefs.main.putBoolean(KEY_TX_GRID, on)
@@ -1973,7 +1973,7 @@ class MagicStore(context: Context) {
         /** The Lab's numbered sections the user opened / folded (iOS VFDLabKeys.sectionsOpened / sectionsFolded). */
         const val KEY_LAB_OPENED = "vfd_lab_sections_opened"
         const val KEY_LAB_FOLDED = "vfd_lab_sections_folded"
-        /** The TX library shows the favourites as a grid (iOS VFDTxScreen.libraryGridKey). */
+        /** The TX library shows as a grid of band-face tiles (iOS VFDTxScreen.libraryGridKey). */
         const val KEY_TX_GRID = "tx_library_grid"
         /** Folded FAVOURITES / folder groups (iOS VFDTxScreen.collapsedGroupsKey). */
         const val KEY_TX_GROUPS = "tx_collapsed_groups"

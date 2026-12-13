@@ -31,9 +31,9 @@ import java.lang.ref.WeakReference
  * left deletes, swipe right recategorizes, as TxSwipeRow / PacketActionSheet do. The colours
  * named in a row's subtitle get a true-colour swatch before each name; a packet with a playable
  * effect shows it on a small live band face in front of the row instead (VFDRowFace).
- * Between the controls and the library: GRID / LIST and the SEARCH row. GRID shows the favourites
- * as tiles three across (a live band face and the name; tap sends, hold opens the row's menu);
- * SEARCH filters the whole library by label or hex. FAVOURITES and the folders are groups of their
+ * Between the controls and the library: GRID / LIST and the SEARCH row. GRID shows the whole
+ * library as small tiles of just the live band face, as many across as fit (tap sends, hold opens
+ * the row's menu); SEARCH filters the whole library by label or hex. FAVOURITES and the folders are groups of their
  * own above the sections. PLAYLIST opens the show playlist as a page over the controls (also
  * reached from the IMAGINE tab: VFDImagineScreen).
  */
@@ -48,7 +48,7 @@ object VFDTxScreen : VFDScreen {
     const val libraryNoteKey: String = "libraryNote"
     /** The search text (in memory; "" = the whole library). */
     const val searchKey: String = "search"
-    /** Scroll region id of the favourites grid. */
+    /** Scroll region id of the grid. */
     const val gridRegion: String = "grid"
     /** A grid tile's band face, and the gap between tiles. */
     const val tileFace: Int = 29
@@ -805,34 +805,45 @@ object VFDTxScreen : VFDScreen {
         ctx.setScroll(gridRegion, 0)
     }
 
-    /** The favourites of the shown library (the FAVOURITES group), in the library's order. */
-    private fun favouriteRows(st: TxState): List<TxRow> =
-        st.shown.groups.firstOrNull { it.key == favouritesGroup }?.rows ?: emptyList()
+    /** What GRID shows: the whole library (the folders, then the sections the CLASS filter keeps,
+     *  or what the search found), in the list's order, each packet once. The FAVOURITES group is
+     *  left out, so a favourite stays in the section or folder it is in rather than being pulled
+     *  to the top; GRID only changes the layout. Folding does not apply: the grid has no headers. */
+    private fun gridRows(st: TxState): List<TxRow> {
+        val out = ArrayList<TxRow>()
+        val seen = HashSet<String>()
+        for (group in st.shown.groups) {
+            if (group.key == favouritesGroup) continue
+            val section: LivePacketSection? = group.section
+            if (section != null && st.query.isEmpty() && section !in st.visible) continue
+            for (row in group.rows) {
+                if (seen.add("${row.packet.id}-${row.packet.hex}")) out.add(row)
+            }
+        }
+        return out
+    }
 
-    /** GRID: the favourites as tiles three across in their own scroll region, each a live band
-     *  face over its name (a name wider than the tile runs past as a ticker). A tap sends, a hold
-     *  opens the row's menu. Only whole rows of tiles are drawn. Taps "fav:<index>". */
+    /** GRID: the whole library as small tiles packed as many across as fit, in their own scroll
+     *  region. A tile is only the packet's live band face; a packet with no effect the face can
+     *  play shows its name instead (running as a ticker when it is wider than the tile). A tap
+     *  sends, a hold opens the row's menu. Only whole rows of tiles are drawn. Taps "tile:<index>". */
     private fun drawGrid(ctx: VFDContext, ui: VFDUIState, st: TxState, listTop: Int) {
         val fb: VFDFrameBuffer = ctx.fb
         val L: VFDLayout = ctx.L
         val bottom: Int = L.contentBottom
         val viewH: Int = bottom - listTop
         if (viewH <= 0) return
-        val rows: List<TxRow> = favouriteRows(st)
+        val rows: List<TxRow> = gridRows(st)
         if (rows.isEmpty()) {
-            val text: String = if (st.query.isEmpty()) {
-                "NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES"
-            } else {
-                "NO FAVOURITE FOUND — × CLEARS THE SEARCH"
-            }
+            val text: String = if (st.query.isEmpty()) emptyText else "NOTHING FOUND — × CLEARS THE SEARCH"
             drawEmpty(fb, L, listTop, viewH, text)
             return
         }
-        val cols = 3
         val gap: Int = tileGap
         val face: Int = tileFace
+        val cols: Int = maxOf(3, (L.width + gap) / (face + 4 + gap))
         val tileW: Int = (L.width - (cols - 1) * gap) / cols
-        val tileH: Int = 3 + face + 3 + 9 + 2
+        val tileH: Int = 2 + face + 2
         val pitch: Int = tileH + gap
         val lineCount: Int = (rows.size + cols - 1) / cols
         val top: Int = listTop + 2
@@ -854,20 +865,24 @@ object VFDTxScreen : VFDScreen {
             val packet: MagicPacket = row.packet
             val selected: Boolean = packet.id == st.selectedId
             fb.box(x, ty, tileW, tileH, if (selected) VFDInk.highlight else VFDInk.dim)
-            val fx: Int = x + (tileW - face) / 2
-            val fy: Int = ty + 3
-            drawTileFace(fb, fx, fy, VFDRowFace.leds(packet.hex, ctx.time), face)
-            val label: String = VFDW.upper(packet.label)
-            val room: Int = tileW - 6
-            val lw: Int = VFDText.width(label)
-            val ink: Int = if (selected) VFDInk.highlight else VFDInk.text
-            val ly: Int = fy + face + 3
-            if (lw <= room) {
-                fb.text(x + 3 + (room - lw) / 2, ly, label, VFDSize.small, ink)
+            if (VFDRowFace.plays(packet.hex)) {
+                val fx: Int = x + (tileW - face) / 2
+                val fy: Int = ty + 2
+                drawTileFace(fb, fx, fy, VFDRowFace.leds(packet.hex, ctx.time), face)
             } else {
-                VFDRowFace.drawRunningLabel(ctx, fb, x + 3, ly, label, room, ink)
+                // Nothing for the face to play: the name stands in for it.
+                val label: String = VFDW.upper(plainLabel(packet.label))
+                val room: Int = tileW - 4
+                val lw: Int = VFDText.width(label)
+                val ink: Int = if (selected) VFDInk.highlight else VFDInk.text
+                val ly: Int = ty + (tileH - VFDW.line) / 2
+                if (lw <= room) {
+                    fb.text(x + 2 + (room - lw) / 2, ly, label, VFDSize.small, ink)
+                } else {
+                    VFDRowFace.drawRunningLabel(ctx, fb, x + 2, ly, label, room, ink)
+                }
             }
-            VFDW.tap(fb, x, ty, tileW, tileH, "fav:$index", action = {
+            VFDW.tap(fb, x, ty, tileW, tileH, "tile:$index", action = {
                 selectPacket(ctx, ui, packet)
             }, long = {
                 showActions(ctx, ui, packet)
@@ -1264,7 +1279,7 @@ private class TxState(
     val query: String,
     /** Packets the search found (the library's size without a search). */
     val found: Int,
-    /** The favourites grid instead of the list. */
+    /** The grid of band-face tiles instead of the list. */
     val grid: Boolean,
     val layout: TxLayout,
     val selectedId: Long,
