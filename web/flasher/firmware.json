@@ -1,33 +1,33 @@
 {
-  "version": "2.1",
+  "version": "2.2",
   "release": "https://github.com/Coral-coder/Magicmaker-mobile/releases/download/esp32-firmware/",
   "boards": {
     "esp32": {
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
       "size": 711504,
-      "md5": "682948181c924f8d9e23c4d444907c5f",
-      "sha256": "a2dfd5b4df77b21442931a9de00bcb82ac7d173e0a2329db058f5d6ebb7e9826",
+      "md5": "ebbd11403e9664dffaf41fc942510f2c",
+      "sha256": "f132a5fd7cf7e4243f69b77fba034b25d785f6096be7f6c73b337558b8997c20",
       "mergedSize": 777040,
-      "mergedMd5": "4d4a95b8effa893176e0a40e155a1353"
+      "mergedMd5": "8f9148c63c68c9754f3027590f1e55bd"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
       "size": 682064,
-      "md5": "933918120c563c3ad235f7a8038374aa",
-      "sha256": "4e99946e791fcc035d3812c9cf5636b26d292a5c87ea231aae19461a27af5562",
+      "md5": "2712f1ed2073bb9bb4d8f72226fde082",
+      "sha256": "f90fb4147cb81574fc2adb4853475df019492c2e16b4cc23037dd01c8f6ffd59",
       "mergedSize": 747600,
-      "mergedMd5": "02662e6ee95189e13988faf238de2f9e"
+      "mergedMd5": "088b9125b977fe3892e51a85f991fd69"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 774320,
-      "md5": "672b933fbaee6d69c4f11d0227e62c15",
-      "sha256": "4a7709f134d2882c9566ceab211ea34e9bf5862408bd3bc36362fe9fdb509cec",
-      "mergedSize": 839856,
-      "mergedMd5": "4f29e1b848e17ddfe9462aab07594a0a"
+      "size": 1237536,
+      "md5": "3ddad22c337c66be71513d91bd1a5f6c",
+      "sha256": "8461672eb8dcf041ee83a3b73be17847247a3049ec7143600871def6e05fa1a5",
+      "mergedSize": 1303072,
+      "mergedMd5": "3892893357514bb795551caeea56ba74"
     }
   }
 }
