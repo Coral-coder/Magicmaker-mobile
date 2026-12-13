@@ -937,8 +937,18 @@ static void tpDrawHome() {
   hubScanCounts(&heard, &show, nullptr);
   if (hubScanEnabled()) tpdLinef(3, TPC_NORMAL, "SCAN ON  HEARD %lu  NEW %lu", (unsigned long)show, (unsigned long)hubScanLearned());
   else tpdLine(3, "SCAN OFF", TPC_DIM);
-  for (uint8_t i = 0; i < TP_MENU_N && 4 + i < 10; i++) tpListRow((uint8_t)(4 + i), gTpHomeSel == i, TP_MENU[i]);
-  for (uint8_t r = 4 + TP_MENU_N; r < 10; r++) tpdLine(r, "");
+  // Rows 4..9 show six of the menu's entries; the window follows the selection.
+  static const int16_t kRows = 6;
+  static int16_t top = 0;
+  if (gTpHomeSel < top) top = gTpHomeSel;
+  if (gTpHomeSel >= top + kRows) top = (int16_t)(gTpHomeSel - kRows + 1);
+  if (top > TP_MENU_N - kRows) top = TP_MENU_N > kRows ? (int16_t)(TP_MENU_N - kRows) : 0;
+  if (top < 0) top = 0;
+  for (int16_t r = 0; r < kRows; r++) {
+    const int16_t i = (int16_t)(top + r);
+    if (i < TP_MENU_N) tpListRow((uint8_t)(4 + r), gTpHomeSel == i, TP_MENU[i]);
+    else tpdLine((uint8_t)(4 + r), "");
+  }
   tpFooter();
 }
 
