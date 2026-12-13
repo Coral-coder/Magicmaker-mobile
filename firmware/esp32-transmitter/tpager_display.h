@@ -101,6 +101,15 @@ static void tpdLoadTheme(uint8_t i) {
 
 static char gTpdText[TPD_ROWS][TPD_COLS];
 static uint8_t gTpdAttr[TPD_ROWS][TPD_COLS];
+// A small picture over the end of a row: TPD_MINI_N text cells, each one moment of a pattern, drawn
+// as five stripes (the band's LEDs). The library puts one on each line. tpdLine() takes it off.
+static const uint8_t TPD_MINI_N = 10;
+struct TpdMini {
+  bool     on;
+  uint8_t  col;                      // first text column
+  uint16_t c[TPD_MINI_N][5];         // RGB565 per cell and stripe; 0 = the row's background
+};
+static TpdMini gTpdMini[TPD_ROWS];
 static uint32_t gTpdRowSig[TPD_ROWS];  // what each row on the panel shows (hash), 0 = unknown
 static uint16_t* gTpdLine = nullptr;   // 480 x 20 pixels, big-endian RGB565
 static bool gTpdOk = false;
@@ -132,6 +141,7 @@ static void tpdInvalidate() {
 static void tpdClear() {
   memset(gTpdText, ' ', sizeof(gTpdText));
   memset(gTpdAttr, TPC_NORMAL, sizeof(gTpdAttr));
+  memset(gTpdMini, 0, sizeof(gTpdMini));
 }
 
 // Fill a rectangle of the panel (screen coordinates, 480 x 222) with one colour.
@@ -406,6 +416,14 @@ static void tpdLine(uint8_t row, const char* s, uint8_t attr = TPC_NORMAL) {
   for (; s && *s && col < TPD_COLS; s++, col++) gTpdText[row][col] = *s;
   for (; col < TPD_COLS; col++) gTpdText[row][col] = ' ';
   memset(gTpdAttr[row], attr, TPD_COLS);
+  gTpdMini[row].on = false;
+}
+// Puts a mini picture on a row from text column col (TPD_MINI_N cells; the text under it is hidden).
+static void tpdMini(uint8_t row, uint8_t col, const uint16_t c[TPD_MINI_N][5]) {
+  if (row >= TPD_ROWS || col + TPD_MINI_N > TPD_COLS) return;
+  gTpdMini[row].on = true;
+  gTpdMini[row].col = col;
+  memcpy(gTpdMini[row].c, c, sizeof(gTpdMini[row].c));
 }
 static void tpdLinef(uint8_t row, uint8_t attr, const char* fmt, ...) {
   char buf[TPD_COLS + 1];
@@ -428,6 +446,11 @@ static uint32_t tpdRowHash(uint8_t r) {
     h = (h ^ (uint8_t)gTpdText[r][c]) * 16777619u;
     h = (h ^ gTpdAttr[r][c]) * 16777619u;
   }
+  if (gTpdMini[r].on) {
+    h = (h ^ (uint32_t)(0x100 | gTpdMini[r].col)) * 16777619u;
+    const uint8_t* b = (const uint8_t*)gTpdMini[r].c;
+    for (size_t i = 0; i < sizeof(gTpdMini[r].c); i++) h = (h ^ b[i]) * 16777619u;
+  }
   return h ? h : 1;
 }
 
@@ -448,6 +471,23 @@ static void tpdDrawRow(uint8_t r) {
         // glyph columns 0..4 at 2x = x 0..9, one blank pixel column after
         const bool on = x < 10 && (bits >> (x >> 1)) & 1;
         px[x] = on ? fgb : bgb;
+      }
+    }
+  }
+  if (gTpdMini[r].on) {
+    // Stripes 3 px high with a 1 px gap (5 x 3 + 4 = TPD_CH); a dark LED shows the cell's background.
+    const TpdMini& m = gTpdMini[r];
+    for (uint8_t k = 0; k < TPD_MINI_N; k++) {
+      const uint8_t a = gTpdAttr[r][m.col + k] < TPC_COUNT ? gTpdAttr[r][m.col + k] : TPC_NORMAL;
+      const uint16_t bg = TPD_BG[a], bgb = (uint16_t)((bg >> 8) | (bg << 8));
+      const uint16_t x0 = (uint16_t)(m.col + k) * TPD_CW;
+      for (uint8_t y = 0; y < TPD_CH; y++) {
+        const uint8_t s = y / 4;
+        const bool gap = (y % 4) == 3 || s >= 5;
+        uint16_t c = gap ? 0 : m.c[k][s];
+        const uint16_t cb = c ? (uint16_t)((c >> 8) | (c << 8)) : bgb;
+        uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
+        for (uint8_t x = 0; x < TPD_CW; x++) px[x] = cb;
       }
     }
   }

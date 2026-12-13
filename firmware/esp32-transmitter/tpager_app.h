@@ -633,6 +633,11 @@ static int16_t  gTpBackSel = 0, gTpBackTop = 0;  // the list position ACTION ret
 static int16_t  gTpSel = 0, gTpTop = 0;
 static int16_t  gTpHomeSel = 0;
 static char     gTpFilter[17] = "";
+// LIBRARY keeps its line by the packet, not the index: new patterns arrive at the top (newest first),
+// a refresh rebuilds the list, a filter changes it. gTpLibKeyOff: the line's place on the screen.
+static uint8_t  gTpLibKeyLen = 0;
+static uint8_t  gTpLibKey[29];
+static int16_t  gTpLibKeyOff = 0;
 static bool     gTpLit = true;
 static uint32_t gTpLastInput = 0;
 static bool     gTpEditing = false;     // SETTINGS: the wheel changes the value
@@ -695,6 +700,23 @@ static int tpLibView(int16_t i, int* count) {
   return found;
 }
 
+// The filtered-view index of the entry with these bytes; -1 when it is not in the view.
+static int tpLibViewOf(const uint8_t* p, uint8_t len) {
+  int n = 0;
+  for (int k = (int)gTpLibN - 1; k >= 0; k--) {
+    if (!tpMatch(gTpLib[k])) continue;
+    if (gTpLib[k].len == len && memcmp(gTpLib[k].pkt, p, len) == 0) return n;
+    n++;
+  }
+  return -1;
+}
+static void tpLibKeySet(int k, int16_t off) {
+  if (k < 0) { gTpLibKeyLen = 0; return; }
+  gTpLibKeyLen = gTpLib[k].len;
+  memcpy(gTpLibKey, gTpLib[k].pkt, gTpLibKeyLen);
+  gTpLibKeyOff = off;
+}
+
 static const char* tpKindName(uint8_t k) {
   switch (k) {
     case RELAY_KIND_BAND: return "B";
@@ -702,6 +724,79 @@ static const char* tpKindName(uint8_t k) {
     case RELAY_KIND_PING: return "P";
     default: return "?";
   }
+}
+
+// ---- what each library line plays: a mini picture and the vibrate-only mark ---------------------
+// TPD_MINI_N moments of the band's main loop (each the brightest of its three frames), five LEDs
+// each; a wand code is its palette colour. vib: the program ends in a buzz (B1..BB, the band's
+// vibration patterns, the same last-byte rule as the app's Lab); dark: no LED ever lights.
+struct TpMiniCache {
+  uint8_t  len;
+  uint8_t  pkt[29];
+  bool     vib, dark;
+  uint16_t c[TPD_MINI_N][5];
+};
+static const uint8_t TP_MINI_SLOTS = 24;
+static TpMiniCache gTpMini[TP_MINI_SLOTS];
+static uint8_t gTpMiniNext = 0;
+static mb::Timeline gTpMiniTl;  // about 640 bytes: kept off the stack
+
+static const TpMiniCache& tpMiniOf(const uint8_t* p, uint8_t n) {
+  for (uint8_t i = 0; i < TP_MINI_SLOTS; i++) {
+    if (gTpMini[i].len == n && memcmp(gTpMini[i].pkt, p, n) == 0) return gTpMini[i];
+  }
+  TpMiniCache& m = gTpMini[gTpMiniNext];
+  gTpMiniNext = (uint8_t)((gTpMiniNext + 1) % TP_MINI_SLOTS);
+  memset(&m, 0, sizeof(m));
+  m.len = n;
+  memcpy(m.pkt, p, n);
+  m.dark = true;
+  // Stripes top to bottom: top-left, top-right, centre, bottom-right, bottom-left (LED4, 1, 0, 2, 3).
+  static const uint8_t order[5] = {4, 1, 0, 2, 3};
+  const uint8_t* body = nullptr;
+  uint8_t bodyLen = 0;
+  if (relayPacketKind(p, n) == RELAY_KIND_WAND) {
+    const uint8_t idx = p[n - 1] & 0x1F;
+    if (idx < 30) {
+      const char* h = mb::detail::kPaletteHex + idx * 6;
+      const uint16_t c = tpd565((uint8_t)(tpHexNib(h[0]) << 4 | tpHexNib(h[1])), (uint8_t)(tpHexNib(h[2]) << 4 | tpHexNib(h[3])),
+                                (uint8_t)(tpHexNib(h[4]) << 4 | tpHexNib(h[5])));
+      for (uint8_t k = 0; k < TPD_MINI_N; k++)
+        for (uint8_t s = 0; s < 5; s++) m.c[k][s] = c;
+      m.dark = false;
+    }
+  } else if (bandE9Body(p, n, &body, &bodyLen) && bodyLen > 2) {
+    const uint8_t last = body[bodyLen - 1];
+    m.vib = last >= 0xB1 && last <= 0xBB;
+    if (mb::render(body, bodyLen, &gTpMiniTl)) {
+      for (uint8_t k = 0; k < TPD_MINI_N; k++) {
+        int best = -1, bestSum = -1;
+        for (uint8_t f = (uint8_t)(k * 3); f < (uint8_t)(k * 3 + 3) && f < 30; f++) {
+          int sum = 0;
+          for (uint8_t l = 0; l < 5; l++) sum += gTpMiniTl.main[f].leds[l].r + gTpMiniTl.main[f].leds[l].g + gTpMiniTl.main[f].leds[l].b;
+          if (sum > bestSum) { bestSum = sum; best = f; }
+        }
+        for (uint8_t s = 0; s < 5; s++) {
+          const mb::RGB8& l = gTpMiniTl.main[best].leds[order[s]];
+          m.c[k][s] = (l.r | l.g | l.b) ? tpd565(l.r, l.g, l.b) : 0;
+        }
+      }
+      // Dark only when no frame of the whole effect (main loop and fade) lights an LED.
+      for (uint8_t f = 0; f < 30 && m.dark; f++)
+        for (uint8_t l = 0; l < 5; l++) {
+          const mb::RGB8& x = gTpMiniTl.main[f].leds[l];
+          if (x.r | x.g | x.b) { m.dark = false; break; }
+        }
+      for (int f = 0; f < gTpMiniTl.fadeCount && m.dark; f++)
+        for (uint8_t l = 0; l < 5; l++) {
+          const mb::RGB8& x = gTpMiniTl.fade[f].leds[l];
+          if (x.r | x.g | x.b) { m.dark = false; break; }
+        }
+    } else {
+      m.vib = false;  // the band ignores this program: no V
+    }
+  }
+  return m;
 }
 
 static void tpListRow(uint8_t row, bool sel, const char* text) {
@@ -1089,21 +1184,43 @@ static void tpDrawLibrary() {
   snprintf(t, sizeof(t), "LIBRARY %d%s", count, gTpLibBusy ? " ..." : "");
   tpTitle(t);
   if (gTpFilter[0]) { char f[20]; snprintf(f, sizeof(f), " /%s ", gTpFilter); tpdPut(0, 18, f, TPC_TITLE); }
+  // Back on the line it was on, wherever that line is now. While a refresh is still reading the
+  // list in, a line not found yet keeps its key (the index is only a stand-in).
+  bool hold = false;
+  if (gTpLibKeyLen) {
+    const int v = tpLibViewOf(gTpLibKey, gTpLibKeyLen);
+    if (v >= 0) {
+      gTpSel = (int16_t)v;
+      gTpTop = (int16_t)(v - gTpLibKeyOff);
+    } else if (gTpLibBusy) {
+      hold = true;
+    }
+  }
   if (gTpSel >= count) gTpSel = (int16_t)(count > 0 ? count - 1 : 0);
+  if (gTpTop > count - 9) gTpTop = (int16_t)(count - 9);
+  if (gTpTop < 0) gTpTop = 0;
   tpScrollTo(gTpSel, 9);
   for (uint8_t r = 0; r < 9; r++) {
     const int16_t i = (int16_t)(gTpTop + r);
     const int k = i < count ? tpLibView(i, nullptr) : -1;
     if (k < 0) { tpdLine((uint8_t)(1 + r), ""); continue; }
     const TpLib& e = gTpLib[k];
+    const bool sel = i == gTpSel;
+    const TpMiniCache& m = tpMiniOf(e.pkt, e.len);
+    const bool vOnly = m.vib && m.dark;
     char text[TPD_COLS + 1], hex[2 * 29 + 1];
     tpHex(hex, e.pkt, e.len);
-    snprintf(text, sizeof(text), "%s %s", tpKindName(e.kind), e.label[0] ? e.label : (e.desc[0] ? e.desc : hex));
-    tpListRow((uint8_t)(1 + r), i == gTpSel, text);
+    // ">K V LABEL" in 29 columns, one blank, then the mini picture in the last TPD_MINI_N.
+    snprintf(text, sizeof(text), "%s %c %-.25s", tpKindName(e.kind), vOnly ? 'V' : ' ',
+             e.label[0] ? e.label : (e.desc[0] ? e.desc : hex));
+    tpListRow((uint8_t)(1 + r), sel, text);
+    if (vOnly && !sel) tpdPut((uint8_t)(1 + r), 3, "V", TPC_WARN);
+    if (!m.dark) tpdMini((uint8_t)(1 + r), (uint8_t)(TPD_COLS - TPD_MINI_N), m.c);
   }
   if (count == 0) tpdLine(1, gTpLibN ? " NOTHING MATCHES" : " NO PATTERNS YET", TPC_DIM);
   const int k = count > 0 ? tpLibView(gTpSel, nullptr) : -1;
   if (k >= 0) {
+    if (!hold) tpLibKeySet(k, (int16_t)(gTpSel - gTpTop));
     char hex[2 * 29 + 1];
     tpHex(hex, gTpLib[k].pkt, gTpLib[k].len);
     tpdLine(10, hex, TPC_DIM);
@@ -1484,6 +1601,7 @@ static void tpSelect(uint32_t now) {
     case TP_LIBRARY: {
       const int k = tpLibView(gTpSel, nullptr);
       if (k >= 0) {
+        tpLibKeySet(k, (int16_t)(gTpSel - gTpTop));
         tpOpenAction(gTpLib[k].pkt, gTpLib[k].len, gTpLib[k].label[0] ? gTpLib[k].label : "");
       }
       break;
@@ -1550,11 +1668,24 @@ static void tpBackKey() {
   if (gTpEditing) { gTpEditing = false; gTpDirty = true; return; }
   if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
   if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
-  if (gTpPage == TP_LIBRARY && gTpFilter[0]) { gTpFilter[0] = '\0'; gTpSel = 0; gTpDirty = true; return; }
+  // Clearing the search keeps the line that was picked (LIBRARY's draw finds it in the whole list).
+  if (gTpPage == TP_LIBRARY && gTpFilter[0]) { gTpFilter[0] = '\0'; gTpDirty = true; return; }
   if (gTpPage == TP_ACTION) {
     gTpPage = gTpBack;
     gTpSel = gTpBackSel;  // back to the same row (each page's draw clamps it if the list shrank)
     gTpTop = gTpBackTop;
+    // LIBRARY finds its line by the packet in its draw. The heard list moves a packet to the top
+    // each time it is heard again: find it there the same way, at the same place on the screen.
+    if (gTpBack == TP_SCANNER && gTpBackSel >= SC_LIST) {
+      for (uint8_t i = 0; i < gTpHeardN; i++) {
+        if (gTpHeard[i].len == gTpActLen && memcmp(gTpHeard[i].bytes, gTpActPkt, gTpActLen) == 0) {
+          const int16_t off = (int16_t)(gTpBackSel - SC_LIST - gTpBackTop);
+          gTpSel = (int16_t)(SC_LIST + i);
+          gTpTop = (int16_t)(i - off < 0 ? 0 : i - off);
+          break;
+        }
+      }
+    }
     gTpDirty = true;
     return;
   }
@@ -1586,6 +1717,7 @@ static void tpWheel(int steps, uint32_t now) {
   int16_t& sel = gTpPage == TP_HOME ? gTpHomeSel : gTpSel;
   int v = sel + steps;
   sel = (int16_t)(v < 0 ? 0 : (v >= n ? n - 1 : v));
+  if (gTpPage == TP_LIBRARY) gTpLibKeyLen = 0;  // the draw keys the new line
   gTpOffArmed = false;
   gTpDirty = true;
 }
@@ -1609,7 +1741,7 @@ static void tpKey(uint8_t k, uint32_t now) {
       return;
     }
     const size_t n = strlen(gTpFilter);
-    if (gTpPage == TP_LIBRARY && n > 0) { gTpFilter[n - 1] = '\0'; gTpSel = 0; gTpDirty = true; }
+    if (gTpPage == TP_LIBRARY && n > 0) { gTpFilter[n - 1] = '\0'; gTpDirty = true; }  // keeps the line
     else tpBackKey();
     return;
   }
@@ -1621,6 +1753,8 @@ static void tpKey(uint8_t k, uint32_t now) {
     const size_t n = strlen(gTpFilter);
     if (n < sizeof(gTpFilter) - 1) { gTpFilter[n] = (char)toupper(c); gTpFilter[n + 1] = '\0'; }
     gTpSel = 0;
+    gTpTop = 0;
+    gTpLibKeyLen = 0;  // a new search starts at its first match
     gTpDirty = true;
     return;
   }
