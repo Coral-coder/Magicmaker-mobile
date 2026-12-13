@@ -3,7 +3,10 @@ name: MagicBand ESP32-S3 firmware
 # Builds firmware/magicband-esp32s3 (the MagicBand+ light engine on a Seeed Studio XIAO ESP32-S3
 # driving an addressable LED strip) and firmware/magicband-wake-nrf52840 (the optional XIAO
 # nRF52840 wake board that listens at low power while the S3 sleeps), and publishes:
-#   magicband-xiao-esp32s3.bin        merged image, flashed at offset 0x0
+#   magicband-xiao-esp32s3.bin        merged image for the XIAO ESP32-S3 (8 MB flash), offset 0x0
+#   magicband-esp32s3-4mb.bin         merged image for any ESP32-S3 with 4 MB flash or more
+#                                     (generic ESP32-S3 board, 4 MB header and partition table;
+#                                     also runs on the XIAO), offset 0x0
 #   magicband-wake-xiao-nrf52840.uf2  dragged onto the XIAO nRF52840's USB drive
 # First the host tests: the C++ engine must match the band firmware on every effect in
 # ios/BandFrameCheck/vectors.txt.gz, plus the receive rules and strip mapping.
@@ -63,6 +66,44 @@ jobs:
             --build-property "compiler.cpp.extra_flags=-ffp-contract=off" "$SKETCH"
           ls -la build
 
+      - name: Compile (any ESP32-S3, 4 MB flash)
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=4M,PartitionScheme=default,PSRAM=disabled,CDCOnBoot=cdc" \
+            --output-dir build4 --log-level warn \
+            --build-property "compiler.cpp.extra_flags=-ffp-contract=off" "$SKETCH"
+          ls -la build4
+
+      - name: Merge the 4 MB image and check its header and partition table
+        run: |
+          BOOT0=$(find "$HOME/.arduino15/packages/esp32" -name boot_app0.bin | head -1)
+          APP=$(ls build4/*.ino.bin | head -1)
+          BOOT=$(ls build4/*.bootloader.bin | head -1)
+          PART=$(ls build4/*.partitions.bin | head -1)
+          python3 -m esptool --chip esp32s3 merge_bin -o magicband-esp32s3-4mb.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
+          python3 - <<'PY'
+          import struct
+          b = open("magicband-esp32s3-4mb.bin", "rb").read()
+          sizes = {0: "1MB", 1: "2MB", 2: "4MB", 3: "8MB", 4: "16MB"}
+          hdr = sizes.get(b[3] >> 4, "?")
+          ok = len(b) > 100 * 1024 and b[0] == 0xE9 and (b[12] | b[13] << 8) == 9 and hdr == "4MB"
+          print(f"{len(b)} bytes, bootloader header flash size {hdr}")
+          end = 0
+          for i in range(0x8000, 0x8000 + 0xC00, 32):
+              e = b[i:i + 32]
+              if e[:2] != b"\xaa\x50":
+                  break
+              off, size = struct.unpack("<II", e[4:12])
+              label = e[12:28].split(b"\0")[0].decode()
+              end = max(end, off + size)
+              print(f"  {label:10s} 0x{off:06x} +0x{size:06x}")
+          print(f"partitions end at 0x{end:06x} (4 MB = 0x400000)")
+          ok = ok and 0 < end <= 0x400000 and len(b) <= 0x400000
+          print("4 MB image:", "OK" if ok else "BAD")
+          raise SystemExit(0 if ok else 1)
+          PY
+
       - name: Merge into one flashable image (flash at 0x0)
         run: |
           BOOT0=$(find "$HOME/.arduino15/packages/esp32" -name boot_app0.bin | head -1)
@@ -82,7 +123,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: magicband-xiao-esp32s3
-          path: magicband-xiao-esp32s3.bin
+          path: |
+            magicband-xiao-esp32s3.bin
+            magicband-esp32s3-4mb.bin
 
   wake-board:
     runs-on: ubuntu-latest
@@ -145,9 +188,12 @@ jobs:
           prerelease: true
           body: |
             MagicBand+ light engine for a Seeed Studio XIAO ESP32-S3 driving an addressable LED strip.
-            Flash `magicband-xiao-esp32s3.bin` at offset 0x0 (see firmware/magicband-esp32s3/README.md).
+            Flash at offset 0x0 (see firmware/magicband-esp32s3/README.md):
+            `magicband-esp32s3-4mb.bin` on any ESP32-S3 with 4 MB flash or more (works on the XIAO too),
+            `magicband-xiao-esp32s3.bin` on a Seeed XIAO ESP32-S3 (8 MB) only.
             Optional wake board: drag `magicband-wake-xiao-nrf52840.uf2` onto a XIAO nRF52840 (double-tap its reset button first).
             Built from ${{ github.sha }}.
           files: |
             out/magicband-xiao-esp32s3.bin
+            out/magicband-esp32s3-4mb.bin
             out/magicband-wake-xiao-nrf52840.uf2
