@@ -898,9 +898,15 @@ void setup() {
   // Mount the sync library store (LittleFS on the stock 'spiffs' partition, amendment A1). This
   // formats the partition once on the first boot after the 1.x upgrade, before NimBLE starts, so
   // no link or burst is affected. A failed mount leaves the DB DB_FAILED: transmit is unaffected.
+#if MM_TPAGER
+  tpStage(TPS_STORAGE);
+#endif
   const bool fsOk = gStorage.begin();
   gKv.begin();
 
+#if MM_TPAGER
+  tpStage(TPS_BLE);
+#endif
   NimBLEDevice::init(DEVICE_NAME);
   NimBLEDevice::setMTU(247);              // larger packets for firmware updates from the app
   NimBLEDevice::setPower(LINK_POWER);     // default (the link); advertising power is set per advert
@@ -938,6 +944,9 @@ void setup() {
   // ---- Sync hub: library store + node (NimBLE is up, so the RF RNG and the MAC are available) ----
   // The index is sized from the largest free heap block after every other buffer (spec §4.4) and
   // allocated last; on failure it halves down to the floor, then the DB starts DB_FAILED.
+#if MM_TPAGER
+  tpStage(TPS_HUB);
+#endif
   const uint32_t capMax = (MM_HELTEC_V3 || MM_TPAGER) ? HUB_CAP_MAX_S3 : HUB_CAP_MAX_CLASSIC;
   uint32_t cap = hubIndexCap(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), capMax);
   gIndexMem = nullptr;
@@ -989,6 +998,9 @@ void setup() {
   gHub.begin(hc, hp, millis());
   gHubStarted = true;
   hubScanBegin(&gHub, MM_HEARD_HOOK);  // the saved setting (off by default; the pager: on)
+#if MM_TPAGER
+  if (gTpSafe) gHsEnabled = false;     // safe start: no scan this start (the saved setting is kept)
+#endif
   gOtaBeforeRestart = []() {             // flush before the post-update restart
     gHub.flushNow(millis());
 #if MM_TPAGER
@@ -1001,6 +1013,9 @@ void setup() {
 
   gIdleSince = millis();
   advManage(gIdleSince, 0);  // idle, fast (now the heartbeat can carry the SYNC flag)
+#if MM_TPAGER
+  tpStage(TPS_LOOP);
+#endif
 }
 
 void loop() {

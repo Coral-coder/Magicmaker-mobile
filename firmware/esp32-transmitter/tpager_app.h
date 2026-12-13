@@ -102,6 +102,89 @@ struct TpBootInfo {
 };
 static TpBootInfo gTpBoot;
 
+// ---- start trace: which step a reset stopped, kept in RTC memory across resets ----------------
+// Every start step writes its number here first. After a reset that was not a power-on (a crash,
+// a watchdog, a brownout), the number still there names the step that never finished; the screen
+// shows it on the next start. Two such resets in a row: a safe start that skips the charger
+// setup, the crystal check, the SD log and the scanner, until a power-on (the step that crashed is
+// then shown, so it can be fixed). A start counts as good after 10 s in loop().
+enum : uint8_t {
+  TPS_NONE = 0, TPS_RAILS, TPS_SCREEN, TPS_RADIO, TPS_KEYS, TPS_CHARGER, TPS_SETTINGS, TPS_CHIPINFO,
+  TPS_XTAL, TPS_LIBRARY, TPS_SDLOG, TPS_STORAGE, TPS_BLE, TPS_HUB, TPS_LOOP, TPS_OK, TPS_COUNT
+};
+static const char* const TPS_NAME[TPS_COUNT] = {
+  "NONE", "I2C AND POWER RAILS", "SCREEN", "LORA RADIO SLEEP", "KEYBOARD AND WHEEL",
+  "CHARGER AND BATTERY", "SAVED SETTINGS", "FLASH AND PSRAM", "32 KHZ CRYSTAL", "LIBRARY MEMORY",
+  "SD CARD", "LIBRARY STORAGE", "BLUETOOTH", "HUB", "FIRST 10 SECONDS", "OK"};
+static const uint32_t TPS_MAGIC = 0x4D4D5054;  // "MMPT"
+struct TpTrace {
+  uint32_t magic;
+  uint8_t stage;   // the step running now (TPS_OK once the start counted as good)
+  uint8_t fails;   // starts in a row that a reset stopped
+  uint8_t safe;    // this start runs safe
+  uint8_t spare;
+};
+static RTC_NOINIT_ATTR TpTrace gTpTrace;
+static uint8_t gTpLastStage = TPS_NONE;     // the step the last start stopped at (TPS_NONE: it did not stop)
+static esp_reset_reason_t gTpResetReason = ESP_RST_UNKNOWN;
+static bool gTpSafe = false;
+static bool gTpTraceDone = false;
+
+static const char* tpResetName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "POWER ON";
+    case ESP_RST_SW: return "RESTART";
+    case ESP_RST_PANIC: return "CRASH";
+    case ESP_RST_INT_WDT: return "INTERRUPT WATCHDOG";
+    case ESP_RST_TASK_WDT: return "TASK WATCHDOG";
+    case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_DEEPSLEEP: return "WAKE";
+    case ESP_RST_BROWNOUT: return "LOW VOLTAGE";
+    case ESP_RST_EXT: return "RESET PIN";
+    default: return "OTHER";
+  }
+}
+
+static void tpTraceBegin() {
+  gTpResetReason = esp_reset_reason();
+  const bool kept = gTpTrace.magic == TPS_MAGIC && gTpResetReason != ESP_RST_POWERON &&
+                    gTpTrace.stage < TPS_COUNT;
+  if (!kept) {
+    memset(&gTpTrace, 0, sizeof(gTpTrace));
+    gTpTrace.magic = TPS_MAGIC;
+  }
+  const bool stopped = kept && gTpTrace.stage != TPS_NONE && gTpTrace.stage != TPS_OK;
+  gTpLastStage = stopped ? gTpTrace.stage : TPS_NONE;
+  if (stopped) {
+    if (gTpTrace.fails < 250) gTpTrace.fails++;
+  } else if (!(kept && gTpTrace.safe)) {
+    gTpTrace.fails = 0;  // a good start, or a power-on; a good safe start stays safe
+  }
+  gTpSafe = gTpTrace.fails >= 2;
+  gTpTrace.safe = gTpSafe ? 1 : 0;
+  gTpTrace.stage = TPS_NONE;
+  Serial.printf("[pager] start: reset %s, last start %s%s\n", tpResetName(gTpResetReason),
+                stopped ? "stopped at " : "ok", stopped ? TPS_NAME[gTpLastStage] : "");
+}
+
+static void tpStage(uint8_t st) {
+  gTpTrace.stage = st;
+  Serial.printf("[pager] step %u %s\n", (unsigned)st, st < TPS_COUNT ? TPS_NAME[st] : "?");
+  Serial.flush();
+  if (gTpdOk && st < TPS_COUNT) {
+    tpdLinef(9, TPC_DIM, "STARTING: %s", TPS_NAME[st]);
+    tpdFlush();
+  }
+}
+
+// loop(): after 10 s the start counts as good.
+static void tpTraceService(uint32_t now) {
+  if (gTpTraceDone || now < 10000) return;
+  gTpTraceDone = true;
+  gTpTrace.stage = TPS_OK;
+  Serial.println("[pager] start ok");
+}
+
 // The 32.768 kHz crystal on XTAL_32K_P/N (GPIO15/16): start it and time it against the main
 // crystal. No oscillation: the calibration times out and returns 0. Stopped again afterwards
 // (this build keeps the internal RC slow clock; the readout says what the hardware has).
@@ -116,6 +199,8 @@ static void tpCheck32k() {
   const float us = cal / 524288.0f;  // Q13.19 microseconds; 30.52 us at 32.768 kHz
   gTpBoot.xtalCal = cal;
   gTpBoot.xtal32k = (cal != 0 && us > 29.0f && us < 32.0f) ? 1 : 0;
+  Serial.printf("[pager] 32.768 kHz crystal: %s (cal %lu)\n", gTpBoot.xtal32k ? "found" : "not found",
+                (unsigned long)cal);
 }
 
 static void tpReadBootInfo() {
@@ -137,13 +222,10 @@ static void tpReadBootInfo() {
   const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
   gTpBoot.otaOk = !gTpBoot.launcher && run && next && next != run && next->size == run->size &&
                   (run->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 || run->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1);
-  tpCheck32k();
   Serial.printf("[pager] flash JEDEC %06lX: %lu MB detected, %lu MB in the image header\n",
                 (unsigned long)gTpBoot.flashJedec, (unsigned long)(gTpBoot.flashDetected >> 20),
                 (unsigned long)(gTpBoot.flashConfigured >> 20));
   Serial.printf("[pager] PSRAM %lu KB\n", (unsigned long)(gTpBoot.psram >> 10));
-  Serial.printf("[pager] 32.768 kHz crystal: %s (cal %lu)\n", gTpBoot.xtal32k ? "found" : "not found",
-                (unsigned long)gTpBoot.xtalCal);
   Serial.printf("[pager] running %s at 0x%lX, launcher layout %d, BT update %s\n", gTpBoot.runPart,
                 (unsigned long)gTpBoot.runAddr, gTpBoot.launcher ? 1 : 0, gTpBoot.otaOk ? "ok" : "off");
 }
@@ -675,12 +757,16 @@ static void tpDrawSettings() {
 
 static void tpDrawInfo() {
   tpTitle("INFO");
-  tpdLinef(1, TPC_NORMAL, "FIRMWARE %s %s", MM_FW_VERSION, MM_SYNC_BOARD);
+  if (gTpLastStage != TPS_NONE)
+    tpdLinef(1, TPC_BAD, "%sLAST START STOPPED: %s", gTpSafe ? "SAFE. " : "", TPS_NAME[gTpLastStage]);
+  else
+    tpdLinef(1, TPC_NORMAL, "FIRMWARE %s %s", MM_FW_VERSION, MM_SYNC_BOARD);
   tpdLinef(2, TPC_NORMAL, "FLASH %lu MB (JEDEC %06lX) IMAGE %lu MB", (unsigned long)(gTpBoot.flashDetected >> 20),
            (unsigned long)gTpBoot.flashJedec, (unsigned long)(gTpBoot.flashConfigured >> 20));
   tpdLinef(3, TPC_NORMAL, "PSRAM %lu KB  FREE %lu KB", (unsigned long)(gTpBoot.psram >> 10),
            (unsigned long)(ESP.getFreePsram() >> 10));
-  tpdLinef(4, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
+  if (gTpSafe) tpdLine(4, "32.768 KHZ CRYSTAL NOT CHECKED (SAFE)", TPC_DIM);
+  else tpdLinef(4, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
   tpdLinef(5, TPC_NORMAL, "APP %s 0x%lX%s", gTpBoot.runPart, (unsigned long)gTpBoot.runAddr,
            gTpBoot.launcher ? " LAUNCHER" : "");
   const uint8_t* a = NimBLEDevice::getAddress().getNative();
@@ -984,22 +1070,52 @@ static void tpKey(uint8_t k, uint32_t now) {
 // setup(), first: hardware, settings, screen, boot readout.
 static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
   Serial.begin(115200);
-  tpBegin(nullptr);
-  tpLoadSettings(defaults, loopMs);
-  tpdBegin(gTp.flip);
-  tpBacklight(gTp.bl);
+  tpTraceBegin();
+  // The rails first (LilyGoLib's order: the expander before the panel), then the screen, so every
+  // later step is named on it while it runs.
+  tpStage(TPS_RAILS);
+  tpRailsBegin();
+  tpStage(TPS_SCREEN);
+  tpdBegin(false);
+  tpBacklight(10);
   tpdLine(0, "MAGIC MAKER " MM_FW_VERSION " PAGER", TPC_TITLE);
-  tpdLine(2, "CHECKING FLASH, PSRAM AND CRYSTAL...", TPC_DIM);
+  if (gTpLastStage != TPS_NONE) {
+    tpdLinef(1, TPC_BAD, "LAST START STOPPED: %s", TPS_NAME[gTpLastStage]);
+    tpdLinef(2, TPC_BAD, "RESET: %s", tpResetName(gTpResetReason));
+  }
+  if (gTpSafe) {
+    tpdLine(3, "SAFE START: CHARGER SETUP, CRYSTAL", TPC_WARN);
+    tpdLine(4, "CHECK, SD LOG AND SCANNER SKIPPED", TPC_WARN);
+  }
   tpdFlush();
+  tpDevicesBegin(tpStage, gTpSafe);
+  tpStage(TPS_SETTINGS);
+  tpLoadSettings(defaults, loopMs);
+  if (gTp.flip) {
+    tpdSetFlip(true);
+    tpdInvalidate();
+  }
+  tpBacklight(gTp.bl);
+  tpdFlush();
+  tpStage(TPS_CHIPINFO);
   tpReadBootInfo();
-  tpdLinef(2, TPC_NORMAL, "FLASH %lu MB  PSRAM %lu MB", (unsigned long)(gTpBoot.flashDetected >> 20),
+  if (!gTpSafe) {
+    tpStage(TPS_XTAL);
+    tpCheck32k();
+  }
+  tpdLinef(5, TPC_NORMAL, "FLASH %lu MB  PSRAM %lu MB", (unsigned long)(gTpBoot.flashDetected >> 20),
            (unsigned long)(gTpBoot.psram >> 20));
-  tpdLinef(3, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
-  tpdLine(4, gTpBoot.launcher ? "RUNNING UNDER LAUNCHER" : "", TPC_DIM);
-  tpdLine(5, "STARTING HUB...", TPC_DIM);
+  if (gTpSafe) tpdLine(6, "32.768 KHZ CRYSTAL NOT CHECKED", TPC_DIM);
+  else tpdLinef(6, gTpBoot.xtal32k ? TPC_GOOD : TPC_WARN, "32.768 KHZ CRYSTAL %s", gTpBoot.xtal32k ? "FOUND" : "NOT FOUND");
+  tpdLine(7, gTpBoot.launcher ? "RUNNING UNDER LAUNCHER" : "", TPC_DIM);
   tpdFlush();
+  if (gTpLastStage != TPS_NONE) delay(3000);  // time to read why the last start stopped
+  tpStage(TPS_LIBRARY);
   tpLibAlloc();
-  sdlBegin(gTp.sdLog);
+  if (!gTpSafe) {
+    tpStage(TPS_SDLOG);
+    sdlBegin(gTp.sdLog);
+  }
   gTpNfcHook = tpOnTag;
   gTpLastInput = millis();
   gTpPressDown = digitalRead(TP_ROT_PRESS) == LOW;
@@ -1008,6 +1124,7 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
 
 // loop(): input, the library list, the screen. Returns true when the board should turn off.
 static bool tpLoop(uint32_t now) {
+  tpTraceService(now);
   bool input = false;
   int steps = tpTakeWheelSteps();
   const bool press = digitalRead(TP_ROT_PRESS) == LOW;
@@ -1100,6 +1217,7 @@ static uint32_t tpNextMs(uint32_t now) {
 
 // Power-off / restart: the SD buffer, the pager settings.
 static void tpBeforeOff() {
+  gTpTrace.stage = TPS_OK;  // turning off or restarting on purpose is not a stopped start
   sdlFlush(millis(), true);
   if (gTpSaveAt) { gTpSaveAt = 0; tpSaveSettings(); }
 }
