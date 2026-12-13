@@ -160,7 +160,6 @@ static uint8_t tpKbEvent() {
 }
 
 // ---- wheel + buttons (interrupts count and wake loop()) ---------------------------------------
-static void (*gTpWake)() = nullptr;
 static volatile int32_t gTpRotCount = 0;  // quarter steps
 static volatile uint8_t gTpRotState = 0;
 static volatile bool gTpInputIrq = false;
@@ -239,17 +238,16 @@ static void tpPowerRead() {
   }
 }
 
-static void tpPowerBegin() {
+// configure = false (safe start): only find the chips and read them, write nothing.
+static void tpPowerBegin(bool configure) {
   gTpPower.gaugeOk = tpI2cPresent(TP_I2C_GAUGE);
   gTpPower.pmuOk = tpI2cPresent(TP_I2C_PMU);
-  if (gTpPower.pmuOk) {
-    // LilyGoLib's initPMU(): register reset, watchdog off, 4288 mV charge voltage, 704 mA fast charge.
-    tpI2cWrite8(TP_I2C_PMU, 0x14, 0x80);
-    for (int i = 0; i < 20; i++) {
-      const int r = tpI2cRead8(TP_I2C_PMU, 0x14);
-      if (r >= 0 && !(r & 0x80)) break;
-      delay(10);
-    }
+  if (gTpPower.pmuOk && configure) {
+    // LilyGoLib's initPMU() sets the charge voltage and the fast charge current, and nothing else.
+    // 2.1's first pager build also reset the charger's registers (REG14 REG_RST) first; LilyGoLib
+    // does not, and a register reset drops the input current limit the charger picked for the USB
+    // port back to its default, so it is gone. Watchdog off is kept: with it on, the charger resets
+    // its own registers every 40 s.
     int r = tpI2cRead8(TP_I2C_PMU, 0x07);
     if (r >= 0) tpI2cWrite8(TP_I2C_PMU, 0x07, (uint8_t)(r & ~0x30));               // WATCHDOG = off
     r = tpI2cRead8(TP_I2C_PMU, 0x06);
@@ -276,10 +274,11 @@ static bool tpOnUsb() { return gTpPower.vbus; }
 static bool tpCharging() { return gTpPower.chg == 1 || gTpPower.chg == 2; }
 
 // ---- start-up / power-down -------------------------------------------------------------------
-// setup(), first thing after the CPU clock: I2C, the expander's rails, CS lines high, SPI, the
-// unused LoRa radio asleep, the keyboard, the wheel and the battery chips.
-static void tpBegin(void (*wake)()) {
-  gTpWake = wake;
+// setup() brings the pager up in two parts so the screen can come on between them (tpSetup):
+// tpRailsBegin(): backlight off, the SPI chip selects high, I2C, the expander's rails, SPI.
+// tpDevicesBegin(): the unused LoRa radio asleep, the keyboard, the wheel, the battery chips.
+// Each step reports to `stage` first, so a reset during it is named on the next start.
+static void tpRailsBegin() {
   gTpLoopTask = xTaskGetCurrentTaskHandle();
   pinMode(TP_DISP_BL, OUTPUT);
   digitalWrite(TP_DISP_BL, LOW);
@@ -294,25 +293,28 @@ static void tpBegin(void (*wake)()) {
   Wire.begin(TP_SDA, TP_SCL, 400000);
   gTpXOk = tpI2cPresent(TP_I2C_XL9555);
   if (gTpXOk) {
-    tpI2cWrite8(TP_I2C_XL9555, 0x02, 0);
-    tpI2cWrite8(TP_I2C_XL9555, 0x03, 0);
-    // On (LilyGoLib's order): keyboard reset released, LoRa (asleep below), keyboard, GPIO, SD.
-    // Off: GPS, haptics driver, audio amp, NFC (powered only while the reader runs).
-    tpxOut(TPX_KB_RST, true);
-    tpxOut(TPX_LORA_EN, true);
-    tpxOut(TPX_GPS_EN, false);
-    tpxOut(TPX_DRV_EN, false);
-    tpxOut(TPX_AMP_EN, false);
-    tpxOut(TPX_NFC_EN, false);
-    tpxOut(TPX_KB_EN, true);
-    tpxOut(TPX_GPIO_EN, true);
-    tpxOut(TPX_SD_EN, true);
+    // LilyGoLib's order, one pin at a time with 1 ms between: keyboard reset released, LoRa
+    // (asleep below), keyboard, GPIO, SD on. Off: GPS, haptics driver, audio amp, NFC (powered only
+    // while the reader runs).
+    const struct { uint8_t pin; bool on; } rails[] = {
+        {TPX_KB_RST, true}, {TPX_LORA_EN, true}, {TPX_GPS_EN, false}, {TPX_DRV_EN, false},
+        {TPX_AMP_EN, false}, {TPX_NFC_EN, false}, {TPX_KB_EN, true}, {TPX_GPIO_EN, true},
+        {TPX_SD_EN, true}};
+    for (const auto& r : rails) {
+      tpxOut(r.pin, r.on);
+      delay(1);
+    }
     tpxMode(TPX_SD_PULLEN, false);
     tpxMode(TPX_SD_DET, false);
   }
   delay(20);
   SPI.begin(TP_SCK, TP_MISO, TP_MOSI);
+}
+
+static void tpDevicesBegin(void (*stage)(uint8_t), bool safe) {
+  stage(3);  // TPS_RADIO
   tpLoraSleep();
+  stage(4);  // TPS_KEYS
   tpKbBegin();
   pinMode(TP_KB_INT, INPUT_PULLUP);
   attachInterrupt(TP_KB_INT, tpKbIsr, FALLING);
@@ -325,7 +327,8 @@ static void tpBegin(void (*wake)()) {
   attachInterrupt(TP_ROT_B, tpRotIsr, CHANGE);
   attachInterrupt(TP_ROT_PRESS, tpBtnIsr, CHANGE);
   attachInterrupt(TP_BOOT, tpBtnIsr, CHANGE);
-  tpPowerBegin();
+  stage(5);  // TPS_CHARGER
+  tpPowerBegin(!safe);
 }
 
 static void tpNfcPower(bool on) {
