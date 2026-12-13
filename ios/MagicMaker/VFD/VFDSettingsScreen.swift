@@ -648,6 +648,20 @@ extension VFDSettingsScreen {
                                    color: p.radioSleepNoteIsWarning ? VFDInk.highlight : VFDInk.dim)
             }
         }
+        if let on = p.hubScan {
+            let labels: [String] = Esp32PowerCopy.hubScanLabels
+            let current: Int = Esp32PowerCopy.hubScanIndex(on)
+            y = VFDW.options(fb, L, c, y, w, labels, selected: current, label: Esp32PowerCopy.hubScanTitle,
+                             enabled: p.hubScanEnabled, columns: labels.count,
+                             onSelect: { (index: Int) -> Void in
+                                 if index != current {
+                                     ctx.vm.setEsp32HubScan(Esp32PowerCopy.hubScanEnabled(index: index))
+                                 }
+                             })
+            if !p.hubScanNote.isEmpty {
+                y = VFDW.textBlock(fb, L, c, y + 1, w, p.hubScanNote, color: VFDInk.dim)
+            }
+        }
         if !p.note.isEmpty {
             y = VFDW.textBlock(fb, L, c, y + 1, w, p.note, color: p.noteIsWarning ? VFDInk.highlight : VFDInk.dim)
         }

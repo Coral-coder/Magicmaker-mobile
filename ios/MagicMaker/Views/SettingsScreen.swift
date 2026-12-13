@@ -965,6 +965,10 @@ private struct SettingsBoardPowerSection: View {
                 radioSleepBlock(setting: setting, p)
                     .padding(.top, 4)
             }
+            if let on = p.hubScan {
+                hubScanBlock(on: on, p)
+                    .padding(.top, 4)
+            }
             if !p.note.isEmpty {
                 Text(p.note)
                     .font(MMTheme.techLabel())
@@ -1043,6 +1047,55 @@ private struct SettingsBoardPowerSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// HUB SCANNER [ON] [OFF] (firmware 2.1): applies at once, so no confirm.
+    private func hubScanBlock(on: Bool, _ p: Esp32PowerSummary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Esp32PowerCopy.hubScanTitle)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            HStack(spacing: 4) {
+                ForEach(0..<Esp32PowerCopy.hubScanLabels.count, id: \.self) { index in
+                    hubScanChip(index, selected: Esp32PowerCopy.hubScanIndex(on), enabled: p.hubScanEnabled)
+                }
+            }
+            if !p.hubScanNote.isEmpty {
+                Text(p.hubScanNote)
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(MMTheme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func hubScanChip(_ index: Int, selected selectedIndex: Int, enabled: Bool) -> some View {
+        let labels: [String] = Esp32PowerCopy.hubScanLabels
+        let name: String = index < labels.count ? labels[index] : ""
+        let selected: Bool = index == selectedIndex
+        let lineColor: Color = selected ? (enabled ? MMTheme.cyan : MMTheme.cyanDim) : MMTheme.panelLine
+        let textColor: Color = selected ? (enabled ? MMTheme.cyan : MMTheme.cyanDim) : MMTheme.textDim
+        let traits: AccessibilityTraits = selected ? .isSelected : []
+        return Button {
+            if !selected {
+                vm.setEsp32HubScan(Esp32PowerCopy.hubScanEnabled(index: index))
+            }
+        } label: {
+            Text(name)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(lineColor, lineWidth: 0.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityLabel("Hub scanner " + name)
+        .accessibilityAddTraits(traits)
     }
 
     /// The current chip does nothing; the other one asks first (the board restarts to apply it).

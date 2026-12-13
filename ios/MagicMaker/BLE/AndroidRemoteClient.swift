@@ -59,6 +59,11 @@ struct AndroidRemoteStatus: Equatable {
     /// by the board itself (it crashed, or links kept failing, with modem sleep on). Sent only by a
     /// Heltec V3 build with modem sleep and only while the setting is off; a diagnostic like `btSleep`.
     var radioSleep: Int? = nil
+    /// `hubScan` (firmware 2.1 images with the hub scanner): the scanner that adds new MagicBand
+    /// patterns the board hears to the hub library is on. Absent (nil) on images without it.
+    var hubScan: Bool? = nil
+    /// `hubLearned`: new patterns the scanner added to the hub since the board booted (2.1).
+    var hubLearned: Int? = nil
     var keepAwakeHex: String? = nil
     var txLoopHex: String? = nil
     var starlightLoopHex: String? = nil
@@ -111,6 +116,8 @@ struct AndroidRemoteStatus: Equatable {
         s.linkParams = json["conn"] as? [Int]
         s.btModemSleep = json["btSleep"] as? Bool ?? false
         s.radioSleep = json["radioSleep"] as? Int
+        s.hubScan = json["hubScan"] as? Bool
+        s.hubLearned = json["hubLearned"] as? Int
         s.keepAwakeHex = json["keepAwakeHex"] as? String
         s.txLoopHex = json["txLoopHex"] as? String
         s.starlightLoopHex = json["starlightLoopHex"] as? String
