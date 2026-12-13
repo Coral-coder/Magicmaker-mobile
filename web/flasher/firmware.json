@@ -6,28 +6,28 @@
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
       "size": 711504,
-      "md5": "3bd3a838a08d33b530402b0af8e85f56",
-      "sha256": "97a20f1d2135f61486417298309354274a0b56370560fc35f54d55df6840d579",
+      "md5": "682948181c924f8d9e23c4d444907c5f",
+      "sha256": "a2dfd5b4df77b21442931a9de00bcb82ac7d173e0a2329db058f5d6ebb7e9826",
       "mergedSize": 777040,
-      "mergedMd5": "4ad38bb5c08df0c889189d938ac1f191"
+      "mergedMd5": "4d4a95b8effa893176e0a40e155a1353"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
       "size": 682064,
-      "md5": "ac3692286e0da440ea155544f60c2748",
-      "sha256": "f8f88bd25aee5310ffbd64d9ef3c9a0bd0187589c5459672c0155e6d92dfb41e",
+      "md5": "933918120c563c3ad235f7a8038374aa",
+      "sha256": "4e99946e791fcc035d3812c9cf5636b26d292a5c87ea231aae19461a27af5562",
       "mergedSize": 747600,
-      "mergedMd5": "3fda26bc0e4181dbb1f10ccb8f89fa0b"
+      "mergedMd5": "02662e6ee95189e13988faf238de2f9e"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 772864,
-      "md5": "fcb2d71e0263b1f04af7dda47d4db6de",
-      "sha256": "8a1e393ffa5756f7ed9c7836fed3349573c960d65f0cca20ed8a07991c29b2fa",
-      "mergedSize": 838400,
-      "mergedMd5": "03a08846f90172af8b5cfa9476101d1a"
+      "size": 774320,
+      "md5": "672b933fbaee6d69c4f11d0227e62c15",
+      "sha256": "4a7709f134d2882c9566ceab211ea34e9bf5862408bd3bc36362fe9fdb509cec",
+      "mergedSize": 839856,
+      "mergedMd5": "cf446d0211be6e3f59208dde3d97f451"
     }
   }
 }
