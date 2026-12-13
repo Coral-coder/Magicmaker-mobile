@@ -1,13 +1,12 @@
 name: MagicBand ESP32-S3 firmware
 
-# Builds firmware/magicband-esp32s3 (the MagicBand+ light engine on a Seeed Studio XIAO ESP32-S3
-# driving an addressable LED strip) and firmware/magicband-wake-nrf52840 (the optional XIAO
-# nRF52840 wake board that listens at low power while the S3 sleeps), and publishes:
-#   magicband-xiao-esp32s3.bin        merged image for the XIAO ESP32-S3 (8 MB flash), offset 0x0
+# Builds firmware/magicband-esp32s3 (the MagicBand+ light engine on an ESP32-S3 driving an
+# addressable LED strip; PlatformIO, see its platformio.ini) and firmware/magicband-wake-nrf52840
+# (the optional XIAO nRF52840 wake board that listens while the S3 deep sleeps), and publishes:
 #   magicband-esp32s3-4mb.bin         merged image for any ESP32-S3 with 4 MB flash or more
-#                                     (generic ESP32-S3 board, 4 MB header and partition table;
-#                                     also runs on the XIAO), offset 0x0
+#                                     (4 MB header and partition table), offset 0x0
 #   magicband-wake-xiao-nrf52840.uf2  dragged onto the XIAO nRF52840's USB drive
+# (2.1 drops the XIAO 8 MB image; the release step deletes the old one from the release.)
 # First the host tests: the C++ engine must match the band firmware on every effect in
 # ios/BandFrameCheck/vectors.txt.gz, plus the receive rules and strip mapping.
 
@@ -31,57 +30,52 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      ESP32_CORE: "2.0.17"
-      NIMBLE_VER: "1.4.3"
-      NEOPIXEL_VER: "1.12.3"
       ESPTOOL_VER: "4.8.1"
-      FQBN: "esp32:esp32:XIAO_ESP32S3"
-      SKETCH: "firmware/magicband-esp32s3"
+      PROJ: "firmware/magicband-esp32s3"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Host tests (engine vs band firmware vectors, receive rules, strip mapping)
+      - name: Host tests (engine vs band firmware vectors, receive rules, strip mapping, heard store)
         run: make -C firmware/magicband-esp32s3/test/host test
 
-      - name: Install arduino-cli
-        run: |
-          mkdir -p "$HOME/bin"
-          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/bin" sh
-          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Install ESP32 core + libraries + esptool
-        run: |
-          arduino-cli config init --overwrite
-          arduino-cli config set board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core update-index
-          arduino-cli core install "esp32:esp32@${ESP32_CORE}"
-          arduino-cli lib install "NimBLE-Arduino@${NIMBLE_VER}"
-          arduino-cli lib install "Adafruit NeoPixel@${NEOPIXEL_VER}"
-          python3 -m pip install --quiet "esptool==${ESPTOOL_VER}"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/magicband-esp32s3/platformio.ini') }}
 
-      - name: Compile (Seeed Studio XIAO ESP32-S3)
-        run: |
-          # fp-contract=off: the engine's float maths must not be fused (band_engine.h sets it too).
-          arduino-cli compile --fqbn "$FQBN" --output-dir build --log-level warn \
-            --build-property "compiler.cpp.extra_flags=-ffp-contract=off" "$SKETCH"
-          ls -la build
+      - name: Install PlatformIO and esptool
+        run: python3 -m pip install --quiet -U platformio "esptool==${ESPTOOL_VER}"
 
-      - name: Compile (any ESP32-S3, 4 MB flash)
+      - name: Build (any ESP32-S3, 4 MB flash; rebuilds the core's ESP-IDF libraries with light sleep)
+        run: pio run -d "$PROJ"
+
+      - name: Check the rebuilt ESP-IDF settings (light sleep, modem sleep, 32 kHz crystal check)
         run: |
-          arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=4M,PartitionScheme=default,PSRAM=disabled,CDCOnBoot=cdc" \
-            --output-dir build4 --log-level warn \
-            --build-property "compiler.cpp.extra_flags=-ffp-contract=off" "$SKETCH"
-          ls -la build4
+          set -euo pipefail
+          CFG=$(grep -rl --include=sdkconfig.h "CONFIG_PM_ENABLE" "$PROJ/.pio" "$HOME/.platformio/packages" 2>/dev/null | grep -i esp32s3 | head -1 || true)
+          [ -n "$CFG" ] || CFG=$(find "$PROJ/.pio" "$HOME/.platformio/packages" -path '*esp32s3*' -name sdkconfig.h 2>/dev/null | head -1)
+          echo "sdkconfig.h: $CFG"
+          ok=1
+          for k in CONFIG_PM_ENABLE CONFIG_FREERTOS_USE_TICKLESS_IDLE CONFIG_BT_CTRL_MODEM_SLEEP CONFIG_BT_CTRL_LPCLK_SEL_EXT_32K_XTAL \
+                   CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP CONFIG_RTC_CLK_SRC_EXT_CRYS CONFIG_BT_NIMBLE_ENABLED; do
+            if grep -qE "#define $k 1\b" "$CFG"; then echo "  $k on"; else echo "  $k MISSING"; ok=0; fi
+          done
+          if grep -qE "#define CONFIG_BT_NIMBLE_EXT_ADV 1\b" "$CFG"; then echo "  CONFIG_BT_NIMBLE_EXT_ADV on (must be off)"; ok=0; else echo "  CONFIG_BT_NIMBLE_EXT_ADV off"; fi
+          [ "$ok" = 1 ]
 
       - name: Merge the 4 MB image and check its header and partition table
         run: |
-          BOOT0=$(find "$HOME/.arduino15/packages/esp32" -name boot_app0.bin | head -1)
-          APP=$(ls build4/*.ino.bin | head -1)
-          BOOT=$(ls build4/*.bootloader.bin | head -1)
-          PART=$(ls build4/*.partitions.bin | head -1)
+          set -euo pipefail
+          B="$PROJ/.pio/build/esp32s3-4mb"
+          BOOT0=$(find "$HOME/.platformio/packages" -name boot_app0.bin | head -1)
+          ls -la "$B"/*.bin "$BOOT0"
           python3 -m esptool --chip esp32s3 merge_bin -o magicband-esp32s3-4mb.bin \
             --flash_mode dio --flash_freq 80m --flash_size 4MB \
-            0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
+            0x0 "$B/bootloader.bin" 0x8000 "$B/partitions.bin" 0xe000 "$BOOT0" 0x10000 "$B/firmware.bin"
           python3 - <<'PY'
           import struct
           b = open("magicband-esp32s3-4mb.bin", "rb").read()
@@ -104,28 +98,10 @@ jobs:
           raise SystemExit(0 if ok else 1)
           PY
 
-      - name: Merge into one flashable image (flash at 0x0)
-        run: |
-          BOOT0=$(find "$HOME/.arduino15/packages/esp32" -name boot_app0.bin | head -1)
-          APP=$(ls build/*.ino.bin | head -1)
-          BOOT=$(ls build/*.bootloader.bin | head -1)
-          PART=$(ls build/*.partitions.bin | head -1)
-          python3 -m esptool --chip esp32s3 merge_bin -o magicband-xiao-esp32s3.bin \
-            --flash_mode dio --flash_freq 80m --flash_size 8MB \
-            0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
-          python3 - <<'PY'
-          b = open("magicband-xiao-esp32s3.bin", "rb").read()
-          ok = len(b) > 100 * 1024 and b[0] == 0xE9 and (b[12] | b[13] << 8) == 9 and b[0x8000:0x8002] == b"\xaa\x50"
-          print(f"{len(b)} bytes, ESP32-S3 bootloader at 0x0 + partition table at 0x8000: {'OK' if ok else 'BAD'}")
-          raise SystemExit(0 if ok else 1)
-          PY
-
       - uses: actions/upload-artifact@v4
         with:
-          name: magicband-xiao-esp32s3
-          path: |
-            magicband-xiao-esp32s3.bin
-            magicband-esp32s3-4mb.bin
+          name: magicband-esp32s3-4mb
+          path: magicband-esp32s3-4mb.bin
 
   wake-board:
     runs-on: ubuntu-latest
@@ -178,22 +154,28 @@ jobs:
           path: out
           merge-multiple: true
 
+      - name: Delete the retired XIAO 8 MB image from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/magicband-esp32s3" \
+                 --jq '.assets[] | select(.name == "magicband-xiao-esp32s3.bin") | .id' 2>/dev/null || true)
+          if [ -n "$id" ]; then gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/$id"; echo "deleted"; else echo "none"; fi
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: magicband-esp32s3
           target_commitish: ${{ github.sha }}
-          name: MagicBand on a strip (XIAO ESP32-S3)
+          name: MagicBand on a strip (ESP32-S3, 4 MB)
           make_latest: false
           prerelease: true
           body: |
-            MagicBand+ light engine for a Seeed Studio XIAO ESP32-S3 driving an addressable LED strip.
-            Flash at offset 0x0 (see firmware/magicband-esp32s3/README.md):
-            `magicband-esp32s3-4mb.bin` on any ESP32-S3 with 4 MB flash or more (works on the XIAO too),
-            `magicband-xiao-esp32s3.bin` on a Seeed XIAO ESP32-S3 (8 MB) only.
+            MagicBand+ light engine for an ESP32-S3 driving an addressable LED strip.
+            Flash `magicband-esp32s3-4mb.bin` at offset 0x0 on any ESP32-S3 with 4 MB flash or more
+            (see firmware/magicband-esp32s3/README.md).
             Optional wake board: drag `magicband-wake-xiao-nrf52840.uf2` onto a XIAO nRF52840 (double-tap its reset button first).
             Built from ${{ github.sha }}.
           files: |
-            out/magicband-xiao-esp32s3.bin
             out/magicband-esp32s3-4mb.bin
             out/magicband-wake-xiao-nrf52840.uf2

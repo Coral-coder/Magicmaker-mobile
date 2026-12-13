@@ -19,4 +19,4 @@ struct CmdLine {
 };
 
 // What a console command did (here so Arduino's generated prototypes can name it).
-enum CmdResult { CMD_BAD, CMD_DONE, CMD_SAVED, CMD_RESTART, CMD_SLEEP };
+enum CmdResult { CMD_BAD, CMD_DONE, CMD_SAVED, CMD_RESTART, CMD_SLEEP, CMD_ANSWER };

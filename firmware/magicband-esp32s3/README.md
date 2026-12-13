@@ -1,6 +1,6 @@
-# MagicBand on a strip (Seeed Studio XIAO ESP32-S3)
+# MagicBand on a strip (ESP32-S3, 4 MB flash or more), firmware 2.1
 
-Turns a XIAO ESP32-S3 and an addressable LED strip into a MagicBand+. It listens for the same
+Turns an ESP32-S3 board and an addressable LED strip into a MagicBand+. It listens for the same
 Bluetooth broadcasts a band does and plays the band's own light animation, spread over the strip.
 
 This is the band firmware's light engine, not the transmitter (`../esp32-transmitter` sends
@@ -20,23 +20,24 @@ band on all 8,241 firmware-checked effects in `ios/BandFrameCheck/vectors.txt.gz
 
 ## Wiring
 
-| Strip | XIAO ESP32-S3 |
+| Strip | ESP32-S3 board |
 |---|---|
-| DIN (data) | D0 (GPIO1), changeable with `pin` |
+| DIN (data) | GPIO1, changeable with `pin` |
 | GND | GND, shared with the strip's power supply |
-| 5V | its own 5 V supply for long strips (not the XIAO's 5V pin) |
+| 5V | its own 5 V supply for long strips (not the board's 5V pin) |
 
 WS2812B / SK6812 style strips (one data wire). A long strip needs its own power supply sized for
 it; set `ma` to what that supply can give so bright effects are dimmed to fit.
 
 ## Flashing
 
-Download `magicband-xiao-esp32s3.bin` from the `magicband-esp32s3` release and write it at
-offset **0x0**:
+Download `magicband-esp32s3-4mb.bin` from the `magicband-esp32s3` release (or use the web
+flasher on the Pages site) and write it at offset **0x0**. 2.1 has one image, for any ESP32-S3
+with 4 MB flash or more; the old XIAO 8 MB image is gone.
 
 - Browser (Chrome or Edge): https://espressif.github.io/esptool-js/ , Connect, address `0x0`,
   pick the file, Program.
-- Command line: `python -m esptool --chip esp32s3 write_flash 0x0 magicband-xiao-esp32s3.bin`
+- Command line: `python -m esptool --chip esp32s3 write_flash 0x0 magicband-esp32s3-4mb.bin`
 
 If the board won't connect, hold BOOT, tap RESET, release BOOT, and try again.
 
@@ -99,7 +100,9 @@ https://espressif.github.io/esptool-js/ Console). Type `help` for the list.
 | `order 0 1 2 3 4` | band LED shown on each equal segment of the strip | 0 1 2 3 4 |
 | `green true` / `green band` | colours as meant, or the band's raw drive values | true |
 | `gate on/off`, `rssi-offset N` | range gate, and dB added to the board's signal reading | on, 0 |
-| `sleep off/button/timed/nrf` | sleep mode (next section) | off |
+| `sleep off/listen/button/timed/nrf` | sleep mode (next section); switching into or out of `listen` restarts | off |
+| `learn on\|off` | keep MagicBand patterns heard over the air that aren't stored yet (up to 32) | off |
+| `heard`, `heard N`, `heard clear` | list the kept patterns (count to the app, list on serial), read one, clear them | |
 | `idle N` | seconds awake after the last effect, link or command (10-3600) | 60 |
 | `every N`, `listen N` | timed mode: wake every N s, listen N s | 10, 2 |
 | `wake N/none`, `wake-level high/low` | wake pin (GPIO 1-9) and the level that wakes | none, high |
@@ -118,19 +121,37 @@ only one job. Band LEDs: 0 is the centre core, 1 to 4 are the corners clockwise 
 
 ## Sleep
 
-What the ESP32-S3 can and can't do, from Espressif's ESP32-S3 datasheet: its radio draws up to
-93 mA while receiving Bluetooth, and deep sleep is about 7-8 uA. Light sleep (240 uA) with
-Bluetooth kept alive needs a power-management build of the Bluetooth stack that this Arduino
-core (esp32 2.0.17) doesn't offer. So the S3 alone has no cheap way to keep listening: it either
-listens at full radio current or sleeps deaf. These figures are the datasheet's; nothing here has
-been measured on the board yet.
+From Espressif's ESP32-S3 datasheet: its radio draws up to 93 mA while receiving Bluetooth, and
+deep sleep is about 7-8 uA. Deep sleep is deaf. 2.1 adds `listen`, which keeps Bluetooth on and
+lets the chip light sleep between radio events, so it still hears packets and plays them.
 
 | Mode | Asleep | Wakes on | Misses |
 |---|---|---|---|
 | `off` | never | | nothing; uses the most power |
+| `listen` | light sleep whenever nothing is happening | any packet, the app, the button | whatever falls between its scan windows |
 | `button` | after `idle` s quiet | wake pin pulled low (button to GND; `wake-level low`) | everything while asleep |
 | `timed` | after `idle` s quiet | every `every` s, listens `listen` s | effects that start and end while it sleeps |
 | `nrf` | after `idle` s quiet | the wake board (`wake-level high`) | nothing the wake board hears |
+
+`listen` in detail:
+
+- It scans passively 30 ms out of every 150 ms (in the other modes it scans 100 ms out of every
+  128). That window is a choice made here; it has not been checked against how often park
+  transmitters repeat a packet.
+- At start it checks for a 32.768 kHz crystal. With one, Bluetooth keeps time on it. Without one
+  (most boards), ESP-IDF switches the chip to its internal oscillator and Bluetooth to the main
+  40 MHz crystal, which stays powered in light sleep. That uses more power than the crystal but
+  still sleeps. The boot report and the settings (`xtal`, `btclk`, `lsleep`) say which it found.
+- It stays awake while an effect plays, while a default look is showing (the strip needs the
+  chip awake to animate it), while the app is linked, while the button is held, while USB is
+  plugged in, and for 2 s after anything happens. Between effects it turns the strip data line
+  off and, if fitted, the strip power switch.
+- With `learn on`, every MagicBand pattern it hears that isn't already kept is stored (up to 32,
+  oldest dropped first, saved to flash at most every 30 s). The app reads them from the strip
+  page and adds the new ones to the library.
+
+None of this has been measured or run on a board yet: the current draw, the crystal check and
+how many park packets the scan window catches are all untested.
 
 It never sleeps while an effect plays, while the app is linked, or while the wake pin is active.
 Before sleeping it blanks the strip, holds the data pin low and turns the power switch off.
@@ -157,8 +178,11 @@ nRF52840's reset button so it shows up as a USB drive, and drag the file onto it
 
 ## Building and tests
 
-`make -C test/host test` runs the engine against the band firmware vectors, the receive rules and
-the strip mapping. GitHub Actions (`.github/workflows/magicband-esp32s3.yml`) runs those, compiles
-with esp32 core 2.0.17, NimBLE-Arduino 1.4.3 and Adafruit NeoPixel 1.12.3 for
-`esp32:esp32:XIAO_ESP32S3`, compiles the wake board with Seeed's nRF52 core for
-`Seeeduino:nrf52:xiaonRF52840`, and publishes both images.
+`make -C test/host test` runs the engine against the band firmware vectors, the receive rules,
+the strip mapping, the heard-pattern filter and the heard store. The firmware builds with
+PlatformIO (`pio run` in this folder) on pioarduino 61.04.00 (Arduino core 4.0.0, ESP-IDF 6.1.1),
+which rebuilds the ESP-IDF libraries with the settings in `platformio.ini` (power management,
+tickless idle, Bluetooth modem sleep, the 32 kHz crystal check). The Bluetooth code uses ESP-IDF's
+own NimBLE directly. GitHub Actions (`.github/workflows/magicband-esp32s3.yml`) runs the tests,
+builds, checks those settings made it into the build, merges the 4 MB image, compiles the wake
+board with Seeed's nRF52 core for `Seeeduino:nrf52:xiaonRF52840`, and publishes both images.
