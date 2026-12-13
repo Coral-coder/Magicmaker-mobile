@@ -332,10 +332,13 @@ jobs:
             ios/MagicMaker/Sync/SyncEvents.swift \
             ios/MagicMaker/Sync/SyncFrames.swift \
             ios/MagicMaker/Sync/SyncLedger.swift \
+            ios/MagicMaker/Sync/SyncLinkChannel.swift \
             ios/MagicMaker/Sync/SyncMessages.swift \
+            ios/MagicMaker/Sync/SyncNode.swift \
             ios/MagicMaker/Sync/SyncRecord.swift \
             ios/MagicMaker/Sync/SyncRouting.swift \
             ios/MagicMaker/Sync/SyncSession.swift \
+            ios/MagicMaker/Sync/SyncStateJSON.swift \
             ios/MagicMaker/Sync/SyncText.swift \
             ios/SyncCheck/main.swift 2>&1 | tee /tmp/sync-compile.log
           then
