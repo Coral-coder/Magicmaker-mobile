@@ -1,13 +1,13 @@
 {
   "name": "MagicMaker ESP32 transmitter",
-  "version": "2.3",
+  "version": "2.4",
   "new_install_improv_wait_time": 0,
   "builds": [
     {
       "chipFamily": "ESP32",
       "parts": [
         {
-          "path": "magicmaker-esp32.bin?v=c29847c1d516",
+          "path": "magicmaker-esp32.bin?v=10ca42ec3729",
           "offset": 0
         }
       ]
@@ -16,7 +16,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "magicmaker-heltec-v3.bin?v=6c95c12df0d8",
+          "path": "magicmaker-heltec-v3.bin?v=bc1031dbd7fb",
           "offset": 0
         }
       ]
