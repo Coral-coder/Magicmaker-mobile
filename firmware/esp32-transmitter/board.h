@@ -27,7 +27,7 @@
 #endif
 
 // Shown on the OLED's DEVICE page and in STATUS ("fw"). Bump it when the firmware's behaviour changes.
-#define MM_FW_VERSION "2.4"
+#define MM_FW_VERSION "2.5"
 // Relay protocol version in STATUS ("proto"). 2: chip-side keep-awake / loops / settings, full
 // STATUS object (the app treats a STATUS without "running" as firmware before 1.2).
 // 3: power_off, set_low_cutoff, cutMv / batLow, conn / btSleep diagnostics.

@@ -17,7 +17,7 @@
 // hears (band_engine.h, the app's band engine); the rest of the screen keeps the theme's colours.
 // Updates: Bluetooth from the app (ota.h, SETTINGS > BT UPDATE) or Wi-Fi from a browser
 // (SETTINGS > WIFI UPDATE: the pager's own access point and upload page). A new image must start
-// and run TP_VALID_MS before it is kept; one that stops first is rolled back by the bootloader.
+// and reach loop() before it is kept; one that stops in its start is rolled back by the bootloader.
 #pragma once
 
 #if MM_TPAGER
@@ -314,13 +314,13 @@ static void tpReadBootInfo() {
 // The 2.0.17 core's bootloader has app rollback on (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). A new
 // image from the Bluetooth or Wi-Fi update starts as "pending verify"; the core would mark it good
 // at once in initArduino(). Returning true here leaves that to tpValidService(): the image is kept
-// after TP_VALID_MS of running (or a deliberate power-off / restart). If it resets before then, the
-// bootloader starts the previous image again. Under the M5 Launcher (a "test" app partition) the
+// as soon as its start is done and loop() runs (screen, radio, Bluetooth and hub all started). A
+// start that resets before that goes back to the previous image. (2.4 waited 20 s: a RST press in
+// those 20 s rolled a good update back.) Under the M5 Launcher (a "test" app partition) the
 // core's own behaviour is kept, so the Launcher's layout is never rolled back by us.
 extern "C" bool verifyRollbackLater() {
   return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_TEST, nullptr) == nullptr;
 }
-static const uint32_t TP_VALID_MS = 20000;
 static bool gTpValidDone = false;
 static bool tpPendingVerify() {
   const esp_partition_t* run = esp_ota_get_running_partition();
@@ -336,7 +336,8 @@ static void tpMarkValid() {
   }
 }
 static void tpValidService(uint32_t now) {
-  if (!gTpValidDone && now >= TP_VALID_MS) tpMarkValid();
+  (void)now;
+  if (!gTpValidDone) tpMarkValid();
 }
 
 // ---- commands (the same parser as the phone's CMD writes) ---------------------------------------
@@ -755,7 +756,7 @@ static const char* tpProgName() {
 // the full image (magicmaker-tpager.bin; its app part from 0x10000 is used). The image must carry
 // this board's "MMFW:<version>:tpager" marker; Update checks the image format and esp_ota_end()
 // its appended SHA-256 and chip. Then the pager restarts into it, and the new image has to run
-// TP_VALID_MS before it is kept (otherwise the bootloader goes back to this one).
+// as far as loop() before it is kept (otherwise the bootloader goes back to this one).
 static WebServer* gTpWeb = nullptr;
 static bool       gTpWifiOn = false;
 static uint32_t   gTpWifiAt = 0;          // last activity (start, a request, upload progress)
@@ -1872,7 +1873,6 @@ static uint32_t tpNextMs(uint32_t now) {
   }
   if ((gTpGlowOn || gTpGlowPendLen) && gTpLit && d > 15) d = 15;
   if (gTpWifiOn && d > 10) d = 10;
-  if (!gTpValidDone) { const uint32_t left = now >= TP_VALID_MS ? 0 : TP_VALID_MS - now; if (left < d) d = left; }
   return d;
 }
 
