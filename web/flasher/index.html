@@ -201,6 +201,8 @@
       <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
       <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
     </esp-web-install-button>
+    <p><button id="tpager-run" class="btn" type="button">Start the pager</button> <span id="tpager-run-msg"></span></p>
+    <p class="after">Clears the S3's "waiting for download" flag, which the installer leaves set, and restarts the pager into the firmware. Use it after Install.</p>
     <p class="after">At start the pager shows the flash and PSRAM it found and whether it has a 32.768&nbsp;kHz crystal. It advertises as <code>MM_ESP</code>, like the other transmitters.</p>
   </section>
 
@@ -396,6 +398,45 @@
       })
       .catch(function () { /* keep the static text; flashing still works */ });
   })();
+</script>
+<script type="module">
+  // ESP Web Tools 10.4.0 (esptool-js 0.6.0) resets the S3 with RTS only and never clears
+  // RTC_CNTL_OPTION1_REG bit 0 (FORCE_DOWNLOAD_BOOT). The ROM doesn't clear it either, so every
+  // reset lands in "waiting for download". esptool (Python) clears it in its S3 hard_reset.
+  import { ESPLoader, Transport } from "./vendor/esptool-js-0.6.0.js";
+  const RTC_CNTL_OPTION1_REG = 0x6000812C;
+  const btn = document.getElementById("tpager-run");
+  const msg = document.getElementById("tpager-run-msg");
+  const say = (t) => { msg.textContent = t; };
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  btn?.addEventListener("click", async () => {
+    if (!("serial" in navigator)) { say("This browser can't open USB serial ports."); return; }
+    let transport;
+    btn.disabled = true;
+    try {
+      const port = await navigator.serial.requestPort();
+      transport = new Transport(port);
+      const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200,
+        terminal: { clean() {}, writeLine() {}, write() {} } });
+      say("Connecting...");
+      const chip = await loader.main();
+      if (!/ESP32-S3/.test(chip)) { say("That port is a " + chip + ", not the pager."); return; }
+      await loader.writeReg(RTC_CNTL_OPTION1_REG, 0, 0x1);
+      const left = await loader.readReg(RTC_CNTL_OPTION1_REG);
+      if (left & 0x1) { say("The flag didn't clear."); return; }
+      await transport.setDTR(false);
+      await transport.setRTS(true);
+      await nap(200);
+      await transport.setRTS(false);
+      await nap(200);
+      say("Flag cleared, restarting into the firmware.");
+    } catch (e) {
+      say(e && e.message ? e.message : String(e));
+    } finally {
+      try { await transport?.disconnect(); } catch (_) {}
+      btn.disabled = false;
+    }
+  });
 </script>
 </body>
 </html>
