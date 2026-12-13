@@ -87,6 +87,10 @@ final class StripSettingsClient: NSObject, ObservableObject {
     private var pageOpen: Bool = false
     /// The command written last, waiting for its answer.
     private var inFlight: String = ""
+    /// Patterns the strip heard and kept (firmware 2.1 `learn on`), read one at a time with `heard N`.
+    @Published private(set) var heardRead: [(hex: String, rssi: Int)] = []
+    @Published private(set) var heardReading: Bool = false
+    private var heardWanted: Int = 0
 
     private var central: CBCentralManager?
     private var advertiser: CBPeripheralManager?
@@ -197,6 +201,16 @@ final class StripSettingsClient: NSObject, ObservableObject {
         pump()
     }
 
+    /// Queues `heard 0` to `heard count-1`; the answers collect in `heardRead`.
+    func readHeard(count: Int) {
+        guard count > 0, !heardReading else { return }
+        heardRead = []
+        heardWanted = count
+        heardReading = true
+        for i in 0..<count { queue.append("heard \(i)") }
+        pump()
+    }
+
     func refresh() {
         guard let peripheral, let settingsChar else { return }
         peripheral.readValue(for: settingsChar)
@@ -250,6 +264,8 @@ final class StripSettingsClient: NSObject, ObservableObject {
     }
 
     private func resetLink() {
+        heardReading = false
+        heardWanted = 0
         peripheral = nil
         settingsChar = nil
         commandChar = nil
@@ -279,6 +295,21 @@ final class StripSettingsClient: NSObject, ObservableObject {
         let sent = inFlight
         inFlight = ""
         if sent.hasPrefix("packet "), text == "ok" {
+            pump()
+            return
+        }
+        if heardReading, sent.hasPrefix("heard "), sent != "heard clear" {
+            // "ok heard <rssi> <hex>"
+            let parts = text.split(separator: " ")
+            if parts.count == 4, parts[0] == "ok", parts[1] == "heard", let rssi = Int(parts[2]) {
+                heardRead.append((hex: String(parts[3]), rssi: rssi))
+            }
+            heardWanted -= 1
+            if heardWanted <= 0 || !queue.contains(where: { $0.hasPrefix("heard ") }) {
+                heardReading = false
+                heardWanted = 0
+                replyText = ""
+            }
             pump()
             return
         }

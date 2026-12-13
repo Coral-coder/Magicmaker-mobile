@@ -50,6 +50,9 @@ struct SettingsStripSection: View {
 struct StripSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var client = StripSettingsClient.shared
+    @EnvironmentObject private var store: MagicStore
+    @State private var heardResult: String = ""
+    @State private var confirmHeardClear: Bool = false
 
     @State private var nameText: String = ""
     @State private var ledsText: String = ""
@@ -66,7 +69,7 @@ struct StripSettingsView: View {
 
     private static let colourOrders: [String] = ["grb", "rgb", "brg", "bgr", "rbg", "gbr", "grbw", "rgbw"]
     private static let sleepModes: [(key: String, label: String)] = [
-        ("off", "OFF"), ("button", "BUTTON"), ("timed", "TIMED"), ("nrf", "nRF BOARD"),
+        ("off", "OFF"), ("listen", "LISTEN"), ("button", "BUTTON"), ("timed", "TIMED"), ("nrf", "nRF BOARD"),
     ]
 
     var body: some View {
@@ -83,6 +86,7 @@ struct StripSettingsView: View {
                     stripBlock
                     colourBlock
                     sleepBlock
+                    if hasListenFirmware { heardBlock }
                     pinsBlock
                     actionsBlock
                 }
@@ -93,6 +97,15 @@ struct StripSettingsView: View {
         .onAppear { client.start() }
         .onDisappear { client.stop() }
         .onChange(of: client.values) { _, _ in loadFields() }
+        .onChange(of: client.heardReading) { _, reading in
+            if !reading { importHeard() }
+        }
+        .alert("CLEAR HEARD PATTERNS?", isPresented: $confirmHeardClear) {
+            Button("CLEAR", role: .destructive) { client.send("heard clear") }
+            Button("CANCEL", role: .cancel) { }
+        } message: {
+            Text("The strip forgets the patterns it kept. Ones already added to the library stay there.")
+        }
         .alert("SLEEP NOW?", isPresented: $confirmSleep) {
             Button("SLEEP") { client.send("sleep-now") }
             Button("CANCEL", role: .cancel) { }
@@ -334,14 +347,18 @@ struct StripSettingsView: View {
     private var sleepBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             sectionTitle("SLEEP")
-            chipGrid(Self.sleepModes.map { ($0.key, $0.label) }, selected: client.string("sleep"), columns: 4) { key in
+            chipGrid(sleepModesShown.map { ($0.key, $0.label) }, selected: client.string("sleep"),
+                     columns: hasListenFirmware ? 5 : 4) { key in
                 client.send("sleep " + key)
             }
             Text(sleepNote)
                 .font(MMTheme.techLabel())
                 .foregroundStyle(sleepNoteIsWarning ? MMTheme.amber : MMTheme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
-            if client.string("sleep") != "off" {
+            if client.string("sleep") == "listen" {
+                valueRow("32 kHz CRYSTAL", listenClockText)
+            }
+            if client.string("sleep") != "off" && client.string("sleep") != "listen" {
                 fieldRow("AWAKE AFTER LAST EFFECT (s)", text: $idleText, keyboard: .numberPad, note: "10 to 3600.") {
                     client.send("idle " + idleText)
                 }
@@ -357,8 +374,25 @@ struct StripSettingsView: View {
         }
     }
 
+    /// Firmware 2.1 and later report the learn switch and can light sleep while listening.
+    private var hasListenFirmware: Bool { client.values["learn"] != nil }
+
+    private var sleepModesShown: [(key: String, label: String)] {
+        hasListenFirmware ? Self.sleepModes : Self.sleepModes.filter { $0.key != "listen" }
+    }
+
+    private var listenClockText: String {
+        let xtal = client.string("xtal")
+        let sleeping = client.string("lsleep") == "on"
+        var text = xtal == "yes" ? "FOUND" : (xtal == "no" ? "NOT FOUND, USING THE MAIN CRYSTAL" : "UNKNOWN")
+        if !sleeping { text += "  ·  LIGHT SLEEP OFF" }
+        return text
+    }
+
     private var sleepNote: String {
         switch client.string("sleep") {
+        case "listen":
+            return "Keeps hearing and playing park patterns, light sleeping between them. Switching to or from this mode restarts the strip. A default look or USB power keeps it awake."
         case "button":
             return "Deep sleep when quiet. A button from the wake pin to GND wakes it. Effects sent while it sleeps are missed."
         case "timed":
@@ -373,6 +407,51 @@ struct StripSettingsView: View {
     private var sleepNoteIsWarning: Bool {
         let mode = client.string("sleep")
         return (mode == "button" || mode == "nrf") && (client.int("wake") ?? -1) < 0
+    }
+
+    private var heardBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionTitle("HEARD PATTERNS")
+            toggleRow("LEARN NEW PATTERNS", isOn: client.flag("learn", on: "on"),
+                      note: "Keeps MagicBand patterns the strip hears that it hasn't kept yet, up to 32, oldest dropped first.") { on in
+                client.send(on ? "learn on" : "learn off")
+            }
+            let count = client.int("heard") ?? 0
+            valueRow("KEPT ON THE STRIP", "\(count)")
+            HStack(spacing: 4) {
+                actionChip(client.heardReading ? "READING \(client.heardRead.count)/\(count)" : "ADD TO LIBRARY") {
+                    heardResult = ""
+                    client.readHeard(count: count)
+                }
+                .disabled(count == 0 || client.heardReading)
+                .opacity(count == 0 || client.heardReading ? 0.5 : 1)
+                actionChip("CLEAR") { confirmHeardClear = true }
+                    .disabled(count == 0 || client.heardReading)
+                    .opacity(count == 0 || client.heardReading ? 0.5 : 1)
+            }
+            if !heardResult.isEmpty {
+                Text(heardResult)
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(MMTheme.cyan)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func importHeard() {
+        let read = client.heardRead
+        guard !read.isEmpty else { return }
+        var added = 0
+        var known = 0
+        for entry in read {
+            if let event = store.processHeardPacket(hex: entry.hex, rssi: entry.rssi, persistToSession: false) {
+                if event.added { added += 1 } else { known += 1 }
+            }
+        }
+        let skipped = read.count - added - known
+        var text = "\(added) NEW IN THE LIBRARY, \(known) ALREADY THERE"
+        if skipped > 0 { text += ", \(skipped) NOT KEPT" }
+        heardResult = text
     }
 
     private var pinsBlock: some View {
@@ -407,8 +486,8 @@ struct StripSettingsView: View {
             HStack(spacing: 4) {
                 actionChip("BLINK") { client.send("blink") }
                 actionChip("SLEEP NOW") { confirmSleep = true }
-                    .disabled(client.string("sleep") == "off")
-                    .opacity(client.string("sleep") == "off" ? 0.5 : 1)
+                    .disabled(client.string("sleep") == "off" || client.string("sleep") == "listen")
+                    .opacity(client.string("sleep") == "off" || client.string("sleep") == "listen" ? 0.5 : 1)
                 actionChip("RESTART") { client.send("reboot") }
             }
         }
