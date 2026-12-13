@@ -89,7 +89,11 @@ jobs:
           import json, os, sys
           d = "web/flasher"
           ok = True
-          for name in ("manifest.json", "strip-manifest.json"):
+          # manifest-tpager.json (T-LoRa Pager) arrives with the first esp32-firmware run on main.
+          names = ["manifest.json", "strip-manifest.json"]
+          if os.path.isfile(os.path.join(d, "manifest-tpager.json")):
+              names.append("manifest-tpager.json")
+          for name in names:
               m = json.load(open(os.path.join(d, name)))
               for b in m["builds"]:
                   for p in b["parts"]:

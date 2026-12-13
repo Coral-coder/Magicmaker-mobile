@@ -61,8 +61,15 @@ static void mmReleaseSleepHolds() {
 #endif
 }
 
+#if MM_TPAGER
+[[noreturn]] static void tpDeepSleep();  // tpager_app.h: rails down, wakes on BOOT or the wheel press
+#endif
+
 // Deepest state software can reach. Only RST (EN) starts the board again: power-on reset.
 [[noreturn]] static void mmDeepSleepForever() {
+#if MM_TPAGER
+  tpDeepSleep();
+#endif
 #if MM_HELTEC_V3
   screenPowerOff();                    // display off, Wire.end, SDA/SCL inputs, OLED RST low, Vext HIGH
   loraSleep();                         // reset + SetSleep(cold) again: surely asleep, NSS ends HIGH
@@ -92,7 +99,7 @@ static void mmReleaseSleepHolds() {
   }
   gpio_deep_sleep_hold_en();           // 35/36 keep their level; IDF isolates 37, 43, 44, 33-48 at entry
 #else
-  digitalWrite(MM_STATUS_LED_PIN, LOW);
+  if (MM_STATUS_LED_PIN >= 0) digitalWrite(MM_STATUS_LED_PIN, LOW);
 #if defined(CONFIG_IDF_TARGET_ESP32)
   rtc_gpio_isolate(GPIO_NUM_12);       // IDF's own deep-sleep advice (WROVER pull-up on MTDI)
 #endif

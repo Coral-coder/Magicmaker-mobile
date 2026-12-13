@@ -162,6 +162,7 @@
     <p class="lede">Put MagicMaker firmware on a board straight from this page. Nothing to install. Pick the section for your board: each button only writes its own firmware.</p>
     <div class="meta">
       <a href="#transmitter">Transmitter (ESP32, Heltec V3)</a>
+      <a href="#tpager">T-LoRa Pager</a>
       <a href="#strip">Light strip (ESP32-S3)</a>
       <a href="#wake">Wake board (XIAO nRF52840)</a>
     </div>
@@ -186,8 +187,21 @@
         <a href="https://coral-coder.github.io/Magicmaker-mobile/flasher/">coral-coder.github.io/Magicmaker-mobile/flasher</a>.
       </div>
     </esp-web-install-button>
-    <p class="after"><strong>The ESP32-S3 choice here is the Heltec V3 image, for a Heltec V3 only</strong> (8&nbsp;MB). Any other ESP32-S3 board belongs in the light strip section below.</p>
+    <p class="after"><strong>The ESP32-S3 choice here is the Heltec V3 image, for a Heltec V3 only</strong> (8&nbsp;MB). The T-LoRa Pager has its own button below; any other ESP32-S3 board belongs in the light strip section.</p>
     <p class="after">When it finishes, the board restarts and advertises as <code>MM_ESP</code>. In the MagicMaker app, choose the <strong>ESP32 transmitter</strong> backend and it links by itself. On a Heltec the screen stays dark until you press <strong>PRG</strong>. Don't use this button for the light strip's ESP32-S3: it would get the Heltec image.</p>
+  </section>
+
+  <section class="card" id="tpager" aria-labelledby="tpager-h">
+    <p class="eyebrow">Transmitter with a screen</p>
+    <h2 id="tpager-h">LilyGO T-LoRa Pager</h2>
+    <p><span class="badge" id="tpager-version">Latest firmware</span></p>
+    <p>The standard T-LoRa Pager (ESP32-S3, 16&nbsp;MB flash, 8&nbsp;MB PSRAM). This erases the whole pager, including the M5 Launcher and anything installed with it. To keep the Launcher, install <a id="tpager-app-link" href="magicmaker-tpager-app.bin" download>magicmaker-tpager-app.bin</a> from its SD card menu instead.</p>
+    <esp-web-install-button id="install-tpager" manifest="manifest-tpager.json">
+      <button slot="activate" class="btn" type="button">Connect: T-LoRa Pager</button>
+      <div slot="unsupported" class="notice">This browser can't open USB serial ports. Use <strong>Chrome</strong> or <strong>Edge</strong> on a computer.</div>
+      <div slot="not-allowed" class="notice">Flashing only works on a secure (https) page.</div>
+    </esp-web-install-button>
+    <p class="after">At start the pager shows the flash and PSRAM it found and whether it has a 32.768&nbsp;kHz crystal. It advertises as <code>MM_ESP</code>, like the other transmitters.</p>
   </section>
 
   <section class="card" id="strip" aria-labelledby="strip-h">
@@ -288,6 +302,18 @@
             <td class="num" id="strip-size">&ndash;</td>
             <td class="col-md5"><code class="md5" id="strip-md5">&ndash;</code></td>
           </tr>
+          <tr data-board="tpager">
+            <td><strong>T-LoRa Pager</strong><span class="sub">LilyGO &middot; ESP32-S3 &middot; 16&nbsp;MB</span></td>
+            <td><a class="img" href="magicmaker-tpager.bin" download>magicmaker-tpager.bin</a></td>
+            <td class="num size">&ndash;</td>
+            <td class="col-md5"><code class="md5">&ndash;</code></td>
+          </tr>
+          <tr>
+            <td><strong>T-LoRa Pager, M5 Launcher</strong><span class="sub">app only &middot; install from the SD card</span></td>
+            <td><a class="img" id="tpager-app-file" href="magicmaker-tpager-app.bin" download>magicmaker-tpager-app.bin</a></td>
+            <td class="num" id="tpager-app-size">&ndash;</td>
+            <td class="col-md5"><code class="md5" id="tpager-app-md5">&ndash;</code></td>
+          </tr>
           <tr data-board="heltec-v3">
             <td><strong>Heltec V3</strong><span class="sub">WiFi LoRa 32 V3 &middot; ESP32-S3 &middot; 8&nbsp;MB</span></td>
             <td><a class="img" href="magicmaker-heltec-v3.bin" download>magicmaker-heltec-v3.bin</a></td>
@@ -314,6 +340,7 @@
     var button = document.getElementById("install");
     button.setAttribute("manifest", "manifest.json?t=" + Date.now());
     document.getElementById("install-strip").setAttribute("manifest", "strip-manifest.json?t=" + Date.now());
+    document.getElementById("install-tpager").setAttribute("manifest", "manifest-tpager.json?t=" + Date.now());
 
     fetch("strip.json", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
@@ -337,9 +364,18 @@
       .then(function (fw) {
         if (fw && typeof fw.version === "string") {
           document.getElementById("fw-version").textContent = "Firmware " + fw.version;
+          document.getElementById("tpager-version").textContent = "Firmware " + fw.version;
           document.title = "MagicMaker Flasher";
         }
         var boards = (fw && fw.boards) || {};
+        var tp = boards.tpager;
+        if (tp && typeof tp.app === "string" && typeof tp.md5 === "string") {
+          var href = tp.app + "?v=" + tp.md5.slice(0, 12);
+          document.getElementById("tpager-app-file").setAttribute("href", href);
+          document.getElementById("tpager-app-link").setAttribute("href", href);
+          document.getElementById("tpager-app-size").textContent = kb(tp.size);
+          document.getElementById("tpager-app-md5").textContent = tp.md5;
+        }
         Object.keys(boards).forEach(function (id) {
           var b = boards[id];
           var row = document.querySelector('tr[data-board="' + id + '"]');

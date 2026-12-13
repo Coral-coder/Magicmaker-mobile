@@ -40,11 +40,12 @@ struct Parsed {
   RelayReply r;
 };
 
-Parsed cmd(const std::string& json, bool hasBattery = true, bool hasRadioSleep = true) {
+Parsed cmd(const std::string& json, bool hasBattery = true, bool hasRadioSleep = true, bool hasHubScan = true) {
   RelayShadow sh;
   std::memset(&sh, 0, sizeof(sh));
   sh.hasBattery = hasBattery;
   sh.hasRadioSleep = hasRadioSleep;
+  sh.hasHubScan = hasHubScan;
   Parsed p;
   p.queued = relayParseCommand(json.data(), json.size(), sh, p.c, p.r);
   return p;
@@ -171,6 +172,7 @@ RelaySnapshot idleSnapshot() {
   s.batPct = -1;
   s.runMin = -1;
   s.cutMv = -1;
+  s.hubScan = -1;
   return s;
 }
 
@@ -750,6 +752,49 @@ void testSyncStatusFormat() {
   CHECK_MSG(wv["ok"].asBool() && wv["sync"]["full"].asInt() == 1, std::string(buf, n));
 }
 
+// ---- set_hub_scan (2.1) -------------------------------------------------------------------------
+void testHubScan() {
+  for (const char* name : {"set_hub_scan", "hub_scan", "Set_Hub_Scan"}) {
+    const std::string n(name);
+    Parsed p = cmd("{\"action\":\"" + n + "\",\"enabled\":false}");
+    CHECK_MSG(p.queued && p.r.ok && p.c.type == RELAY_CMD_SET_HUB_SCAN && !p.c.en, n);
+    p = cmd("{\"action\":\"" + n + "\",\"enabled\":true}");
+    CHECK_MSG(p.queued && p.r.ok && p.c.type == RELAY_CMD_SET_HUB_SCAN && p.c.en, n);
+  }
+  for (const char* v : {"", ",\"enabled\":1", ",\"enabled\":\"yes\"", ",\"on\":true"}) {
+    const std::string json = std::string("{\"action\":\"set_hub_scan\"") + v + "}";
+    CHECK_MSG(isError(cmd(json), "bad enabled"), json);
+  }
+  CHECK(isError(cmd("{\"action\":\"set_hub_scan\",\"enabled\":true}", true, true, false), "unsupported"));
+  // The old "the chip never scans" action is unchanged.
+  CHECK(cmd("{\"action\":\"set_scan\",\"enabled\":true}").c.type != RELAY_CMD_SET_HUB_SCAN);
+
+  // STATUS: no keys without a scanner; both keys with one.
+  RelaySnapshot s = idleSnapshot();
+  std::string j = status(s, okReply(), noLink());
+  CHECK_MSG(!parsed(j).has("hubScan") && !parsed(j).has("hubLearned"), j);
+  s.hubScan = 1;
+  s.hubLearned = 7;
+  j = status(s, okReply(), noLink());
+  CHECK_MSG(parsed(j)["hubScan"].asBool() && parsed(j)["hubLearned"].asInt() == 7, j);
+  s.hubScan = 0;
+  j = status(s, okReply(), noLink());
+  CHECK_MSG(!parsed(j)["hubScan"].asBool() && parsed(j).has("hubLearned"), j);
+  // The engine leaves the keys to the sketch.
+  RelayEngine e;
+  RelaySettings set;
+  std::memset(&set, 0, sizeof(set));
+  set.wakeMs = 520;
+  set.cmdMs = 4000;
+  set.starMs = 500;
+  set.pingMs = 2000;
+  set.powerLevel = 3;
+  e.begin(set, 3000);
+  RelaySnapshot es;
+  e.snapshot(es);
+  CHECK(es.hubScan < 0);
+}
+
 int main() {
   testPowerOff();
   testSetCutoff();
@@ -764,6 +809,7 @@ int main() {
   testStatusLimits();
   testSyncActions();
   testSyncStatusFormat();
+  testHubScan();
   if (g_failures) {
     std::fprintf(stderr, "test_relay: %d of %d checks FAILED\n", g_failures, g_checks);
     return 1;

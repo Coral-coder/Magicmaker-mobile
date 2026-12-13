@@ -33,9 +33,11 @@ include $(HERE)hub_node.mk
 
 all: $(BUILD)/test_sync $(BUILD)/cxx11_smoke $(BUILD)/test_relay \
      $(BUILD)/test_hub_db $(BUILD)/hub_db_smoke11 \
-     $(BUILD)/test_hub_node $(BUILD)/test_hub_replay $(BUILD)/hub_node_smoke11
+     $(BUILD)/test_hub_node $(BUILD)/test_hub_replay $(BUILD)/hub_node_smoke11 \
+     $(BUILD)/test_heard_filter
 
 test: all
+	$(BUILD)/test_heard_filter
 	$(BUILD)/cxx11_smoke
 	$(BUILD)/test_sync $(SYNC_DIR)
 	$(BUILD)/test_relay
@@ -65,6 +67,9 @@ $(BUILD)/cxx11_smoke: $(HERE)cxx11_smoke.cc $(HEADERS) | $(BUILD)
 
 $(BUILD)/test_relay: $(HERE)test_relay.cc $(HERE)json_mini.hpp $(RELAY_HEADERS) | $(BUILD)
 	$(CXX) $(CXXFLAGS_17) -o $@ $(HERE)test_relay.cc
+
+$(BUILD)/test_heard_filter: $(HERE)test_heard_filter.cc $(HERE)../../heard_filter.h | $(BUILD)
+	$(CXX) $(CXXFLAGS_17) -o $@ $(HERE)test_heard_filter.cc
 
 $(BUILD):
 	mkdir -p $(BUILD)

@@ -13,15 +13,21 @@
 
 #include <Arduino.h>
 
-#if defined(MM_BOARD_HELTEC_V3) || defined(WIFI_LoRa_32_V3) || \
-    defined(ARDUINO_heltec_wifi_32_lora_V3) || defined(ARDUINO_heltec_wifi_lora_32_V3)
+// LilyGO T-LoRa Pager (ESP32-S3, 16 MB flash, 8 MB PSRAM): built from the generic esp32s3 board
+// with -DMM_TPAGER=1 (CI). Screen, keyboard, wheel, SD card and NFC reader (tpager_*.h).
+#ifndef MM_TPAGER
+#define MM_TPAGER 0
+#endif
+
+#if !MM_TPAGER && (defined(MM_BOARD_HELTEC_V3) || defined(WIFI_LoRa_32_V3) || \
+    defined(ARDUINO_heltec_wifi_32_lora_V3) || defined(ARDUINO_heltec_wifi_lora_32_V3))
 #define MM_HELTEC_V3 1
 #else
 #define MM_HELTEC_V3 0
 #endif
 
 // Shown on the OLED's DEVICE page and in STATUS ("fw"). Bump it when the firmware's behaviour changes.
-#define MM_FW_VERSION "2.0"
+#define MM_FW_VERSION "2.1"
 // Relay protocol version in STATUS ("proto"). 2: chip-side keep-awake / loops / settings, full
 // STATUS object (the app treats a STATUS without "running" as firmware before 1.2).
 // 3: power_off, set_low_cutoff, cutMv / batLow, conn / btSleep diagnostics.
@@ -50,13 +56,26 @@
 
 // The board name in the SYNC HELLO / heartbeat version string (the OTA marker's names, so
 // "2.0 heltec-v3" / "2.0 esp32"). MM_BOARD_LABEL is the human-readable STATUS / screen label.
-#if MM_HELTEC_V3
+#if MM_TPAGER
+#define MM_SYNC_BOARD "tpager"
+#elif MM_HELTEC_V3
 #define MM_SYNC_BOARD "heltec-v3"
 #else
 #define MM_SYNC_BOARD "esp32"
 #endif
 
-#if !MM_HELTEC_V3
+// The 2.1 hub scanner's setting when none is saved (NVS "mm"/"hubScan"): on for the pager, off
+// for the transmitters.
+#ifndef MM_HUB_SCAN_DEFAULT
+#define MM_HUB_SCAN_DEFAULT (MM_TPAGER ? 1 : 0)
+#endif
+
+#if MM_TPAGER
+#define MM_BOARD_LABEL "T-PAGER"
+#define MM_STATUS_LED_PIN -1  // no LED: the screen shows the state
+#endif
+
+#if !MM_HELTEC_V3 && !MM_TPAGER
 #define MM_BOARD_LABEL "ESP32"
 // Status LED: the board's LED_BUILTIN, else GPIO2 (most DevKits).
 #if defined(LED_BUILTIN)
