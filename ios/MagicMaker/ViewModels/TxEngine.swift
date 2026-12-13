@@ -112,6 +112,12 @@ final class TxEngine: ObservableObject {
     var relayTakesNewestSend: () -> Bool = { false }
     /// Hands a loop change to that relay; `hex` is nil when no packet is picked.
     var relayLoopChanged: ((_ loop: RelayLoop, _ enabled: Bool, _ hex: String?, _ label: String, _ intervalMs: Int) -> Void)?
+    /// One step of a playlist handed to the relay: a packet, its label, and the time (ms) the relay
+    /// holds it before the next, counted from the end of its burst.
+    struct RelayPlaylistStep { let hex: String; let label: String; let stepMs: Int }
+    /// Hands the whole playlist to the relay (the ESP32 cycles it itself, so it keeps going when the
+    /// phone sleeps). `steps` is empty when disabling.
+    var relayPlaylistChanged: ((_ enabled: Bool, _ loop: Bool, _ steps: [RelayPlaylistStep]) -> Void)?
     /// Label the relay reported for a loop packet this iPhone does not have.
     private var relayTxLabel: String? = nil
     private var relayWandLabel: String? = nil
@@ -216,6 +222,10 @@ final class TxEngine: ObservableObject {
     func setPlaylistLoop(_ on: Bool) {
         playlistLoop = on
         UserDefaults.standard.set(on, forKey: "tx_playlist_loop")
+        // A relay playlist already running takes the new loop setting at once.
+        if playlistEnabled && relayRunsLoops() {
+            relayPlaylistChanged?(true, playlistLoop, relayPlaylistSteps())
+        }
     }
 
     /// An entry's time in ms, counted from the moment it is sent: its seconds, or the effect's
@@ -225,6 +235,17 @@ final class TxEngine: ObservableObject {
         let length: Int = TxEngine.effectLengthMs(entry.hex)
         if length > 0 { return TxEngine.clampInterval(length + 150) }
         return TxEngine.clampInterval(EffectPlaylist.defaultSeconds * 1000)
+    }
+
+    /// The playlist as relay steps (for the ESP32 to cycle itself). Each step's time is the entry's
+    /// own time; the chip holds it that long after its burst, so each step runs about one burst
+    /// longer than on the phone, which does not stop the loop from keeping its pace while asleep.
+    private func relayPlaylistSteps() -> [RelayPlaylistStep] {
+        store.playlist().prefix(EffectPlaylist.limit).compactMap { (entry: PlaylistEntry) -> RelayPlaylistStep? in
+            let hex: String = HexUtils.canonicalHex(entry.hex)
+            if hex.isEmpty { return nil }
+            return RelayPlaylistStep(hex: hex, label: entry.label, stepMs: playlistGapMs(entry))
+        }
     }
 
     @Published private(set) var replayActive: Bool = false
@@ -890,6 +911,30 @@ final class TxEngine: ObservableObject {
         }
     }
 
+    /// The relay's own report of its playlist (ESP32 status): reflects the switch, the step playing
+    /// and the loop flag so the UI is right after a relaunch or a change from another phone. The
+    /// chip holds the authoritative step list (this iPhone pushed it), so none is rebuilt here.
+    func adoptRelayPlaylist(on: Bool, index: Int, label: String, loop: Bool) {
+        guard relayRunsLoops() else { return }
+        var changed: Bool = false
+        if playlistEnabled != on { playlistEnabled = on; changed = true }
+        if on {
+            if index >= 0 && playlistIndex != index { playlistIndex = index; changed = true }
+            if !label.isEmpty && playlistLabel != label { playlistLabel = label; changed = true }
+            if playlistLoop != loop {
+                playlistLoop = loop
+                UserDefaults.standard.set(loop, forKey: "tx_playlist_loop")
+                changed = true
+            }
+        } else if playlistIndex != -1 {
+            playlistIndex = -1
+            changed = true
+        }
+        if !changed { return }
+        refreshLoopLabels()
+        refreshIdleTimer()
+    }
+
     /// The selected relay now runs the loops (switched to the ESP32): a loop running on this
     /// iPhone stops its own timer and is handed over, or switches off when it has no packet.
     func handOverLoopsToRelay() {
@@ -915,6 +960,20 @@ final class TxEngine: ObservableObject {
                 starlightLoopEnabled = false
             }
         }
+        if playlistEnabled {
+            stopPlaylistSchedule()
+            playlistClock.generation += 1
+            playlistClock.jobPending = false
+            purgeQueued(.playlist)
+            let steps: [RelayPlaylistStep] = relayPlaylistSteps()
+            if steps.isEmpty {
+                playlistEnabled = false
+            } else {
+                if playlistIndex != 0 { playlistIndex = 0 }
+                if playlistLabel != steps[0].label { playlistLabel = steps[0].label }
+                relayPlaylistChanged?(true, playlistLoop, steps)
+            }
+        }
         savePrefs()
         refreshLoopLabels()
         refreshIdleTimer()
@@ -925,6 +984,8 @@ final class TxEngine: ObservableObject {
     func clearRelayLoops() {
         if txLoopEnabled { txLoopEnabled = false }
         if starlightLoopEnabled { starlightLoopEnabled = false }
+        if playlistEnabled { playlistEnabled = false }
+        if playlistIndex != -1 { playlistIndex = -1 }
         relayTxLabel = nil
         relayWandLabel = nil
         savePrefs()
@@ -942,6 +1003,9 @@ final class TxEngine: ObservableObject {
             startStarlightLoop()
         } else if txLoopEnabled {
             startTxLoop()
+        } else if playlistEnabled {
+            // The playlist was cycling on the relay: this iPhone times it from here on.
+            startPlaylist(at: max(0, playlistIndex))
         }
         savePrefs()
         refreshLoopLabels()
@@ -1074,6 +1138,13 @@ final class TxEngine: ObservableObject {
             if store.playlist().isEmpty {
                 status = "Playlist is empty"
                 stopPlaylist()
+            } else if relayRunsLoops() {
+                // The relay cycles the playlist itself; start no timer here. The chip always begins
+                // at the first step, so startAt is not honoured on the relay.
+                stopStarlightLoop()
+                stopTxLoop()
+                stopRandomShow()
+                startRelayPlaylist()
             } else {
                 stopStarlightLoop()
                 stopTxLoop()
@@ -1088,6 +1159,24 @@ final class TxEngine: ObservableObject {
         refreshIdleTimer()
     }
 
+    /// Hands the whole playlist to the relay and shows the first step; the ESP32 does the timing.
+    private func startRelayPlaylist() {
+        stopPlaylistSchedule()  // no phone timer runs the relay playlist
+        let steps: [RelayPlaylistStep] = relayPlaylistSteps()
+        if steps.isEmpty {
+            status = "Playlist is empty"
+            stopPlaylist()
+            return
+        }
+        if !playlistEnabled { playlistEnabled = true }
+        if playlistIndex != 0 { playlistIndex = 0 }
+        if playlistLabel != steps[0].label { playlistLabel = steps[0].label }
+        playlistClock.generation += 1
+        playlistClock.jobPending = false
+        purgeQueued(.playlist)
+        relayPlaylistChanged?(true, playlistLoop, steps)
+    }
+
     private func startPlaylist(at index: Int) {
         stopPlaylistSchedule()
         if !playlistEnabled { playlistEnabled = true }
@@ -1100,12 +1189,17 @@ final class TxEngine: ObservableObject {
     }
 
     private func stopPlaylist() {
+        let wasOn: Bool = playlistEnabled
         if playlistEnabled { playlistEnabled = false }
         if playlistIndex != -1 { playlistIndex = -1 }
         playlistClock.generation += 1
         playlistClock.jobPending = false
         purgeQueued(.playlist)
         stopPlaylistSchedule()
+        // The show, stop-all and the loops end the relay's playlist too.
+        if wasOn && relayRunsLoops() {
+            relayPlaylistChanged?(false, playlistLoop, [])
+        }
     }
 
     private func stopPlaylistSchedule() {

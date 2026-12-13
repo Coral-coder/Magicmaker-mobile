@@ -336,7 +336,8 @@ struct TransmitRouter {
     static func standingHexes(
         keepAwake: Bool, keepAwakeHex: String?,
         txLoop: Bool, txLoopHex: String?,
-        wandLoop: Bool, wandLoopHex: String?
+        wandLoop: Bool, wandLoopHex: String?,
+        playlist: Bool = false, playlistHex: String? = nil
     ) -> [String] {
         var out: [String] = []
         if keepAwake {
@@ -352,6 +353,11 @@ struct TransmitRouter {
         }
         if wandLoop, let hex = wandLoopHex, !hex.isEmpty {
             out.append(hex)
+        }
+        // The playlist step the chip is bursting now (it changes as the playlist advances).
+        if playlist, let hex = playlistHex, !hex.isEmpty {
+            out.append(hex)
+            if RecentTx.takesWakeLead(hex) { out.append(PacketBuilder.wakeupPing) }
         }
         return out
     }
