@@ -29,8 +29,9 @@
 #include "strip_map.h"
 #include "heard.h"
 #include "settings_ble.h"
+#include "looks.h"
 
-#define MB_FIRMWARE_VERSION "1.1.0"
+#define MB_FIRMWARE_VERSION "1.2.0"
 
 // ------------------------------------------------------------------------------------------------
 // Settings
@@ -55,9 +56,15 @@ struct Settings {
     int powerPin = -1;           // strip power switch, -1 = none
     bool powerOnHigh = true;     // level that turns the strip on
     int uartPin = -1;            // RX of the line from the nRF board, -1 = none
+    int buttonPin = 4;           // GPIO4 = pin D3: button to GND (internal pull-up), -1 = none
+    int holdMs = 700;            // press this long = transmit; shorter = next look
 };
 static Settings S;
 static Preferences prefs;
+// What the strip shows when nothing is being received (saved), and what it shows right now (the
+// button and "transmit" send this one).
+static mb::Look defaultLook;
+static mb::Look shownLook;
 
 static uint32_t neoType(const char* o) {
     if (!strcmp(o, "rgb")) return NEO_RGB + NEO_KHZ800;
@@ -107,7 +114,18 @@ static void loadSettings() {
     S.powerPin = prefs.getInt("power", S.powerPin);
     S.powerOnHigh = prefs.getBool("powerhigh", S.powerOnHigh);
     S.uartPin = prefs.getInt("uart", S.uartPin);
+    S.buttonPin = prefs.getInt("button", S.buttonPin);
+    S.holdMs = prefs.getInt("hold", S.holdMs);
+    {
+        uint8_t b[31];
+        const size_t n = prefs.isKey("deflook") ? prefs.getBytes("deflook", b, sizeof(b)) : 0;
+        defaultLook = n ? mb::classify(b, (int)n) : mb::Look();
+    }
     prefs.end();
+    // A button on a pin another job already uses (settings from an older firmware) is dropped.
+    if (S.buttonPin == S.pin || S.buttonPin == S.wakePin || S.buttonPin == S.powerPin || S.buttonPin == S.uartPin)
+        S.buttonPin = -1;
+    if (S.holdMs < 300 || S.holdMs > 3000) S.holdMs = 700;
     if (S.strip.count < 1) S.strip.count = 1;
     for (int i = 0; i < S.strip.orderLen; i++) S.strip.order[i] %= 5;
     if (S.sleep > SLEEP_NRF) S.sleep = SLEEP_OFF;
@@ -136,6 +154,12 @@ static void saveSettings() {
     prefs.putInt("power", S.powerPin);
     prefs.putBool("powerhigh", S.powerOnHigh);
     prefs.putInt("uart", S.uartPin);
+    prefs.putInt("button", S.buttonPin);
+    prefs.putInt("hold", S.holdMs);
+    if (defaultLook.kind != mb::Look::NONE)
+        prefs.putBytes("deflook", defaultLook.pkt, defaultLook.len);
+    else if (prefs.isKey("deflook"))
+        prefs.remove("deflook");
     prefs.end();
 }
 
@@ -200,6 +224,42 @@ static void startScan() {
 
 static size_t settingsText(char* buf, size_t cap);
 
+/// The strip's normal advertising: its settings service (how the app finds it), name in the scan
+/// response, the stack's default interval.
+static void advertiseSettings() {
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    adv->stop();
+    NimBLEAdvertisementData ad;
+    NimBLEAdvertisementData scan;
+    ad.setFlags(0x06);
+    ad.setCompleteServices(NimBLEUUID(STRIP_SERVICE_UUID));
+    scan.setName(S.name);
+    adv->setAdvertisementType(BLE_GAP_CONN_MODE_UND);
+    adv->setAdvertisementData(ad);
+    adv->setScanResponseData(scan);
+    adv->setScanResponse(true);
+    adv->setMinInterval(0);  // 0 = the stack's default
+    adv->setMaxInterval(0);
+    adv->start();
+}
+
+/// One over-the-air packet (manufacturer data, company id first) as the advert, at the
+/// transmitter firmware's burst interval (20-30 ms). Connectable, as the transmitter's beacon is.
+static void advertisePacket(const uint8_t* b, int n) {
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    adv->stop();
+    NimBLEAdvertisementData ad;
+    NimBLEAdvertisementData scan;
+    ad.setManufacturerData(std::string((const char*)b, (size_t)n));
+    adv->setAdvertisementType(BLE_GAP_CONN_MODE_UND);
+    adv->setAdvertisementData(ad);
+    adv->setScanResponseData(scan);
+    adv->setScanResponse(false);
+    adv->setMinInterval(0x20);
+    adv->setMaxInterval(0x30);
+    adv->start();
+}
+
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer*) override { linkChanged = true; }
     void onDisconnect(NimBLEServer*) override { linkChanged = true; }
@@ -235,9 +295,7 @@ static void startSettingsService() {
     cmd->setCallbacks(new CommandWriteCallbacks());
     replyChr = svc->createCharacteristic(STRIP_REPLY_UUID, NIMBLE_PROPERTY::NOTIFY);
     svc->start();
-    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-    adv->addServiceUUID(STRIP_SERVICE_UUID);  // the name goes in the scan response
-    adv->start();
+    advertiseSettings();
 }
 
 static void sendReply(const char* text) {
@@ -291,7 +349,11 @@ static void printHex(Print& out, const uint8_t* b, int n) {
 }
 
 /// Start an effect body; key identifies the packet it came in (for the repeat rule).
-static bool startEffect(const uint8_t* body, int len, const uint8_t* key, int keyLen, Print& out) {
+static bool showingDefault = false;  // the effect playing is the default look
+static bool heldDark = false;        // "stop": stay dark, default included, until something new
+
+static bool startEffect(const uint8_t* body, int len, const uint8_t* key, int keyLen, Print& out,
+                        bool activity = true) {
     const int slot = playing == 0 ? 1 : 0;
     const uint32_t t0 = micros();
     if (!mb::render(body, len, &timelines[slot])) {
@@ -302,7 +364,7 @@ static bool startEffect(const uint8_t* body, int len, const uint8_t* key, int ke
     startMs = millis();
     memcpy(playingKey, key, keyLen);
     playingKeyLen = keyLen;
-    noteActivity();
+    if (activity) noteActivity();
     if (S.log)
         Serial.printf("  playing: %d ms total (rendered in %lu us)\n", timelines[slot].totalMs(),
                       (unsigned long)(micros() - t0));
@@ -319,19 +381,44 @@ static void handleHeard(const Heard& h) {
         printHex(Serial, h.data, h.len);
         Serial.printf(" at %d dBm (needs %d)\n", h.rssi, r.gateDbm);
     }
-    startEffect(r.body, r.bodyLen, h.data, h.len, Serial);
+    if (startEffect(r.body, r.bodyLen, h.data, h.len, Serial)) {
+        shownLook = mb::classify(h.data, h.len);
+        showingDefault = false;
+        heldDark = false;
+    }
+}
+
+/// Shows a look: plays its effect, or its wand colour as a solid. asDefault: the default look,
+/// which repeats and does not keep the strip from sleeping.
+static bool showLook(const mb::Look& l, bool asDefault, Print& out) {
+    uint8_t body[32];
+    const int n = mb::displayBody(l, body);
+    if (n <= 0) return false;
+    if (!startEffect(body, n, l.pkt, l.len, out, !asDefault)) return false;
+    shownLook = l;
+    showingDefault = asDefault;
+    heldDark = false;
+    return true;
 }
 
 static void servicePlayback() {
-    if (playing < 0) return;
+    if (playing < 0) {
+        // Dark with a default look set (at start, after a blink): show the default.
+        if (!heldDark && defaultLook.kind != mb::Look::NONE) showLook(defaultLook, true, Serial);
+        return;
+    }
     mb::RGB8 leds[5];
     bool ended = false;
     timelines[playing].ledsAt((int)(millis() - startMs), leds, &ended);
     if (ended) {
+        const bool wasDefault = showingDefault;
         playing = -1;
         playingKeyLen = 0;
+        showingDefault = false;
+        if (!wasDefault) noteActivity();  // the idle time counts from the end of the effect
+        // Nothing else playing: back to the default look, if there is one.
+        if (!heldDark && defaultLook.kind != mb::Look::NONE && showLook(defaultLook, true, Serial)) return;
         dark();
-        noteActivity();  // the idle time counts from the end of the effect
         return;
     }
     pushFrame(leds);
@@ -354,10 +441,134 @@ static void blink() {
 }
 
 // ------------------------------------------------------------------------------------------------
+// Transmit: only on the button held or the app's "transmit", never in answer to a packet (the strip
+// does not answer interrogation pings or anything else).
+
+static uint8_t txPhase = 0;  // 0 idle, 1 wake ping, 2 the look's packet
+static uint32_t txStartMs = 0, txLenMs = 0;
+static mb::Look txLook;
+
+static bool startTransmit(const mb::Look& l, Print& out) {
+    if (l.kind == mb::Look::NONE) {
+        out.println("nothing to transmit: nothing shown yet");
+        return false;
+    }
+    txLook = l;
+    txStartMs = millis();
+    if (mb::wantsWake(l)) {
+        advertisePacket(mb::kWakePing, sizeof(mb::kWakePing));
+        txPhase = 1;
+        txLenMs = mb::kWakeMs;
+    } else {
+        advertisePacket(l.pkt, l.len);
+        txPhase = 2;
+        txLenMs = mb::burstMs(l);
+    }
+    noteActivity();
+    if (S.log) {
+        Serial.print("transmitting ");
+        for (int i = 0; i < l.len; i++) Serial.printf("%02X", l.pkt[i]);
+        Serial.println();
+    }
+    return true;
+}
+
+static void serviceTransmit() {
+    if (!txPhase || millis() - txStartMs < txLenMs) return;
+    if (txPhase == 1) {
+        advertisePacket(txLook.pkt, txLook.len);
+        txPhase = 2;
+        txStartMs = millis();
+        txLenMs = mb::burstMs(txLook);
+        return;
+    }
+    txPhase = 0;
+    advertiseSettings();
+    noteActivity();
+}
+
+// Button cycle: a short press shows the next look and makes it the default (saved a few seconds
+// after the last press, to spare the flash); a press held for S.holdMs transmits what is showing.
+static int cycleIndex = -1;
+static uint32_t defaultSaveAt = 0;
+
+static void stepCycle(int dir, Print& out) {
+    if (cycleIndex < 0) {
+        // Start from the look shown, if it is one of the cycle's.
+        for (int i = 0; i < mb::kCycleCount && cycleIndex < 0; i++) {
+            mb::Look c = mb::cycleLook(i);
+            if (c.len == shownLook.len && !memcmp(c.pkt, shownLook.pkt, c.len)) cycleIndex = i;
+        }
+        if (cycleIndex < 0) cycleIndex = dir > 0 ? -1 : 0;
+    }
+    cycleIndex = ((cycleIndex + dir) % mb::kCycleCount + mb::kCycleCount) % mb::kCycleCount;
+    char name[24];
+    const mb::Look l = mb::cycleLook(cycleIndex, name, sizeof(name));
+    defaultLook = l;
+    showLook(l, true, out);
+    noteActivity();
+    defaultSaveAt = millis() + 3000;
+    if (defaultSaveAt == 0) defaultSaveAt = 1;
+    if (S.log) Serial.printf("look %d/%d: %s\n", cycleIndex + 1, mb::kCycleCount, name);
+}
+
+static void serviceButton() {
+    if (S.buttonPin < 0) return;
+    static bool lastRaw = false, down = false, holdFired = false;
+    static uint32_t changedAt = 0, downAt = 0;
+    const uint32_t now = millis();
+    const bool raw = digitalRead(S.buttonPin) == LOW;  // to GND, internal pull-up
+    if (raw != lastRaw) {
+        lastRaw = raw;
+        changedAt = now;
+    }
+    if (now - changedAt < 30) return;  // debounce
+    if (raw != down) {
+        down = raw;
+        if (down) {
+            downAt = now;
+            holdFired = false;
+            noteActivity();
+        } else if (!holdFired) {
+            stepCycle(1, Serial);
+        }
+    }
+    if (down && !holdFired && now - downAt >= (uint32_t)S.holdMs) {
+        holdFired = true;
+        startTransmit(shownLook, Serial);
+    }
+}
+
+static void saveSettings();
+
+static void serviceDefaultSave() {
+    if (defaultSaveAt && (int32_t)(millis() - defaultSaveAt) >= 0) {
+        defaultSaveAt = 0;
+        saveSettings();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
 // Settings text (the app reads it; "show" prints it)
+
+static void lookHex(const mb::Look& l, char* out) {
+    static const char d[] = "0123456789ABCDEF";
+    if (l.kind == mb::Look::NONE) {
+        strcpy(out, "none");
+        return;
+    }
+    for (int i = 0; i < l.len; i++) {
+        out[2 * i] = d[l.pkt[i] >> 4];
+        out[2 * i + 1] = d[l.pkt[i] & 15];
+    }
+    out[2 * l.len] = 0;
+}
 
 static size_t settingsText(char* buf, size_t cap) {
     char order[64];
+    char defHex[64], showHex[64];
+    lookHex(defaultLook, defHex);
+    lookHex(shownLook, showHex);
     int o = 0;
     for (int i = 0; i < S.strip.orderLen && o < (int)sizeof(order) - 3; i++)
         o += snprintf(order + o, sizeof(order) - o, i ? ",%d" : "%d", S.strip.order[i]);
@@ -365,12 +576,14 @@ static size_t settingsText(char* buf, size_t cap) {
     int n = snprintf(buf, cap,
                      "v=%s\nname=%s\nleds=%d\npin=%d\ncolour=%s\nbright=%d\nma=%d\ngreen=%s\norder=%s\n"
                      "gate=%s\nrssi=%d\nlog=%s\nsleep=%s\nidle=%d\nevery=%d\nlisten=%d\nwake=%d\n"
-                     "wakelevel=%s\npower=%d\npoweron=%s\nuart=%d\nwoke=%s\nup=%lu\n",
+                     "wakelevel=%s\npower=%d\npoweron=%s\nuart=%d\nbutton=%d\nhold=%d\ndefault=%s\n"
+                     "showing=%s\nwoke=%s\nup=%lu\n",
                      MB_FIRMWARE_VERSION, S.name, S.strip.count, S.pin, S.colourOrder, S.strip.brightness,
                      S.strip.budgetMa, S.strip.trueGreen ? "true" : "band", order, S.gate ? "on" : "off",
                      S.rssiOffset, S.log ? "on" : "off", SLEEP_NAMES[S.sleep], S.idleS, S.everyS, S.listenS,
                      S.wakePin, S.wakeHigh ? "high" : "low", S.powerPin, S.powerOnHigh ? "high" : "low",
-                     S.uartPin, wakeCauseText(), (unsigned long)(millis() / 1000));
+                     S.uartPin, S.buttonPin, S.holdMs, defHex, showHex, wakeCauseText(),
+                     (unsigned long)(millis() / 1000));
     if (n < 0) return 0;
     return (size_t)n < cap ? (size_t)n : cap - 1;
 }
@@ -405,6 +618,13 @@ static void help(Print& out) {
         "  sleep-now            sleep at once (needs a sleep mode)\n"
         "  blink                flash the strip three times\n"
         "  play HEX             play an E9 effect body, e.g. play 002E0EF5B0\n"
+        "  packet HEX           show a whole packet (band effect, Starlight or New Wand code), no gate\n"
+        "  default HEX|none     look shown whenever nothing is received (a packet as above)\n"
+        "  keep                 make what is showing the default\n"
+        "  next / prev          next or previous look of the button cycle (becomes the default)\n"
+        "  transmit             send what is showing over the air (as a held button does)\n"
+        "  button N|none        button pin to GND: short press = next look, hold = transmit (restarts)\n"
+        "  hold N               how long a press is held to transmit, 300-3000 ms\n"
         "  stop                 go dark\n"
         "  reboot");
 }
@@ -430,7 +650,7 @@ static bool parsePin(const char* a, int* out) {
 
 /// Whether another job already uses pin g (skip = the setting being changed).
 static bool pinTaken(int g, const int* skip) {
-    const int* used[] = {&S.pin, &S.wakePin, &S.powerPin, &S.uartPin};
+    const int* used[] = {&S.pin, &S.wakePin, &S.powerPin, &S.uartPin, &S.buttonPin};
     for (const int* p : used)
         if (p != skip && *p == g) return true;
     return false;
@@ -610,10 +830,85 @@ static CmdResult command(char* line, Print& out) {
             return CMD_BAD;
         }
         playing = -1;
-        return startEffect(body, n, body, n > 31 ? 31 : n, out) ? CMD_DONE : CMD_BAD;
+        if (!startEffect(body, n, body, n > 31 ? 31 : n, out)) return CMD_BAD;
+        // As a packet, so a held button can send it: 83 01 E9 <len> <body>.
+        if (n <= 27) {
+            mb::Look l;
+            l.kind = mb::Look::BAND;
+            l.pkt[0] = 0x83;
+            l.pkt[1] = 0x01;
+            l.pkt[2] = 0xE9;
+            l.pkt[3] = (uint8_t)n;
+            memcpy(l.pkt + 4, body, n);
+            l.len = (uint8_t)(n + 4);
+            shownLook = l;
+        }
+        showingDefault = false;
+        heldDark = false;
+        return CMD_DONE;
+    } else if (!strcmp(cmd, "packet") && arg) {
+        // From the app: everything it sends goes here. A packet with no effect and no wand code (a
+        // wake / interrogation ping, anything else) changes nothing.
+        const mb::Look l = mb::classifyHex(arg);
+        if (l.kind == mb::Look::NONE) return CMD_DONE;
+        showLook(l, false, out);
+        noteActivity();
+        return CMD_DONE;
+    } else if (!strcmp(cmd, "default") && arg) {
+        if (!strcmp(arg, "none")) {
+            defaultLook = mb::Look();
+            if (showingDefault) {
+                playing = -1;
+                playingKeyLen = 0;
+                showingDefault = false;
+                dark();
+            }
+        } else {
+            const mb::Look l = mb::classifyHex(arg);
+            if (l.kind == mb::Look::NONE) {
+                out.println("default: a band effect, Starlight or New Wand packet in hex, or none");
+                return CMD_BAD;
+            }
+            defaultLook = l;
+            if (playing < 0 || showingDefault) showLook(l, true, out);
+        }
+        cycleIndex = -1;
+    } else if (!strcmp(cmd, "keep")) {
+        if (shownLook.kind == mb::Look::NONE) {
+            out.println("keep: nothing shown yet");
+            return CMD_BAD;
+        }
+        defaultLook = shownLook;
+        cycleIndex = -1;
+    } else if (!strcmp(cmd, "next") || !strcmp(cmd, "prev")) {
+        stepCycle(!strcmp(cmd, "next") ? 1 : -1, out);
+        return CMD_DONE;
+    } else if (!strcmp(cmd, "transmit")) {
+        return startTransmit(shownLook, out) ? CMD_DONE : CMD_BAD;
+    } else if (!strcmp(cmd, "button") && arg) {
+        int g;
+        if (!parsePin(arg, &g) || (g != -1 && !headerPin(g))) {
+            out.println("button: none, or a header pin, GPIO 1-9, 43 or 44");
+            return CMD_BAD;
+        }
+        if (g != -1 && pinTaken(g, &S.buttonPin)) {
+            out.println("button: that pin already has another job");
+            return CMD_BAD;
+        }
+        S.buttonPin = g;
+        result = CMD_RESTART;
+    } else if (!strcmp(cmd, "hold") && arg) {
+        int v = atoi(arg);
+        if (v < 300 || v > 3000) {
+            out.println("hold: 300 to 3000 ms");
+            return CMD_BAD;
+        }
+        S.holdMs = v;
     } else if (!strcmp(cmd, "stop")) {
         playing = -1;
         playingKeyLen = 0;
+        showingDefault = false;
+        heldDark = true;
         dark();
         return CMD_DONE;
     } else if (!strcmp(cmd, "reboot")) {
@@ -693,7 +988,8 @@ static bool wakePinActive() {
 
 static void serviceSleep() {
     if (S.sleep == SLEEP_OFF) return;
-    if (playing >= 0) return;
+    if (playing >= 0 && !showingDefault) return;
+    if (txPhase) return;
     if (server && server->getConnectedCount() > 0) return;
     if ((S.sleep == SLEEP_BUTTON || S.sleep == SLEEP_NRF) && S.wakePin < 0) return;
     if (wakePinActive()) {
@@ -836,6 +1132,7 @@ void setup() {
     stripPower(true);
     if (S.powerPin >= 0) delay(5);
     configureWakePin();
+    if (S.buttonPin >= 0) pinMode(S.buttonPin, INPUT_PULLUP);
 
     heardQ = xQueueCreate(16, sizeof(Heard));
     cmdQ = xQueueCreate(4, sizeof(CmdLine));
@@ -863,7 +1160,7 @@ void setup() {
     if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) {
         delay(300);
         showSettings(Serial);
-        Serial.println("Listening for MagicBand+ effects. Type help for settings.");
+        Serial.println("Listening for effects. Type help for settings.");
     }
 }
 
@@ -872,6 +1169,9 @@ void loop() {
     Heard h;
     while (xQueueReceive(heardQ, &h, 0) == pdTRUE) handleHeard(h);
     servicePlayback();
+    serviceButton();
+    serviceTransmit();
+    serviceDefaultSave();
     serviceAppCommands();
     serviceSerial();
     if (linkChanged) {
@@ -883,8 +1183,9 @@ void loop() {
     if (millis() - lastCheck > 2000) {
         lastCheck = millis();
         if (!NimBLEDevice::getScan()->isScanning()) startScan();
-        if (server && server->getConnectedCount() == 0 && !NimBLEDevice::getAdvertising()->isAdvertising())
-            NimBLEDevice::getAdvertising()->start();
+        if (!txPhase && server && server->getConnectedCount() == 0 &&
+            !NimBLEDevice::getAdvertising()->isAdvertising())
+            advertiseSettings();
     }
     serviceSleep();
     delay(1);

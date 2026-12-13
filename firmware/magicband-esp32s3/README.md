@@ -54,6 +54,33 @@ board fitted (see below); in the other sleep modes, wake the strip first.
 Bluetooth service `3F040001-74B3-44E0-ADD8-BD9661C7E3FA`: `...0002` read (settings as
 `key=value` lines), `...0003` write (one command), `...0004` notify (the answer).
 
+## Straight from the app (no transmitter)
+
+Firmware 1.2+. In Magic Maker > Settings > LED STRIP > STRIP SETTINGS, turn on **SEND MY
+PATTERNS HERE**. The phone then stays linked to the strip and every pattern you send from the app
+also goes to the strip over its Bluetooth link (the `packet` command below), so the strip plays it
+with no transmitter. Band effects play as on a band (no range gate, no repeat guard: you asked for
+it). Starlight and New Wand codes show their colour as a solid. A ping or anything else with no
+effect changes nothing.
+
+## Default look and the button
+
+- **Default look:** shown whenever nothing is being received. A received effect plays as on a
+  band and the default comes back when it ends. Set it from the app (KEEP WHAT'S SHOWING), with
+  the button, or with `default HEX` / `keep`. A default look doesn't keep the strip awake.
+- **Button:** a push button from **D3 (GPIO4)** to **GND**, no resistor (internal pull-up). Change
+  the pin with `button N` or in the app.
+  - Short press: next look, which becomes the default (saved 3 s after the last press). The cycle
+    is every solid Starlight wand colour in the app (17), then the rainbow finale, then New Wand
+    codes E80 to E8F (16), 34 looks in all.
+  - Hold 0.7 s (`hold N` to change): transmits what is showing, like the transmitter does. A band
+    effect goes out as the wake ping (520 ms) then the packet (2 s); a Starlight code for 500 ms;
+    a New Wand code for 2 s with no wake ping.
+- The strip only transmits on a held button or the app's TRANSMIT. It never answers a packet,
+  interrogation pings included.
+- Wand colours on the strip are the colour the app lists each code as (its last byte into the
+  band palette). How a real band or wand shows them has not been checked on hardware.
+
 ## Settings over USB serial (115200 baud)
 
 The same commands work typed into any serial monitor (Arduino IDE, or
@@ -76,7 +103,12 @@ https://espressif.github.io/esptool-js/ Console). Type `help` for the list.
 | `wake N/none`, `wake-level high/low` | wake pin (GPIO 1-9) and the level that wakes | none, high |
 | `power N/none`, `power-on high/low` | strip power switch pin and its on level | none, high |
 | `uart N/none` | pin that receives packets from the wake board (restarts) | none |
-| `blink`, `sleep-now`, `reboot`, `play HEX`, `stop` | actions | |
+| `button N/none` | button to GND: short press = next look, hold = transmit (restarts) | 4 (D3) |
+| `hold N` | ms a press is held to transmit (300-3000) | 700 |
+| `default HEX/none`, `keep` | default look (a packet), or what is showing now | none |
+| `packet HEX` | show a whole packet now (what the app sends) | |
+| `next`, `prev`, `transmit` | button cycle; send what is showing | |
+| `blink`, `sleep-now`, `reboot`, `play HEX`, `stop` | actions (`stop` stays dark, default too, until the next effect) | |
 
 Pins by GPIO number: D0=1 D1=2 D2=3 D3=4 D4=5 D5=6 D6=43 D7=44 D8=7 D9=8 D10=9. A pin can have
 only one job. Band LEDs: 0 is the centre core, 1 to 4 are the corners clockwise from top-right.
