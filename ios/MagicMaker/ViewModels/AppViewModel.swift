@@ -108,12 +108,24 @@ final class AppViewModel: ObservableObject {
     /// androidRemote, and a board that does not link again may have turned off at a low battery.
     private var esp32RadioSleepRestartLast: AndroidRemoteStatus?
     private var esp32RadioSleepRestartTimeout: DispatchWorkItem?
+    /// HUB SCANNER as this link last reported it (`hubScan`, firmware 2.1 images with the scanner);
+    /// nil until a STATUS has said, and on images without it (the row stays hidden then).
+    @Published private(set) var esp32HubScan: Bool?
+    /// `hubLearned`: new patterns the board's scanner added to the hub since it booted.
+    @Published private(set) var esp32HubLearned: Int?
+    /// The board answered set_hub_scan with "unsupported" on this link: HUB SCANNER stays hidden.
+    private var esp32HubScanUnsupported = false
 
     /// Opt-in "Keep running in background" (SETTINGS). Device-only: capitalised key, kept out of library exports.
     private static let keepRunningInBackgroundKey = "MMKeepRunningInBackground"
     @Published private(set) var keepRunningInBackground: Bool = UserDefaults.standard.bool(forKey: "MMKeepRunningInBackground")
     @Published private(set) var backgroundKeepAlive: BackgroundKeepAlive = .off
     private var lifecycleObservers: [NSObjectProtocol] = []
+    /// Silent-audio keep-alive that holds the app out of the suspended state so the Disney scan
+    /// keeps delivering adverts with the screen off. Active only while backgrounded, the setting is
+    /// on, and the scan is running.
+    private let audioKeepAlive = BackgroundAudioKeepAlive()
+    private var appInBackground = false
 
     /// What "Keep running in background" is doing right now (SETTINGS → BACKGROUND).
     enum BackgroundKeepAlive: Equatable {
@@ -150,7 +162,8 @@ final class AppViewModel: ObservableObject {
     /// CoreBluetooth themselves.
     private func wireEngines() {
         tx.radioReady = { [weak self] in
-            self?.remoteLinkReady ?? false
+            // A linked LED strip with SEND MY PATTERNS HERE on takes sends with no transmitter.
+            (self?.remoteLinkReady ?? false) || StripSettingsClient.shared.directReady
         }
         tx.keepAwakeOn = { [weak self] in
             self?.keepAwakeActive ?? false
@@ -212,7 +225,7 @@ final class AppViewModel: ObservableObject {
     /// Android relay refuses raw_burst, and ESP32 firmware before 1.2 acknowledges it without
     /// sending; both get the step as an ordinary send instead.
     private func sendRawBurst(hex: String, durationMs: Int, completion: @escaping (Bool) -> Void) {
-        if relayLacksRawBurst || (relayBackend == .esp32 && esp32FirmwareOutdated) {
+        if !remoteLinkReady || relayLacksRawBurst || (relayBackend == .esp32 && esp32FirmwareOutdated) {
             tx.radioSend(hex, durationMs, completion)
             return
         }
@@ -287,14 +300,9 @@ final class AppViewModel: ObservableObject {
     func setNewWandName(hex: String, name: String) {
         // A library import may have replaced the stored names; edit those, not older ones.
         reloadNewWandNamesIfChanged()
-        let key = hex.uppercased()
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            newWandNames.removeValue(forKey: key)
-        } else {
-            newWandNames[key] = trimmed
-        }
-        saveNewWandNames()
+        // The store writes `newwand_names` and records the name for hub sync (blank = deleted).
+        store.syncNewWandName(hex.uppercased(), name: name)
+        reloadNewWandNamesIfChanged()
     }
 
     private func saveNewWandNames() {
@@ -377,6 +385,7 @@ final class AppViewModel: ObservableObject {
         firmware.attach(to: ble.bleCentral.espGatt)
         firmware.catalog.loadIfNeeded()
         loadNewWandNames()
+        startHubSync()
         loadCachedCatalog()          // reuse the saved library so we don't re-pull it every launch
         ble.activateBluetooth()
         startRouterTimer()
@@ -392,6 +401,28 @@ final class AppViewModel: ObservableObject {
         }
         observeAppLifecycle()
         updateBackgroundKeepAlive()
+    }
+
+    // MARK: - Hub sync
+
+    /// Learned patterns and New Wand names sync with a linked board's hub and with the Android app
+    /// over their SYNC characteristic, whenever a link exposes it (no setting, as on Android).
+    @Published private(set) var hubSync: HubSyncStatus = HubSyncStatus()
+    private var syncEngine: SyncEngine?
+
+    private func startHubSync() {
+        store.syncState.onNewWandNames = { [weak self] in
+            self?.reloadNewWandNamesIfChanged()
+        }
+        guard syncEngine == nil,
+              let engine = SyncEngine(store: store, board: ble.bleCentral.espGatt, android: ble.bleCentral.androidGatt) else {
+            return
+        }
+        engine.onStatus = { [weak self] status in
+            self?.hubSync = status
+        }
+        hubSync = engine.status
+        syncEngine = engine
     }
 
     // MARK: - Keep running in background
@@ -418,6 +449,15 @@ final class AppViewModel: ObservableObject {
     /// Background location runs only while the setting is on and there is work; otherwise iOS may
     /// suspend the app as usual. Idempotent: the 2 s relay poll calls it too.
     func updateBackgroundKeepAlive() {
+        // Scanning in the background: keep the no-filter scan from narrowing, and hold the app alive
+        // with silent audio while it is backgrounded and actually scanning, so adverts keep coming.
+        ble.setKeepFullScanInBackground(keepRunningInBackground)
+        let wantAudioKeepAlive: Bool = keepRunningInBackground && scan.scanActive && appInBackground
+        if wantAudioKeepAlive {
+            audioKeepAlive.start()
+        } else {
+            audioKeepAlive.stop()
+        }
         let work: Bool = backgroundWorkActive
         location.setBackgroundKeepAlive(keepRunningInBackground && work)
         let next: BackgroundKeepAlive
@@ -460,6 +500,7 @@ final class AppViewModel: ObservableObject {
     /// Decided with the work running right now before the tracker hears about the move, so
     /// updates that should keep the app alive are never stopped on the way to the background.
     private func appLifecycleChanged(background: Bool) {
+        appInBackground = background
         updateBackgroundKeepAlive()
         location.setAppInBackground(background)
     }
@@ -694,6 +735,14 @@ final class AppViewModel: ObservableObject {
     /// once more through the other link when that one is up (a duplicate is harmless: the band's
     /// repeat guard). Each attempt that really leaves is noted as ours in BleTransmitter.transmit.
     private func routedSend(hex: String, durationMs: Int, completion: @escaping (Bool) -> Void) {
+        // No transmitter linked: the LED strip alone plays it (direct mode).
+        if !remoteLinkReady && StripSettingsClient.shared.sendDirect(hex: hex) {
+            let ms: Int = min(max(durationMs, 60), 10_000)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) {
+                completion(true)
+            }
+            return
+        }
         if relayMode.usesBleLinks { evaluateRouter(urgent: true) }
         let backend: RelayBackend = relayBackend
         // The ESP32 clamps a TX write to 60...12000 ms (0 means its default for the packet).
@@ -873,6 +922,7 @@ final class AppViewModel: ObservableObject {
             esp32PoweredOff = false
             // RADIO SLEEP is read again from this link's STATUS (a restart for it is over).
             resetEsp32RadioSleep()
+            resetEsp32HubScan()
         case .android:
             relaySettingsPushed = false
         }
@@ -975,6 +1025,7 @@ final class AppViewModel: ObservableObject {
         if wifiInvolved {
             esp32PoweredOff = false
             resetEsp32RadioSleep()
+            resetEsp32HubScan()
             androidLivePackets = []
             // The hotspot uses no Bluetooth link; coming back from it, discovery starts clean.
             if let manager = central.activateIfNeeded() {
@@ -1157,6 +1208,7 @@ final class AppViewModel: ObservableObject {
             esp32StatusMisses = 0
             if esp32FirmwareOutdated { esp32FirmwareOutdated = false }
             noteEsp32RadioSleep(status)
+            noteEsp32HubScan(status)
             reconcileEsp32(status)
             return
         }
@@ -1337,6 +1389,13 @@ final class AppViewModel: ObservableObject {
                 out.radioSleepNoteIsWarning = setting == Esp32PowerCopy.radioSleepOffByBoard
             }
         }
+        // HUB SCANNER (2.1 images with the scanner): as last seen on this link; it applies at once,
+        // so it has no restart window.
+        if let on = esp32HubScan, linked {
+            out.hubScan = on
+            out.hubScanEnabled = !esp32PoweredOff && !firmware.isBusy && !esp32RadioSleepRestarting
+            out.hubScanNote = Esp32PowerCopy.hubScanNote(on, learned: esp32HubLearned)
+        }
         guard linked, !esp32PoweredOff else {
             if esp32PoweredOff {
                 out.note = Esp32PowerCopy.poweredOffNote
@@ -1507,6 +1566,76 @@ final class AppViewModel: ObservableObject {
         }
         esp32RadioSleepActive = s.btModemSleep
         if esp32RadioSleep != setting { esp32RadioSleep = setting }
+    }
+
+    /// HUB SCANNER (firmware 2.1 images with the scanner): turns on or off the board's scanner
+    /// that adds new MagicBand patterns it hears in the park to the hub library
+    /// (`{"action":"set_hub_scan","enabled":…}`). The board keeps it in its own flash and applies it
+    /// at once; nothing is pushed on link and a change made while not linked is not kept.
+    func setEsp32HubScan(_ enabled: Bool) {
+        guard esp32Linked else {
+            statusMessage = "ESP32 not linked — link it to change its hub scanner"
+            return
+        }
+        guard !firmware.isBusy else {
+            statusMessage = "ESP32 is receiving a firmware update — change its hub scanner when it is done"
+            return
+        }
+        guard !esp32PoweredOff else {
+            statusMessage = "ESP32 is powering off"
+            return
+        }
+        let body: [String: Any] = ["action": "set_hub_scan", "enabled": enabled]
+        ble.bleCentral.espGatt.sendRemoteCommandJson(body, coalesceKind: "set_hub_scan") { [weak self] json in
+            Task { @MainActor in
+                guard let self else { return }
+                guard let json else {
+                    self.statusMessage = "ESP32 hub scanner not sent — try again"
+                    return
+                }
+                if json["running"] != nil {
+                    let status = AndroidRemoteStatus.parse(json)
+                    self.androidRemote = status
+                    self.esp32StatusRead(status)
+                }
+                if json["ok"] as? Bool == true {
+                    self.esp32HubScan = enabled
+                    self.statusMessage = "ESP32 hub scanner " + (enabled ? "ON" : "OFF")
+                } else {
+                    let error: String = json["error"] as? String ?? "no reply"
+                    switch error {
+                    case "busy":
+                        self.statusMessage = "ESP32 is receiving a firmware update — change its hub scanner when it is done"
+                    case "unsupported", "unknown action":
+                        // An image without the scanner (before 2.1): the row goes.
+                        self.esp32HubScanUnsupported = true
+                        self.esp32HubScan = nil
+                        self.esp32HubLearned = nil
+                        self.statusMessage = "ESP32 has no hub scanner (needs firmware 2.1)"
+                    default:
+                        self.statusMessage = "ESP32 hub scanner failed: " + error
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    self?.refreshAndroidRemote()
+                }
+            }
+        }
+    }
+
+    /// HUB SCANNER from one STATUS: the keys come only from images that have the scanner, so a
+    /// STATUS without them keeps what this link showed last (a full STATUS can drop diagnostics).
+    private func noteEsp32HubScan(_ s: AndroidRemoteStatus) {
+        if esp32HubScanUnsupported { return }
+        if let on = s.hubScan, esp32HubScan != on { esp32HubScan = on }
+        if let n = s.hubLearned, esp32HubLearned != n { esp32HubLearned = n }
+    }
+
+    /// A new link, or another backend: HUB SCANNER is read again from this link's STATUS.
+    private func resetEsp32HubScan() {
+        if esp32HubScan != nil { esp32HubScan = nil }
+        if esp32HubLearned != nil { esp32HubLearned = nil }
+        esp32HubScanUnsupported = false
     }
 
     /// A new link, or another backend: RADIO SLEEP is read again, and a restart for it is over.
@@ -2121,6 +2250,12 @@ struct Esp32PowerSummary: Equatable {
     var radioSleepNote: String = ""
     /// The RADIO SLEEP note is a warning (the board turned it off itself).
     var radioSleepNoteIsWarning: Bool = false
+    /// HUB SCANNER (firmware 2.1 images with the scanner): on / off; nil hides the row.
+    var hubScan: Bool? = nil
+    /// The HUB SCANNER chips take taps (not powering off, no firmware update, no restart running).
+    var hubScanEnabled: Bool = false
+    /// The line under the HUB SCANNER chips: what it does and how many it has learned since boot.
+    var hubScanNote: String = ""
     /// POWER OFF is offered: linked, relay protocol 3 (firmware 1.5) or newer.
     var canPowerOff: Bool = false
     /// The line under the section ("" for none): powered off, not linked, reading, needs 1.5.
@@ -2153,6 +2288,19 @@ enum Esp32PowerCopy {
 
     /// RADIO SLEEP (`set_radio_sleep`, Heltec V3): ON and OFF, as the chips list them.
     static let radioSleepLabels: [String] = ["ON", "OFF"]
+    /// HUB SCANNER (`set_hub_scan`, firmware 2.1): ON and OFF, as the chips list them.
+    static let hubScanLabels: [String] = ["ON", "OFF"]
+    static let hubScanTitle: String = "HUB SCANNER"
+    static func hubScanIndex(_ on: Bool) -> Int { on ? 0 : 1 }
+    static func hubScanEnabled(index: Int) -> Bool { index == 0 }
+    /// "Adds new MagicBand patterns it hears to the hub. 3 learned since the board started."
+    static func hubScanNote(_ on: Bool, learned: Int?) -> String {
+        var text: String = on ? "Adds new MagicBand patterns it hears to the hub." : "Off. The board does not add what it hears to the hub."
+        if let n = learned {
+            text += " \(n) learned since the board started."
+        }
+        return text
+    }
     static let radioSleepTitle: String = "RADIO SLEEP"
     /// The setting values in Esp32PowerSummary.radioSleep (0, turned off from an app, is the rest).
     static let radioSleepOn: Int = 1

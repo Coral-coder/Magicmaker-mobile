@@ -17,13 +17,17 @@ final class AndroidRelayGattClient: NSObject {
     /// Firmware updates over Bluetooth (ESP32 firmware 1.2+, firmware/esp32-transmitter/ota.h):
     /// write, write without response, notify. The Android relay has no such characteristic.
     static let otaUUID = CBUUID(string: "A7830007-0000-1000-8000-00805F9B34FB")
+    /// Hub sync (docs/SYNC_PROTOCOL.md §9): write, write without response, notify. Hub firmware
+    /// and the Android relay have it; a session runs while its notifications are on.
+    static let syncUUID = CBUUID(string: "A7830006-0000-1000-8000-00805F9B34FB")
     /// Every characteristic the link looks for on the relay service.
     static let relayCharacteristicUUIDs: [CBUUID] = [
         AndroidRelayGattClient.transmitUUID,
         AndroidRelayGattClient.commandUUID,
         AndroidRelayGattClient.statusUUID,
         AndroidRelayGattClient.catalogUUID,
-        AndroidRelayGattClient.otaUUID
+        AndroidRelayGattClient.otaUUID,
+        AndroidRelayGattClient.syncUUID
     ]
     /// The Android relay's tag: ASCII service data on `serviceUUID` in its scan response. It
     /// advertises no name, so the phone's own Bluetooth name is never changed.
@@ -214,6 +218,53 @@ final class AndroidRelayGattClient: NSObject {
         if had { onOtaLinkChanged?(false) }
     }
 
+    // MARK: Hub sync (SYNC characteristic)
+
+    /// A sync session can run (true: the SYNC characteristic's notifications are on) or ended.
+    var onSyncLinkChanged: ((Bool) -> Void)?
+    /// One frame notified on the SYNC characteristic.
+    var onSyncFrame: ((Data) -> Void)?
+    /// CoreBluetooth can take more writes without response (shared with firmware updates).
+    var onSyncWriteReady: (() -> Void)?
+    private var syncCharacteristic: CBCharacteristic?
+    private(set) var syncNotifying = false
+    /// The SYNC characteristic was found on the linked relay.
+    var hasSyncCharacteristic: Bool {
+        relay?.state == .connected && syncCharacteristic != nil
+    }
+
+    /// The linked peripheral's CoreBluetooth identifier (nil when none).
+    var linkedPeripheralId: UUID? {
+        relay?.identifier
+    }
+
+    /// ATT MTU of the link (largest write without response + 3).
+    var syncMtu: Int {
+        (relay?.maximumWriteValueLength(for: .withoutResponse) ?? 20) + 3
+    }
+
+    /// One sync frame, written without response while CoreBluetooth can take it.
+    func syncWrite(_ data: Data) -> Bool {
+        guard let relay, relay.state == .connected, let sync = syncCharacteristic, syncNotifying else { return false }
+        guard relay.canSendWriteWithoutResponse else { return false }
+        relay.writeValue(data, for: sync, type: .withoutResponse)
+        return true
+    }
+
+    /// Turns the SYNC notifications on (starts a session on the peer) or off (ends it).
+    func syncSetNotify(_ on: Bool) {
+        guard let relay, relay.state == .connected, let sync = syncCharacteristic,
+              sync.properties.contains(.notify) else { return }
+        relay.setNotifyValue(on, for: sync)
+    }
+
+    private func dropSync() {
+        let had: Bool = syncNotifying
+        syncCharacteristic = nil
+        syncNotifying = false
+        if had { onSyncLinkChanged?(false) }
+    }
+
     private var relay: CBPeripheral?
     private var txCharacteristic: CBCharacteristic?
     private var commandCharacteristic: CBCharacteristic?
@@ -349,6 +400,7 @@ final class AndroidRelayGattClient: NSObject {
         // CoreBluetooth never answers a read or write still in flight when the link drops, so
         // fail them here or the GATT queue stays busy after the relay links again.
         dropOta()
+        dropSync()
         if isBroadcasting {
             txCharacteristic = nil
             connectInProgress = false
@@ -1023,6 +1075,7 @@ final class AndroidRelayGattClient: NSObject {
         statusCharacteristic = nil
         catalogCharacteristic = nil
         dropOta()
+        dropSync()
     }
 
     private func clearPendingReads() {
@@ -1185,9 +1238,17 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
         if ota == nil { dropOta() }
         otaCharacteristic = ota
         otaNotifying = false
+        let sync: CBCharacteristic? = chars.first(where: { Self.uuidMatches($0.uuid, Self.syncUUID) })
+        if sync == nil { dropSync() }
+        syncCharacteristic = sync
+        syncNotifying = false
         completeLink()
         if let ota, ota.properties.contains(.notify) {
             peripheral.setNotifyValue(true, for: ota)
+        }
+        // Hub sync runs whenever the relay has it (as on Android: no setting).
+        if let sync, sync.properties.contains(.notify) {
+            peripheral.setNotifyValue(true, for: sync)
         }
         onStatus?(kind == .android ? "Android relay ready — syncing library…" : "ESP32 ready")
         // Chunked catalog_sync is the reliable path; skip parallel CATALOG handshake (races GATT queue).
@@ -1223,6 +1284,12 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        if Self.uuidMatches(characteristic.uuid, Self.syncUUID) {
+            guard peripheral.identifier == relay?.identifier, error == nil, syncNotifying,
+                  let value = characteristic.value else { return }
+            onSyncFrame?(value)
+            return
+        }
         if Self.uuidMatches(characteristic.uuid, Self.otaUUID) {
             guard peripheral.identifier == relay?.identifier, error == nil, let value = characteristic.value else { return }
             onOtaNotify?(value)
@@ -1333,6 +1400,14 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        if peripheral.identifier == relay?.identifier, Self.uuidMatches(characteristic.uuid, Self.syncUUID),
+           syncCharacteristic != nil {
+            let on: Bool = error == nil && characteristic.isNotifying
+            if on == syncNotifying { return }
+            syncNotifying = on
+            onSyncLinkChanged?(on)
+            return
+        }
         guard peripheral.identifier == relay?.identifier,
               Self.uuidMatches(characteristic.uuid, Self.otaUUID),
               otaCharacteristic != nil else {
@@ -1347,6 +1422,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
         guard peripheral.identifier == relay?.identifier else { return }
         onOtaWriteReady?()
+        onSyncWriteReady?()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
@@ -1356,6 +1432,7 @@ extension AndroidRelayGattClient: CBPeripheralDelegate {
             statusCharacteristic = nil
             catalogCharacteristic = nil
             dropOta()
+            dropSync()
             onStatus?("\(who) relay reset — reconnecting")
         }
     }

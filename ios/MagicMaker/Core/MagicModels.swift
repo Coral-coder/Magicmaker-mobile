@@ -64,6 +64,11 @@ struct MagicPacket: Identifiable, Codable, Equatable {
     var userRecorded: Bool
     var rssi: Int?
     var wandVerified: Bool
+    /// The user's note (hub sync records carry it; same field as Android's `note`).
+    var note: String? = nil
+    /// True once a user edit or a synced USER record set this row (spec §5.4: re-hearing never
+    /// relabels it). nil = never edited (same as Android's `userEdited`).
+    var userEdited: Bool? = nil
 
     init(
         id: Int64 = 0,
@@ -90,7 +95,7 @@ struct MagicPacket: Identifiable, Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, hex, label, category, typeInfo, colors, simKey, userRecorded, rssi, wandVerified
+        case id, hex, label, category, typeInfo, colors, simKey, userRecorded, rssi, wandVerified, note, userEdited
     }
 
     init(from decoder: Decoder) throws {
@@ -105,6 +110,8 @@ struct MagicPacket: Identifiable, Codable, Equatable {
         userRecorded = c.lenientBool(.userRecorded)
         rssi = c.lenientInt(.rssi)
         wandVerified = c.lenientBool(.wandVerified)
+        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? nil
+        userEdited = (try? c.decodeIfPresent(Bool.self, forKey: .userEdited)) ?? nil
     }
 }
 

@@ -76,6 +76,10 @@ struct SettingsScreen: View {
                     .padding(.top, 8)
                 SettingsFirmwareSection(updater: vm.firmware)
                     .padding(.top, 8)
+                SettingsStripSection()
+                    .padding(.top, 8)
+                SettingsHubSyncSection()
+                    .padding(.top, 8)
                 if vm.relayBackend == .esp32 {
                     SettingsBoardPowerSection()
                         .padding(.top, 8)
@@ -918,6 +922,42 @@ private struct SettingsFirmwareSection: View {
 /// reports the setting; the other chip asks first, as the board restarts to apply it), the state
 /// note and POWER OFF with a confirm (linked, firmware 1.5+). The board keeps the cutoff and RADIO
 /// SLEEP in its own flash; nothing is pushed to it on link.
+/// HUB SYNC: what the sync links are doing (no setting; it runs whenever a link offers it).
+private struct SettingsHubSyncSection: View {
+    @EnvironmentObject var vm: AppViewModel
+
+    init() {}
+
+    var body: some View {
+        let s: HubSyncStatus = vm.hubSync
+        VStack(alignment: .leading, spacing: 2) {
+            Text(HubSyncStatus.title)
+                .font(MMTheme.techHeader())
+                .foregroundStyle(MMTheme.cyan)
+            row("LINKS", s.summary.uppercased())
+            row("RECORDS", "\(s.records)")
+            row("LAST SYNC", s.lastSyncText)
+            Text(HubSyncStatus.caption)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func row(_ key: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(key)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.cyan)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
 private struct SettingsBoardPowerSection: View {
     @EnvironmentObject var vm: AppViewModel
     @State private var confirmPresented: Bool = false
@@ -961,6 +1001,10 @@ private struct SettingsBoardPowerSection: View {
             }
             if let setting = p.radioSleep {
                 radioSleepBlock(setting: setting, p)
+                    .padding(.top, 4)
+            }
+            if let on = p.hubScan {
+                hubScanBlock(on: on, p)
                     .padding(.top, 4)
             }
             if !p.note.isEmpty {
@@ -1041,6 +1085,55 @@ private struct SettingsBoardPowerSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// HUB SCANNER [ON] [OFF] (firmware 2.1): applies at once, so no confirm.
+    private func hubScanBlock(on: Bool, _ p: Esp32PowerSummary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Esp32PowerCopy.hubScanTitle)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            HStack(spacing: 4) {
+                ForEach(0..<Esp32PowerCopy.hubScanLabels.count, id: \.self) { index in
+                    hubScanChip(index, selected: Esp32PowerCopy.hubScanIndex(on), enabled: p.hubScanEnabled)
+                }
+            }
+            if !p.hubScanNote.isEmpty {
+                Text(p.hubScanNote)
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(MMTheme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func hubScanChip(_ index: Int, selected selectedIndex: Int, enabled: Bool) -> some View {
+        let labels: [String] = Esp32PowerCopy.hubScanLabels
+        let name: String = index < labels.count ? labels[index] : ""
+        let selected: Bool = index == selectedIndex
+        let lineColor: Color = selected ? (enabled ? MMTheme.cyan : MMTheme.cyanDim) : MMTheme.panelLine
+        let textColor: Color = selected ? (enabled ? MMTheme.cyan : MMTheme.cyanDim) : MMTheme.textDim
+        let traits: AccessibilityTraits = selected ? .isSelected : []
+        return Button {
+            if !selected {
+                vm.setEsp32HubScan(Esp32PowerCopy.hubScanEnabled(index: index))
+            }
+        } label: {
+            Text(name)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(lineColor, lineWidth: 0.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityLabel("Hub scanner " + name)
+        .accessibilityAddTraits(traits)
     }
 
     /// The current chip does nothing; the other one asks first (the board restarts to apply it).

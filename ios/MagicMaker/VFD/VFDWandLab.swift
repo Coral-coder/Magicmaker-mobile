@@ -71,8 +71,13 @@ enum VFDWandLab {
             fb.text(c, y, lineText, .small, VFDInk.text)
             y += VFDW.line
         }
-        let codeText: String = step.hexes.count == 1 ? String(step.hexes[0].dropFirst(4))
+        var codeText: String = step.hexes.count == 1 ? String(step.hexes[0].dropFirst(4))
                                                      : String(step.hexes.count) + " PACKETS BACK TO BACK"
+        // When the step is one New Wand code, say in a word where it sits and how much of it we
+        // understand — the "what are we sending" read, at a glance. TRY A CODE opens the full table.
+        if step.hexes.count == 1, let code = WandCodeExplorer.newWandCode(of: step.hexes[0]) {
+            codeText += "  ·  " + WandCodeExplorer.summary(code: code)
+        }
         fb.textFit(c, y, codeText, w, .small, VFDInk.dim)
         y += VFDW.line
         let wandOnly: Bool = step.hexes.allSatisfy { (hex: String) -> Bool in WandLab.bandIgnores(hex) }
@@ -106,10 +111,12 @@ enum VFDWandLab {
             }
         })
         let copyLabel: String = "Copy log (" + String(log.count) + ")"
-        y = VFDW.buttons(fb, L, c, y, w, ["Try a code…", copyLabel, "Clear log"], gap: 2, onSelect: { (index: Int) in
+        y = VFDW.buttons(fb, L, c, y, w, ["Try a code…", "Decode…", copyLabel, "Clear log"], gap: 2, onSelect: { (index: Int) in
             if index == 0 {
                 VFDWandLab.askCode(ctx, ui)
             } else if index == 1 {
+                VFDWandLab.decodeCurrent(ctx, ui)
+            } else if index == 2 {
                 let base = VFDWandLab.starlightBase(ctx)
                 UIPasteboard.general.string = WandLab.export(WandLab.loadLog(), serial: base.serial, learned: base.learned)
                 ui.setString(noteKey, "LOG COPIED - PASTE IT ANYWHERE")
@@ -183,8 +190,34 @@ enum VFDWandLab {
                 return
             }
             ctx.tx.transmit(hex: WandLab.hex(code: code), label: "Wand code " + String(format: "%03X", code))
-            ui.setString(noteKey, "SENT " + WandLab.describe(code: code))
+            ui.setString(noteKey, "SENT " + WandLab.describe(code: code) + " · " + WandCodeExplorer.summary(code: code))
+            VFDWandLab.showDecode(ctx, ui, code: code)
         })
+    }
+
+    /// DECODE: the current step's code read field by field, if the step is one New Wand code.
+    private static func decodeCurrent(_ ctx: VFDContext, _ ui: VFDUIState) {
+        let now = current(ctx, ui)
+        let step: WandLab.Step = now.experiment.steps[now.index]
+        if step.hexes.count == 1, let code = WandCodeExplorer.newWandCode(of: step.hexes[0]) {
+            showDecode(ctx, ui, code: code)
+        } else {
+            ui.setString(noteKey, "THIS STEP IS NOT ONE NEW WAND CODE")
+        }
+    }
+
+    /// The field-by-field readout for one code: a menu of its fields, each tappable to read what
+    /// that field means on the note line, with the whole packet's framing shown too.
+    private static func showDecode(_ ctx: VFDContext, _ ui: VFDUIState, code: Int) {
+        var items: [VFDMenuItem] = []
+        for field in WandCodeExplorer.fields(code: code) {
+            let head: String = field.name + " " + field.hex + " · " + field.confidence.rawValue
+            let meaning: String = field.meaning
+            items.append(VFDMenuItem(head, action: {
+                ui.setString(noteKey, VFDW.upper(field.name + ": " + meaning))
+            }))
+        }
+        ctx.menu(title: VFDW.upper(WandCodeExplorer.summary(code: code)), items: items)
     }
 
     private static func askClear(_ ctx: VFDContext, _ ui: VFDUIState) {
