@@ -41,6 +41,7 @@ enum VFDSettingsScreen: VFDScreen {
         y = VFDWatchSection.draw(ctx, c, y, w)
         y = firmware(ctx, c, y, w)
         y = boardPower(ctx, c, y, w)
+        y = ledStrip(ctx, c, y, w)
         y = about(ctx, c, y, w)
         return y
     }
@@ -559,6 +560,34 @@ extension VFDSettingsScreen {
         return VFDW.button(fb, L, c, y + 4, nil, s.actionTitle, primary: true, enabled: s.actionEnabled,
                            name: "button:FIRMWARE UPDATE", action: {
                                VFDSettingsScreen.startFirmwareUpdate(ctx, confirm: confirm)
+                           })
+    }
+
+    /// LED STRIP (SettingsStripSection): whether app sends go to the strip, and [STRIP SETTINGS],
+    /// which opens the strip's settings page (link, SEND MY PATTERNS HERE, LEDs, pins, button).
+    fileprivate static func ledStrip(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let strip: StripSettingsClient = StripSettingsClient.shared
+        var y: Int = VFDW.section(fb, L, c, top, w, "LED STRIP")
+        y = VFDW.textBlock(fb, L, c, y, w,
+                           "AN ESP32-S3 PLAYING BAND EFFECTS ON AN LED STRIP: SEND PATTERNS TO IT, LEDS, PINS, BRIGHTNESS, BUTTON.",
+                           color: VFDInk.dim)
+        let state: String
+        if !strip.direct {
+            state = "OFF"
+        } else if strip.directReady {
+            state = "ON, LINKED"
+        } else {
+            state = "ON, LOOKING"
+        }
+        y = VFDW.kv(fb, L, c, y + 1, w, "SEND PATTERNS HERE", state,
+                    color: strip.directReady ? VFDInk.highlight : VFDInk.text)
+        return VFDW.button(fb, L, c, y + 2, nil, "STRIP SETTINGS", primary: true,
+                           name: "button:STRIP SETTINGS", action: {
+                               ctx.sheet(id: "strip.settings") {
+                                   StripSettingsView()
+                               }
                            })
     }
 

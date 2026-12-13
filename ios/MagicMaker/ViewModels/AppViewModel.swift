@@ -155,7 +155,8 @@ final class AppViewModel: ObservableObject {
     /// CoreBluetooth themselves.
     private func wireEngines() {
         tx.radioReady = { [weak self] in
-            self?.remoteLinkReady ?? false
+            // A linked LED strip with SEND MY PATTERNS HERE on takes sends with no transmitter.
+            (self?.remoteLinkReady ?? false) || StripSettingsClient.shared.directReady
         }
         tx.keepAwakeOn = { [weak self] in
             self?.keepAwakeActive ?? false
@@ -217,7 +218,7 @@ final class AppViewModel: ObservableObject {
     /// Android relay refuses raw_burst, and ESP32 firmware before 1.2 acknowledges it without
     /// sending; both get the step as an ordinary send instead.
     private func sendRawBurst(hex: String, durationMs: Int, completion: @escaping (Bool) -> Void) {
-        if relayLacksRawBurst || (relayBackend == .esp32 && esp32FirmwareOutdated) {
+        if !remoteLinkReady || relayLacksRawBurst || (relayBackend == .esp32 && esp32FirmwareOutdated) {
             tx.radioSend(hex, durationMs, completion)
             return
         }
@@ -709,6 +710,14 @@ final class AppViewModel: ObservableObject {
     /// once more through the other link when that one is up (a duplicate is harmless: the band's
     /// repeat guard). Each attempt that really leaves is noted as ours in BleTransmitter.transmit.
     private func routedSend(hex: String, durationMs: Int, completion: @escaping (Bool) -> Void) {
+        // No transmitter linked: the LED strip alone plays it (direct mode).
+        if !remoteLinkReady && StripSettingsClient.shared.sendDirect(hex: hex) {
+            let ms: Int = min(max(durationMs, 60), 10_000)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) {
+                completion(true)
+            }
+            return
+        }
         if relayMode.usesBleLinks { evaluateRouter(urgent: true) }
         let backend: RelayBackend = relayBackend
         // The ESP32 clamps a TX write to 60...12000 ms (0 means its default for the packet).

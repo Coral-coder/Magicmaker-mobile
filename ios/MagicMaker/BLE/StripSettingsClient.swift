@@ -134,6 +134,11 @@ final class StripSettingsClient: NSObject, ObservableObject {
         if direct { activate() }
     }
 
+    /// Direct mode is on and the strip is linked, so sends can go to it.
+    var directReady: Bool {
+        direct && phase == .ready && commandChar != nil
+    }
+
     /// Direct mode: hands a packet the app is transmitting to the strip. True when the strip is
     /// linked and will get it. A newer packet replaces one still waiting to go.
     @discardableResult
