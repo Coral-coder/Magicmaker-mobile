@@ -118,6 +118,8 @@ static uint8_t tpEarlyTheme(bool* flip) {
 // ---- favourites: a pattern on each letter, sent by holding the letter -----------------------------
 // NVS "mmpager" keys "fa".."fz": the packet bytes (3..29). Kept in RAM as well.
 static const uint32_t TP_HOLD_MS = 600;
+static int16_t gTpKeyLast = -1;    // the last key number pressed (INFO), raw event below
+static uint8_t gTpKeyLastRaw = 0;
 struct TpFav { uint8_t len; uint8_t pkt[29]; };
 static TpFav gTpFav[26];
 static void tpFavLoad() {
@@ -1485,8 +1487,6 @@ static void tpKey(uint8_t k, uint32_t now) {
 static uint8_t  gTpKeyDown = 0xFF;   // the letter key held now (0xFF: none)
 static uint32_t gTpKeyDownAt = 0;
 static bool     gTpKeyFired = false; // its hold already sent the favourite
-static int16_t  gTpKeyLast = -1;     // the last key number pressed (INFO), raw event below
-static uint8_t  gTpKeyLastRaw = 0;
 static uint32_t gTpKbPollAt = 0;     // missed-interrupt poll (LilyGoLib polls the TCA8418 too)
 
 static char tpKeyChar(uint8_t k) {
