@@ -40,7 +40,9 @@ enum VFDSettingsScreen: VFDScreen {
         y = background(ctx, c, y, w)
         y = VFDWatchSection.draw(ctx, c, y, w)
         y = firmware(ctx, c, y, w)
+        y = hubSync(ctx, c, y, w)
         y = boardPower(ctx, c, y, w)
+        y = ledStrip(ctx, c, y, w)
         y = about(ctx, c, y, w)
         return y
     }
@@ -562,6 +564,34 @@ extension VFDSettingsScreen {
                            })
     }
 
+    /// LED STRIP (SettingsStripSection): whether app sends go to the strip, and [STRIP SETTINGS],
+    /// which opens the strip's settings page (link, SEND MY PATTERNS HERE, LEDs, pins, button).
+    fileprivate static func ledStrip(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let strip: StripSettingsClient = StripSettingsClient.shared
+        var y: Int = VFDW.section(fb, L, c, top, w, "LED STRIP")
+        y = VFDW.textBlock(fb, L, c, y, w,
+                           "AN ESP32-S3 PLAYING BAND EFFECTS ON AN LED STRIP: SEND PATTERNS TO IT, LEDS, PINS, BRIGHTNESS, BUTTON.",
+                           color: VFDInk.dim)
+        let state: String
+        if !strip.direct {
+            state = "OFF"
+        } else if strip.directReady {
+            state = "ON, LINKED"
+        } else {
+            state = "ON, LOOKING"
+        }
+        y = VFDW.kv(fb, L, c, y + 1, w, "SEND PATTERNS HERE", state,
+                    color: strip.directReady ? VFDInk.highlight : VFDInk.text)
+        return VFDW.button(fb, L, c, y + 2, nil, "STRIP SETTINGS", primary: true,
+                           name: "button:STRIP SETTINGS", action: {
+                               ctx.sheet(id: "strip.settings") {
+                                   StripSettingsView()
+                               }
+                           })
+    }
+
     /// UPDATE: the same or an older version than the board runs asks first.
     fileprivate static func startFirmwareUpdate(_ ctx: VFDContext, confirm: String?) {
         guard let message = confirm else {
@@ -580,6 +610,19 @@ extension VFDSettingsScreen {
     /// is not current asks first; highlight when the board turned it off itself), the state note
     /// (highlight when the board was powered off from here) and [POWER OFF] (alarm, asks first;
     /// linked, firmware 1.5+).
+    /// HUB SYNC (SettingsHubSyncSection): LINKS, RECORDS, LAST SYNC and what it does.
+    fileprivate static func hubSync(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let s: HubSyncStatus = ctx.vm.hubSync
+        var y: Int = VFDW.section(fb, L, c, top, w, HubSyncStatus.title)
+        y = VFDW.kv(fb, L, c, y, w, "LINKS", VFDW.upper(s.summary), color: VFDInk.highlight)
+        y = VFDW.kv(fb, L, c, y, w, "RECORDS", "\(s.records)", color: VFDInk.highlight)
+        y = VFDW.kv(fb, L, c, y, w, "LAST SYNC", s.lastSyncText, color: VFDInk.highlight)
+        y = hint(fb, c, y, w, HubSyncStatus.caption)
+        return y
+    }
+
     fileprivate static func boardPower(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
         if ctx.vm.relayBackend != .esp32 {
             return top
@@ -617,6 +660,20 @@ extension VFDSettingsScreen {
             if !p.radioSleepNote.isEmpty {
                 y = VFDW.textBlock(fb, L, c, y + 1, w, p.radioSleepNote,
                                    color: p.radioSleepNoteIsWarning ? VFDInk.highlight : VFDInk.dim)
+            }
+        }
+        if let on = p.hubScan {
+            let labels: [String] = Esp32PowerCopy.hubScanLabels
+            let current: Int = Esp32PowerCopy.hubScanIndex(on)
+            y = VFDW.options(fb, L, c, y, w, labels, selected: current, label: Esp32PowerCopy.hubScanTitle,
+                             enabled: p.hubScanEnabled, columns: labels.count,
+                             onSelect: { (index: Int) -> Void in
+                                 if index != current {
+                                     ctx.vm.setEsp32HubScan(Esp32PowerCopy.hubScanEnabled(index: index))
+                                 }
+                             })
+            if !p.hubScanNote.isEmpty {
+                y = VFDW.textBlock(fb, L, c, y + 1, w, p.hubScanNote, color: VFDInk.dim)
             }
         }
         if !p.note.isEmpty {

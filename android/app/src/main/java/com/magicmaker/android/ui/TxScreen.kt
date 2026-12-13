@@ -8,10 +8,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,8 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.magicmaker.android.MagicMakerApp
 import com.magicmaker.android.core.LivePacketSection
@@ -64,7 +69,7 @@ import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
 
 // TX tab: the transmit library (built-in presets and everything learned) with FAVOURITES and the
-// user's FOLDERS on top, a search, the favourites as a list or a grid of tiles, the TX loop, the
+// user's FOLDERS on top, a search, the library as a list or a grid of band-face tiles, the TX loop, the
 // show PLAYLIST, effect links (share / import) and the last packet sent with AGAIN.
 // iOS: TxScreen.swift, plus what the iPhone's VFD TX screen adds (favourites, folders, grid,
 // search, playlist, share): Android's Standard theme shows those too.
@@ -207,32 +212,60 @@ private fun TxGroupHeader(group: TxGroup, collapsed: Boolean, onToggle: () -> Un
     }
 }
 
-/** A favourite as a tile: its face playing over its name. A tap sends, a hold opens the menu. */
+/** About one grid tile every this much width; never fewer than four across. */
+private val TxTileMinWidth: Dp = 64.dp
+
+private fun txGridColumns(width: Dp): Int = maxOf(4, (width / TxTileMinWidth).toInt())
+
+/**
+ * A packet as a grid tile: only its band face, playing. A packet with no effect the face can play
+ * shows its name instead. A tap sends, a hold opens the menu.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TxTile(packet: MagicPacket, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(AppColors.Radius)
-    Column(
+    Box(
         modifier
+            .aspectRatio(1f)
             .clip(shape)
             .background(if (selected) AppColors.Cyan.copy(alpha = 0.12f) else AppColors.Panel.copy(alpha = 0.6f))
-            .border(0.5.dp, if (selected) AppColors.Cyan else AppColors.PanelLine, shape)
+            .border(if (selected) 1.dp else 0.5.dp, if (selected) AppColors.Cyan else AppColors.PanelLine, shape)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .semantics { contentDescription = packet.label }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
     ) {
         if (rememberPacketPlays(packet.hex)) {
-            PacketRowFace(packet.hex, size = 48.dp)
+            BandLoopFace(packet.hex, Modifier.fillMaxSize(), cells = 19)
         } else {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Star, contentDescription = null, tint = AppColors.Amber, modifier = Modifier.size(22.dp))
-            }
+            Text(
+                packet.label.uppercase(), style = techLabel(), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center, color = if (selected) AppColors.Cyan else AppColors.TextPrimary,
+            )
         }
-        Text(
-            packet.label.uppercase(), style = techLabel(), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, color = if (selected) AppColors.Cyan else AppColors.TextPrimary,
-        )
+    }
+}
+
+/** One row of grid tiles, padded out with empty cells so every tile keeps the same width. */
+@Composable
+private fun TxTileRow(
+    row: List<MagicPacket>,
+    columns: Int,
+    selectedId: Long,
+    onTap: (MagicPacket) -> Unit,
+    onLongPress: (MagicPacket) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        row.forEach { packet ->
+            TxTile(
+                packet, selected = packet.id == selectedId,
+                onTap = { onTap(packet) },
+                onLongPress = { onLongPress(packet) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
@@ -438,50 +471,46 @@ internal fun TransmitTab(app: MagicMakerApp, state: ServiceState.UiState, onLoad
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("NO TX LIBRARY — RUN RX SESSION", style = techLabel(), color = AppColors.TextDim)
                 }
-            } else if (searching) {
-                LazyColumn(contentPadding = PaddingValues(horizontal = AppDimens.pad)) {
-                    items(found, key = { "s-${it.id}-${it.hex}" }) { packet -> PacketRow(packet) }
-                }
             } else {
-                LazyColumn(contentPadding = PaddingValues(horizontal = AppDimens.pad)) {
-                    groups.forEach { group ->
-                        val folded = isCollapsed(group)
-                        item(key = "tx-${group.key}") {
-                            TxGroupHeader(
-                                group, folded,
-                                onToggle = { toggleCollapsed(group) },
-                                onRename = { renameFolder = group.folder },
-                                onDelete = { deleteFolder = group.folder },
-                            )
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val columns: Int = txGridColumns(maxWidth - AppDimens.pad * 2)
+                    LazyColumn(contentPadding = PaddingValues(horizontal = AppDimens.pad)) {
+                        if (searching) {
+                            if (grid) {
+                                items(found.chunked(columns), key = { row -> "s-grid-${row.first().id}-${row.first().hex}" }) { row ->
+                                    TxTileRow(row, columns, selectedTxId, onTap = { onSelectPacket(it) }, onLongPress = { actionTarget = it })
+                                }
+                            } else {
+                                items(found, key = { "s-${it.id}-${it.hex}" }) { packet -> PacketRow(packet) }
+                            }
+                            return@LazyColumn
                         }
-                        if (folded) return@forEach
-                        if (group.key == TxGroups.FAVOURITES && grid) {
-                            val columns = if (wide) 4 else 3
-                            items(group.packets.chunked(columns), key = { row -> "tx-fav-grid-${row.first().id}-${row.first().hex}" }) { row ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
-                                ) {
-                                    row.forEach { packet ->
-                                        TxTile(
-                                            packet, selected = packet.id == selectedTxId,
-                                            onTap = { onSelectPacket(packet) },
-                                            onLongPress = { actionTarget = packet },
-                                            modifier = Modifier.weight(1f),
-                                        )
+                        groups.forEach { group ->
+                            val folded = isCollapsed(group)
+                            item(key = "tx-${group.key}") {
+                                TxGroupHeader(
+                                    group, folded,
+                                    onToggle = { toggleCollapsed(group) },
+                                    onRename = { renameFolder = group.folder },
+                                    onDelete = { deleteFolder = group.folder },
+                                )
+                            }
+                            if (folded) return@forEach
+                            if (grid) {
+                                // GRID: every group as tiles of just the band face.
+                                items(group.packets.chunked(columns), key = { row -> "tx-grid-${group.key}-${row.first().id}-${row.first().hex}" }) { row ->
+                                    TxTileRow(row, columns, selectedTxId, onTap = { onSelectPacket(it) }, onLongPress = { actionTarget = it })
+                                }
+                            } else if (wide) {
+                                items(group.packets.chunked(2), key = { row -> "tx-${group.key}-${row.first().id}-${row.first().hex}" }) { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppDimens.gap)) {
+                                        row.forEach { packet -> Box(Modifier.weight(1f)) { PacketRow(packet) } }
+                                        if (row.size == 1) Spacer(Modifier.weight(1f))
                                     }
-                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
+                            } else {
+                                items(group.packets, key = { "tx-${group.key}-${it.id}-${it.hex}" }) { packet -> PacketRow(packet) }
                             }
-                        } else if (wide) {
-                            items(group.packets.chunked(2), key = { row -> "tx-${group.key}-${row.first().id}-${row.first().hex}" }) { row ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppDimens.gap)) {
-                                    row.forEach { packet -> Box(Modifier.weight(1f)) { PacketRow(packet) } }
-                                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        } else {
-                            items(group.packets, key = { "tx-${group.key}-${it.id}-${it.hex}" }) { packet -> PacketRow(packet) }
                         }
                     }
                 }

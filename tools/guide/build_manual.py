@@ -323,8 +323,7 @@ for _w in ('["SEND", "UNDO", "SAVE", "COMPARE"]', '"LAST EDITS"', '"KEEP BEFORE"
            '"SEND NOW"', '"< PREV"', '"NEXT >"', '(expanded ? "- " : "+ ")'):
     need(_w in _LABSCREEN, f"VFDLabScreen {_w}")
 _TXSCREEN = read("ios/MagicMaker/VFD/VFDTxScreen.swift")
-for _w in ('"GRID"', '"LIST"', '"SEARCH…"', "let cols: Int = 3", "NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES",
-           "NOTHING FOUND — × CLEARS THE SEARCH"):
+for _w in ('"GRID"', '"LIST"', '"SEARCH…"', "NOTHING FOUND — × CLEARS THE SEARCH"):
     need(_w in _TXSCREEN, f"VFDTxScreen {_w}")
 _ONAIR = read("ios/MagicMaker/VFD/VFDOnAirBar.swift")
 need('"AGAIN"' in _ONAIR and '"STOP"' in _ONAIR, "VFDOnAirBar buttons")
@@ -2863,13 +2862,14 @@ def story_tx(S):
     S.append(P("The row between the controls and the library has two buttons and a search box. The button "
                "that is solid is the view you are in; the app remembers which one you left on."))
     S += bullets([
-        "<b>GRID</b> shows your <b>favourites</b> and nothing else, as tiles three across: a live band face "
-        "over the effect's name (a name too long for its tile runs across it as a ticker). <b>Tap</b> a tile "
+        "<b>GRID</b> shows the <b>whole library</b>, the same effects as LIST, as small tiles packed as many "
+        "across as fit: each tile is the effect's live band face (an effect the face can't play shows its name, "
+        "running as a ticker when it is too long). A favourite stays where it is, in its own section or "
+        "folder. <b>Tap</b> a tile "
         "and the effect is sent, exactly as a tap on its row does; while LOOP is on it becomes the effect the "
         "loop repeats. <b>Press and hold</b> a tile for the row's menu (section 11.1). Tiles do not take a "
         "swipe: delete or recategorize from the menu.",
         "<b>LIST</b> is the whole library in rows, as before.",
-        "With no favourite yet, GRID says NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES.",
     ])
     S.append(GridSketch([(COOKBOOK[k]["name"].upper(), face_leds(COOKBOOK[k]["bytes"])) for k in (0, 9, 13, 4, 10, 15)]))
     S.append(P("TX with GRID on (a sketch).", "caption"))
@@ -4586,8 +4586,6 @@ def build_story():
          "Tap × in the search box; tap LIST; tap the group header; CLASS (section 11.6)."],
         ["NOTHING FOUND — × CLEARS THE SEARCH", "No name holds every word you typed, and no packet holds those "
          "hex digits.", "Type less: one word of the name, or tap ×."],
-        ["GRID is empty: NO FAVOURITES YET — IN LIST, HOLD A ROW: ADD TO FAVOURITES", "The grid shows favourites "
-         "only, and there are none.", "LIST → hold a row → ADD TO FAVOURITES → GRID."],
         ["<b>A Lab section is only one row</b>", "It is folded. The words at its right are its summary.",
          "Tap the row to open it (section 2.4)."],
         ["COMPARE is dim, or says NOTHING TO COMPARE YET", "The packet has not been changed yet, so there is no "
