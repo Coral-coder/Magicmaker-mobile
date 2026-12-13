@@ -64,6 +64,7 @@
 #include "storage_littlefs.h"
 #include "kv_nvs.h"
 #include "hub_nimble.h"
+#include "hub_scan.h"     // 2.1: hears show packets and adds the new ones to the hub (set_hub_scan)
 
 // ---- RelayProtocol contract (must match the app) -------------------------------------
 static const char* SERVICE_UUID  = "A7830001-0000-1000-8000-00805F9B34FB";
@@ -503,7 +504,7 @@ static void ledService(uint32_t now, int linked) {
   const bool on = (int32_t)(gLedOnUntil - now) > 0;
   if (on != gLedOn) {
     gLedOn = on;
-    digitalWrite(STATUS_LED, on ? HIGH : LOW);
+    if (STATUS_LED >= 0) digitalWrite(STATUS_LED, on ? HIGH : LOW);
   }
 }
 
@@ -542,6 +543,8 @@ static void publishSnapshot() {
 #endif
   s.btSleep = mmBtModemSleep();
   s.radioSleepOff = mmBtSleepOffReason();
+  s.hubScan = hubScanEnabled() ? 1 : 0;
+  s.hubLearned = hubScanLearned();
 #if MM_DEBUG_TIMING
   s.advMaxUs = gAdvMaxUs;
 #endif
@@ -703,7 +706,7 @@ static void beginPowerOff(uint8_t reason, uint32_t now) {
   AdvState off;
   memset(&off, 0, sizeof(off));
   advApply(off);           // ADV_OFF: advManage() is not called again
-  digitalWrite(STATUS_LED, LOW);
+  if (STATUS_LED >= 0) digitalWrite(STATUS_LED, LOW);
   gLedOn = false;
   otaCancelRestart();      // a finished update starts at the next RST instead
   gOffStage = OFF_NOTICE;
@@ -792,7 +795,7 @@ static void restartNow() {
 #if MM_HELTEC_V3
   powerFlushSaves();
 #endif
-  digitalWrite(STATUS_LED, LOW);
+  if (STATUS_LED >= 0) digitalWrite(STATUS_LED, LOW);
   esp_restart();  // never returns
 }
 
@@ -836,8 +839,8 @@ void setup() {
   }
   btSleepBegin(reset);                    // the modem-sleep setting (+ crash / no-link boot rules), before NimBLE starts
 #endif
-  pinMode(STATUS_LED, OUTPUT);
-  digitalWrite(STATUS_LED, LOW);
+  if (STATUS_LED >= 0) pinMode(STATUS_LED, OUTPUT);
+  if (STATUS_LED >= 0) digitalWrite(STATUS_LED, LOW);
 
   RelaySettings defaults;
   defaults.wakeMs = DEFAULT_WAKE_MS;
@@ -863,6 +866,7 @@ void setup() {
   NimBLEDevice::setPower(LINK_POWER);     // default (the link); advertising power is set per advert
   btSleepStart();                         // modem-sleep guard (Heltec V3 builds with the wrap)
   gShadow.hasRadioSleep = mmBtSleepAvailable();  // set_radio_sleep: only where the setting exists
+  gShadow.hasHubScan = true;              // set_hub_scan (2.1)
 
   gServer = NimBLEDevice::createServer();
   gServer->setCallbacks(new ServerCallbacks());
@@ -894,7 +898,7 @@ void setup() {
   // ---- Sync hub: library store + node (NimBLE is up, so the RF RNG and the MAC are available) ----
   // The index is sized from the largest free heap block after every other buffer (spec §4.4) and
   // allocated last; on failure it halves down to the floor, then the DB starts DB_FAILED.
-  const uint32_t capMax = MM_HELTEC_V3 ? HUB_CAP_MAX_S3 : HUB_CAP_MAX_CLASSIC;
+  const uint32_t capMax = (MM_HELTEC_V3 || MM_TPAGER) ? HUB_CAP_MAX_S3 : HUB_CAP_MAX_CLASSIC;
   uint32_t cap = hubIndexCap(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), capMax);
   gIndexMem = nullptr;
   while (cap >= HUB_CAP_MIN) {
@@ -944,6 +948,7 @@ void setup() {
   hp.trace = nullptr;
   gHub.begin(hc, hp, millis());
   gHubStarted = true;
+  hubScanBegin(&gHub, MM_HEARD_HOOK);  // the saved setting (off by default; the pager: on)
   gOtaBeforeRestart = []() { gHub.flushNow(millis()); };  // flush before the post-update restart
 
   gIdleSince = millis();
@@ -988,6 +993,10 @@ void loop() {
       }
       continue;
     }
+    if (cmd.type == RELAY_CMD_SET_HUB_SCAN) {  // the hub scanner on / off (saved; applies now)
+      hubScanSetEnabled(cmd.en);
+      continue;
+    }
     if (cmd.type == RELAY_CMD_SYNC_RESET) {  // an AUTHED member asked to reset the library copy
       gHub.syncReset(cmd.conn, millis());
       continue;
@@ -1009,6 +1018,7 @@ void loop() {
   }
   advManage(now, linked);
   gHub.service(now);  // sync work within its budgets (callbacks only enqueued; flash only through the gate)
+  hubScanService(now, gEngine.timedJob() || otaBusy());  // listen between bursts; new show packets to the hub
   ledService(now, linked);
 
 #if MM_HELTEC_V3
@@ -1089,6 +1099,8 @@ void loop() {
   if (otaMs < waitMs) waitMs = otaMs;
   const uint32_t syncMs = gHub.nextDueMs(after);  // 0 = more sync work now; else the next task
   if (syncMs < waitMs) waitMs = syncMs;
+  const uint32_t scanMs = hubScanNextMs(after);
+  if (scanMs < waitMs) waitMs = scanMs;
   if (gRestartAt != 0) {
     const int32_t restartMs = (int32_t)(gRestartAt - after);
     const uint32_t r = restartMs > 0 ? (uint32_t)restartMs : (restartHeld() ? RESTART_HELD_POLL_MS : 1);

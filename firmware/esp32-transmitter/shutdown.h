@@ -92,7 +92,7 @@ static void mmReleaseSleepHolds() {
   }
   gpio_deep_sleep_hold_en();           // 35/36 keep their level; IDF isolates 37, 43, 44, 33-48 at entry
 #else
-  digitalWrite(MM_STATUS_LED_PIN, LOW);
+  if (MM_STATUS_LED_PIN >= 0) digitalWrite(MM_STATUS_LED_PIN, LOW);
 #if defined(CONFIG_IDF_TARGET_ESP32)
   rtc_gpio_isolate(GPIO_NUM_12);       // IDF's own deep-sleep advice (WROVER pull-up on MTDI)
 #endif
