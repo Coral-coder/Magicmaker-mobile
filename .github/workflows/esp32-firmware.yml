@@ -5,7 +5,7 @@ name: ESP32 Firmware
 # merged image per board (each flashed at offset 0x0) as a GitHub Release:
 #   magicmaker-esp32.bin      classic ESP32           (4MB, bootloader at 0x1000)
 #   magicmaker-heltec-v3.bin  Heltec WiFi LoRa 32 V3  (ESP32-S3, 8MB, bootloader at 0x0)
-#   magicmaker-tpager.bin     LilyGO T-LoRa Pager     (ESP32-S3, 16MB QIO, 8MB QSPI PSRAM,
+#   magicmaker-tpager.bin     LilyGO T-LoRa Pager     (ESP32-S3, 16MB DIO header, 8MB QSPI PSRAM,
 #                                                      bootloader at 0x0; -DMM_TPAGER=1)
 # flash.ps1 / flash.sh detect which board is plugged in and flash the matching image -
 # no local Arduino toolchain needed.
@@ -223,14 +223,16 @@ jobs:
             0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
           cp "$APP" magicmaker-heltec-v3-app.bin
 
-          # LilyGO T-LoRa Pager (ESP32-S3, 16MB QIO @ 80MHz): bootloader at 0x0. The app image is
-          # also what the M5 Launcher installs from the SD card.
+          # LilyGO T-LoRa Pager (ESP32-S3, 16MB @ 80MHz): bootloader at 0x0. The app image is
+          # also what the M5 Launcher installs from the SD card. Header mode is DIO, the same as
+          # the 2.0.17 core's own upload (boards.txt: esp32s3 FlashMode=qio -> build.flash_mode=dio,
+          # build.boot=qio); the qio bootloader switches the flash to QIO itself.
           APP=$(ls build-tpager/*.ino.bin | head -1)
           BOOT=$(ls build-tpager/*.bootloader.bin | head -1)
           PART=$(ls build-tpager/*.partitions.bin | head -1)
           echo "tpager: app=$APP boot=$BOOT part=$PART boot0=$BOOT0"
           python3 -m esptool --chip esp32s3 merge_bin -o magicmaker-tpager.bin \
-            --flash_mode qio --flash_freq 80m --flash_size 16MB \
+            --flash_mode dio --flash_freq 80m --flash_size 16MB \
             0x0 "$BOOT" 0x8000 "$PART" 0xe000 "$BOOT0" 0x10000 "$APP"
           cp "$APP" magicmaker-tpager-app.bin
 
@@ -262,6 +264,12 @@ jobs:
           size_ok = (b[3] >> 4) == 4
           print(f"magicmaker-tpager.bin: header flash size byte {b[3]:#04x}: {'16MB OK' if size_ok else 'NOT 16MB'}")
           ok = ok and size_ok
+          # Header mode byte must be DIO (0x02), as the core's own upload writes it.
+          for path in ("magicmaker-tpager.bin", "magicmaker-heltec-v3.bin"):
+              h = open(path, "rb").read(4)
+              mode_ok = h[2] == 0x02
+              print(f"{path}: header bytes {h.hex(' ')}, mode byte {h[2]:#04x}: {'DIO OK' if mode_ok else 'NOT DIO'}")
+              ok = ok and mode_ok
           sys.exit(0 if ok else 1)
           EOF
 
