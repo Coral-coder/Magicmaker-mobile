@@ -380,6 +380,7 @@ enum RelayAction : uint8_t {
   RELAY_ACT_SET_RADIO_SLEEP,  // BLE modem sleep on/off (Heltec V3 builds with it; applies at boot)
   RELAY_ACT_SYNC_STATUS,      // read back the sync-hub status object on the next STATUS read (proto 4)
   RELAY_ACT_SYNC_RESET,       // reset the hub's library copy (AUTHED member connections only, proto 4)
+  RELAY_ACT_SET_HUB_SCAN,     // 2.1: the hub scanner on/off (saved); it adds heard show packets to the hub
   RELAY_ACT_UNSUPPORTED,      // library, auto rules, scan filter, live-feed edits, Wi-Fi pairing
 };
 
@@ -468,6 +469,8 @@ static const RelayActionName RELAY_ACTIONS[] = {
     {"set_bt_sleep", RELAY_ACT_SET_RADIO_SLEEP},
     {"sync_status", RELAY_ACT_SYNC_STATUS},
     {"sync_reset", RELAY_ACT_SYNC_RESET},
+    {"set_hub_scan", RELAY_ACT_SET_HUB_SCAN},
+    {"hub_scan", RELAY_ACT_SET_HUB_SCAN},
 };
 
 static inline uint8_t relayActionFor(const char* lowerName) {
@@ -495,6 +498,7 @@ enum RelayCmdType : uint8_t {
   RELAY_CMD_SET_RADIO_SLEEP, // en (saved; the board restarts when the radio has to change)
   RELAY_CMD_SYNC_STATUS,     // no loop work: the callback arms the sync-status reply window (conn)
   RELAY_CMD_SYNC_RESET,      // loop() calls gHub.syncReset(conn) (member connections only)
+  RELAY_CMD_SET_HUB_SCAN,    // en (saved in NVS "mm"/"hubScan"; applies at once)
 };
 
 enum : uint8_t {
@@ -532,6 +536,7 @@ struct RelayShadow {
   bool haveWandLoopPacket;
   bool hasBattery;
   bool hasRadioSleep;
+  bool hasHubScan;    // 2.1 images: the hub scanner exists (set_hub_scan)
   bool syncMember;   // the writing connection is an AUTHED hub member (set by the callback from the
                      // published member-conn shadow); gates sync_reset (plan §8.5)
 };
@@ -778,6 +783,22 @@ static inline bool relayParseCommand(const char* s, size_t n, const RelayShadow&
       return true;
     }
 
+    case RELAY_ACT_SET_HUB_SCAN: {
+      if (!sh.hasHubScan) {
+        relayReplyError(r, "unsupported");
+        return false;
+      }
+      // "enabled" must be given as a bool, as for set_radio_sleep.
+      const bool on = relayBoolParam(s, n, "enabled", true);
+      if (on != relayBoolParam(s, n, "enabled", false)) {
+        relayReplyError(r, "bad enabled");
+        return false;
+      }
+      c.type = RELAY_CMD_SET_HUB_SCAN;
+      c.en = on;
+      return true;
+    }
+
     case RELAY_ACT_SYNC_STATUS:
       // No loop() work: the callback stashes the reply window and answers the next STATUS read with
       // the sync object. c.type lets the callback recognise it; ok reply.
@@ -866,6 +887,8 @@ struct RelaySnapshot {
   bool     btSleep;      // diagnostic: BLE modem sleep is on (btsleep.h)
   uint8_t  radioSleepOff; // diagnostic: why the modem-sleep setting is OFF (RELAY_RSOFF_*); 0 = no key
   uint32_t advMaxUs;     // diagnostic: longest advertising restart, us (0: no key; MM_DEBUG_TIMING)
+  int8_t   hubScan;      // 2.1: the hub scanner setting, 0 / 1; < 0: no keys (no scanner in this image)
+  uint32_t hubLearned;   // 2.1: new patterns the scanner added to the hub since boot
 };
 
 // The link of the phone reading STATUS (diagnostic "conn"), from the read callback.
@@ -984,6 +1007,10 @@ static inline size_t relayFormatStatus(const RelaySnapshot& s, const RelayReply&
     if (s.batLow) relayPutBoolKey(o, "batLow", true);
   }
   if (s.cutMv >= 0) relayPutIntKey(o, "cutMv", s.cutMv);
+  if (s.hubScan >= 0) {
+    relayPutBoolKey(o, "hubScan", s.hubScan > 0);
+    relayPutIntKey(o, "hubLearned", (int32_t)(s.hubLearned > 2147483647u ? 2147483647u : s.hubLearned));
+  }
   if (r.items) relayPut(o, ",\"items\":[]");
 
   // The running program's packet (and the loop's label), as far as they fit.
