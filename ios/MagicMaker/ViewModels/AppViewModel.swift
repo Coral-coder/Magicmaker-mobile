@@ -114,6 +114,11 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var keepRunningInBackground: Bool = UserDefaults.standard.bool(forKey: "MMKeepRunningInBackground")
     @Published private(set) var backgroundKeepAlive: BackgroundKeepAlive = .off
     private var lifecycleObservers: [NSObjectProtocol] = []
+    /// Silent-audio keep-alive that holds the app out of the suspended state so the Disney scan
+    /// keeps delivering adverts with the screen off. Active only while backgrounded, the setting is
+    /// on, and the scan is running.
+    private let audioKeepAlive = BackgroundAudioKeepAlive()
+    private var appInBackground = false
 
     /// What "Keep running in background" is doing right now (SETTINGS → BACKGROUND).
     enum BackgroundKeepAlive: Equatable {
@@ -418,6 +423,15 @@ final class AppViewModel: ObservableObject {
     /// Background location runs only while the setting is on and there is work; otherwise iOS may
     /// suspend the app as usual. Idempotent: the 2 s relay poll calls it too.
     func updateBackgroundKeepAlive() {
+        // Scanning in the background: keep the no-filter scan from narrowing, and hold the app alive
+        // with silent audio while it is backgrounded and actually scanning, so adverts keep coming.
+        ble.setKeepFullScanInBackground(keepRunningInBackground)
+        let wantAudioKeepAlive: Bool = keepRunningInBackground && scan.scanActive && appInBackground
+        if wantAudioKeepAlive {
+            audioKeepAlive.start()
+        } else {
+            audioKeepAlive.stop()
+        }
         let work: Bool = backgroundWorkActive
         location.setBackgroundKeepAlive(keepRunningInBackground && work)
         let next: BackgroundKeepAlive
@@ -460,6 +474,7 @@ final class AppViewModel: ObservableObject {
     /// Decided with the work running right now before the tracker hears about the move, so
     /// updates that should keep the app alive are never stopped on the way to the background.
     private func appLifecycleChanged(background: Bool) {
+        appInBackground = background
         updateBackgroundKeepAlive()
         location.setAppInBackground(background)
     }
