@@ -23,6 +23,7 @@ struct RosterEntry {
   int8_t battPct;
   int8_t charging;
   int16_t runtimeMin;
+  uint16_t state;  // the latest HB state bits (HB_STATE_*): scanning, loops, low power, ...
   uint8_t nameLen;
   uint8_t name[20];
   uint32_t lastAnyMs;
@@ -54,6 +55,7 @@ class Roster {
       e->battPct = hb.battPctValue();
       e->charging = hb.chargingValue();
       e->runtimeMin = hb.runtimeMinValue();
+      e->state = hb.stateValue();
       e->nameLen = hb.name.len > sizeof(e->name) ? (uint8_t)sizeof(e->name) : hb.name.len;
       if (e->nameLen) memcpy(e->name, hb.name.b, e->nameLen);
     }
@@ -107,6 +109,63 @@ class Roster {
     for (uint8_t i = 0; i < HUB_ROSTER_MAX; i++)
       if (items_[i].used) n++;
     return n;
+  }
+
+  // How good a transmitter one candidate is, highest first (the user's rule): the ESP32 while it
+  // runs a loop is the perpetually-on source; then whoever is not scanning, since a scanning radio
+  // transmits worse; a scanning device is the last resort. Ties break toward the ESP32 (it never
+  // scans), then the most recently heard. Pure, so the host tests can check the ordering directly.
+  static uint8_t txTier(bool isEsp32, bool scanning, bool looping) {
+    if (isEsp32 && looping) return 3;
+    if (!scanning) return 2;
+    return 1;
+  }
+
+  // The fastest transmitter the hub can see, among the devices that can transmit: the hub itself
+  // (an ESP32, which never scans) and any Android relay. An iPhone cannot transmit manufacturer
+  // data on stock iOS, so it is never a candidate. selfState carries the hub's own HB_STATE_* bits
+  // (its loops); selfId/selfKind describe the hub. A roster device is a candidate only while it is
+  // still present (heard within HUB_LOST_S).
+  HubTxElect electTransmitter(uint16_t selfState, uint8_t selfKind, const Id8& selfId,
+                              uint32_t now) const {
+    const bool selfLoop = (selfState & (HB_STATE_TX_LOOP | HB_STATE_WAND_LOOP)) != 0;
+    HubTxElect best;
+    best.valid = true;
+    best.isSelf = true;
+    best.id = selfId;
+    best.kind = selfKind;
+    best.reason = selfLoop ? HUB_TX_ESP32_LOOP : HUB_TX_ESP32_NOSCAN;
+    uint8_t bestTier = txTier(true, false, selfLoop);
+    bool bestIsEsp = true;
+    uint32_t bestLast = now;  // the hub is "heard now"
+    for (uint8_t i = 0; i < HUB_ROSTER_MAX; i++) {
+      const RosterEntry& e = items_[i];
+      if (!e.used) continue;
+      if (e.kind != KIND_HUB && e.kind != KIND_ANDROID) continue;  // iPhone cannot transmit
+      if (ageS(e, now) > HUB_LOST_S) continue;                     // no longer present
+      const bool isEsp = e.kind == KIND_HUB;
+      const bool scanning = (e.state & HB_STATE_SCANNING) != 0;
+      const bool looping = (e.state & (HB_STATE_TX_LOOP | HB_STATE_WAND_LOOP)) != 0;
+      const uint8_t t = txTier(isEsp, scanning, looping);
+      bool better = t > bestTier;
+      if (!better && t == bestTier) {
+        if (isEsp && !bestIsEsp) better = true;
+        else if (isEsp == bestIsEsp && (int32_t)(e.lastAnyMs - bestLast) > 0) better = true;
+      }
+      if (better) {
+        bestTier = t;
+        bestIsEsp = isEsp;
+        bestLast = e.lastAnyMs;
+        best.valid = true;
+        best.isSelf = false;
+        best.id = e.id;
+        best.kind = e.kind;
+        best.reason = t == 3 ? HUB_TX_ESP32_LOOP
+                             : (t == 2 ? (isEsp ? HUB_TX_ESP32_NOSCAN : HUB_TX_PEER_NOSCAN)
+                                       : HUB_TX_PEER_SCAN);
+      }
+    }
+    return best;
   }
 
  private:

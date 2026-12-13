@@ -726,6 +726,25 @@ struct HubPhoneRow {
   int16_t runtimeMin;    // -1 unknown
   uint8_t path;          // HubPath (fresh = within T_PATH_FRESH_MS)
   uint8_t viaKind;       // the forwarder's kind when path has VIA
+  uint16_t hbState;      // HB state bits the hub last heard from this device (0 unknown)
+};
+
+// Why a device was picked as the fastest transmitter, for the DEVICES view and sync_status.
+enum HubTxReason : uint8_t {
+  HUB_TX_NONE = 0,         // nothing can transmit
+  HUB_TX_ESP32_LOOP = 1,   // the ESP32 is running a loop: the perpetually-on source
+  HUB_TX_ESP32_NOSCAN = 2, // the ESP32 is preferred: it never scans
+  HUB_TX_PEER_NOSCAN = 3,  // the ESP32 is unavailable; a peer that is not scanning
+  HUB_TX_PEER_SCAN = 4     // last resort: a peer, though it is scanning
+};
+
+// The transmitter the hub elects from everyone it can hear (Roster::electTransmitter).
+struct HubTxElect {
+  bool valid;      // false when nothing can transmit
+  bool isSelf;     // the ESP32 hub itself
+  Id8 id;          // the elected device (the hub's own id when isSelf)
+  uint8_t kind;    // KIND_*
+  uint8_t reason;  // HubTxReason
 };
 
 struct HubStatus {
@@ -754,6 +773,7 @@ struct HubStatus {
   uint32_t badFrames;
   uint32_t rxOverflows;
   uint32_t liveDropped;  // live RECs / EVTs dropped by the outbox
+  HubTxElect tx;         // the elected fastest transmitter (not scanning / ESP32 running a loop)
   uint8_t nPhones;       // rows used, members first, then other recent devices
   HubPhoneRow phones[HUB_ROSTER_MAX];
   uint8_t nMemberConns;  // sync_reset is accepted from these connections only
