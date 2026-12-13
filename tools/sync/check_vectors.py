@@ -116,6 +116,10 @@ def check_apply(v):
                                        unhex(st["self"]), **kw)
                 eq(hexu(e.body), st["expect"]["bodyHex"], what); eq(e.version[0], st["expect"]["updatedAt"], what)
                 eq(ev, st["expect"]["evicted"], what)
+            elif st["op"] == "setting":
+                e, ev = led.local_setting(st["name"], st["value"], st["now"], unhex(st["self"]))
+                eq(hexu(e.body), st["expect"]["bodyHex"], what); eq(e.version[0], st["expect"]["updatedAt"], what)
+                eq(ev, st["expect"]["evicted"], what); eq(e.to_json(), st["expect"]["entry"], what)
             else:
                 e = led.local_learn(unhex(st["packet"]))
                 eq(e is not None, st["expect"]["created"], what)
@@ -182,7 +186,7 @@ def check_pages(v):
         excl = pull.get("exclude", 0) == 1 and c["excludeOk"]
         recs, pe = R.serve_page([E(x) for x in c["entries"]], c["durableHigh"], pull["since"],
                                 pull.get("limit", 24), pull.get("maxBytes", 1536), excl, unhex(c["puller"]),
-                                pull["reqId"])
+                                pull["reqId"], c["pullerCaps"])
         eq([hexu(r) for r in recs], c["expect"]["recs"], c["name"]); eq(pe, c["expect"]["pageEnd"], c["name"])
         eq(hexu(R.encode_msg(R.PAGE_END, pe)), c["expect"]["pageEndHex"], c["name"]); ok("pages")
 
@@ -218,6 +222,8 @@ def check_routing(v):
         eq(R.subs_for(c["selfKind"], c["peerKind"]), c["subs"], "subs"); ok("routing.subs")
     for c in r["caps"]:
         eq(R.CAPS_BY_KIND[c["kind"]], c["caps"], "caps"); ok("routing.caps")
+    for c in r["nsFilter"]:
+        eq(R.peer_takes_ns(c["ns"], c["peerCaps"]), c["expect"], "nsFilter"); ok("routing.nsFilter")
 
 
 def check_events(v):

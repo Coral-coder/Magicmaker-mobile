@@ -52,6 +52,12 @@ HB_EVTWM_MAX = 4
 
 NS_LIB = 0
 NS_NEWWAND = 1
+NS_SETTING = 2      # SYNC v2: shared settings (section 4.5)
+
+SETTING_NAME_MIN = 3
+SETTING_NAME_MAX = 29
+VALUE_MIN = -2_147_483_648
+VALUE_MAX = 2_147_483_647
 
 FLAG_DELETED = 0x01
 FLAG_USER_EDITED = 0x02
@@ -78,11 +84,12 @@ CAP_EVENTS = 0x0002
 CAP_TRANSMITTER = 0x0008
 CAP_PROGRAMS = 0x0010
 CAP_LOOPS_BY_HEX = 0x0020
+CAP_SETTINGS = 0x0040   # SYNC v2: the node stores and forwards SETTING records (ns 2)
 
 CAPS_BY_KIND = {
-    KIND_HUB: CAP_FEED | CAP_TRANSMITTER | CAP_PROGRAMS | CAP_LOOPS_BY_HEX,               # 0x0039
-    KIND_ANDROID: CAP_FEED | CAP_EVENTS | CAP_TRANSMITTER | CAP_PROGRAMS | CAP_LOOPS_BY_HEX,  # 0x003B
-    KIND_IOS: CAP_FEED,                                                                 # 0x0001
+    KIND_HUB: CAP_FEED | CAP_TRANSMITTER | CAP_PROGRAMS | CAP_LOOPS_BY_HEX | CAP_SETTINGS,               # 0x0079
+    KIND_ANDROID: CAP_FEED | CAP_EVENTS | CAP_TRANSMITTER | CAP_PROGRAMS | CAP_LOOPS_BY_HEX | CAP_SETTINGS,  # 0x007B
+    KIND_IOS: CAP_FEED | CAP_SETTINGS,                                                                 # 0x0041
 }
 
 PULL_LIMIT_DEFAULT = 24
@@ -251,14 +258,15 @@ def normalize_kind(s):
 # Record key and body
 # ---------------------------------------------------------------------------------------------
 
-T_KEY, T_UPDATED, T_ORIGIN, T_FLAGS, T_LABEL, T_CATEGORY, T_NOTE, T_KIND, T_PLACE = range(0x10, 0x19)
-BODY_TAGS = (T_KEY, T_UPDATED, T_ORIGIN, T_FLAGS, T_LABEL, T_CATEGORY, T_NOTE, T_KIND, T_PLACE)
+T_KEY, T_UPDATED, T_ORIGIN, T_FLAGS, T_LABEL, T_CATEGORY, T_NOTE, T_KIND, T_PLACE, T_VALUE = range(0x10, 0x1A)
+BODY_TAGS = (T_KEY, T_UPDATED, T_ORIGIN, T_FLAGS, T_LABEL, T_CATEGORY, T_NOTE, T_KIND, T_PLACE, T_VALUE)
 
 CLASS_PRESENCE = "PRESENCE"
 CLASS_USER = "USER"
 CLASS_RESET = "RESET"
 CLASS_TOMBSTONE = "TOMBSTONE"
 CLASS_NEWWAND = "NEWWAND"
+CLASS_SETTING = "SETTING"
 
 
 def check_packet(packet):
@@ -266,6 +274,24 @@ def check_packet(packet):
         raise SyncError(E_BAD_MSG, "packet_length")
     if packet[0] != 0x83 or packet[1] != 0x01:
         raise SyncError(E_BAD_MSG, "packet_prefix")
+
+
+def check_setting_name(name):
+    """A SETTING key's name (section 3): 3..29 bytes of [a-z0-9_], first byte a letter."""
+    if not (SETTING_NAME_MIN <= len(name) <= SETTING_NAME_MAX):
+        raise SyncError(E_BAD_MSG, "name_length")
+    if not (0x61 <= name[0] <= 0x7A):
+        raise SyncError(E_BAD_MSG, "name_chars")
+    for c in name:
+        if not (0x61 <= c <= 0x7A or 0x30 <= c <= 0x39 or c == 0x5F):
+            raise SyncError(E_BAD_MSG, "name_chars")
+
+
+def setting_key(name):
+    """(ns, packet) for a setting name given as str."""
+    b = name.encode("ascii")
+    check_setting_name(b)
+    return NS_SETTING, b
 
 
 def encode_key(ns, packet):
@@ -276,11 +302,25 @@ def decode_key(v):
     if not (1 + PACKET_MIN <= len(v) <= 1 + PACKET_MAX):
         raise SyncError(E_BAD_MSG, "length")
     ns = v[0]
-    if ns not in (NS_LIB, NS_NEWWAND):
+    if ns not in (NS_LIB, NS_NEWWAND, NS_SETTING):
         raise SyncError(E_BAD_MSG, "range")
     packet = bytes(v[1:])
-    check_packet(packet)
+    if ns == NS_SETTING:
+        check_setting_name(packet)
+    else:
+        check_packet(packet)
     return ns, packet
+
+
+def body_ns(body):
+    """The ns of a canonical body (its first TLV is the key: 0x10, len, ns, ...)."""
+    return body[2]
+
+
+def peer_takes_ns(ns, peer_caps):
+    """SYNC v2: a node never sends an ns 2 (SETTING) record to a peer whose HELLO caps lack
+    CAP_SETTINGS, on a page or live. Every other ns goes to every peer."""
+    return ns != NS_SETTING or bool(peer_caps & CAP_SETTINGS)
 
 
 def key_string(ns, packet):
@@ -325,6 +365,8 @@ def _utf8(v, reason="utf8"):
 def body_shape(f):
     """Class implied by ns + flags + origin + content (time not considered)."""
     flags = f.get("flags", 0)
+    if f["ns"] == NS_SETTING:
+        return CLASS_SETTING
     if f["ns"] == NS_NEWWAND:
         return CLASS_NEWWAND
     if flags & FLAG_DELETED:
@@ -356,6 +398,17 @@ def validate_body_fields(f):
             if has(k):
                 raise SyncError(E_BAD_MSG, "class")
 
+    if ns == NS_SETTING:
+        if flags:
+            raise SyncError(E_BAD_MSG, "class")
+        need("origin", "value")
+        forbid("label", "category", "note", "kind", "place")
+        if u in (U_PRESENCE, U_LEGACY_ANDROID, U_LEGACY_IOS):
+            raise SyncError(E_BAD_MSG, "class")
+        if u < U_MIN_MS:
+            raise SyncError(E_CLOCK, "clock_invalid")
+        return CLASS_SETTING
+    forbid("value")
     if ns == NS_NEWWAND:
         if flags & (FLAG_USER_EDITED | FLAG_PRESET):
             raise SyncError(E_BAD_MSG, "class")
@@ -456,6 +509,10 @@ def decode_body(data):
             if not (PLACE_PRESETS <= v[0] <= PLACE_RAW):
                 raise SyncError(E_BAD_MSG, "range")
             f["place"] = v[0]
+        elif tag == T_VALUE:
+            if len(v) != 4:
+                raise SyncError(E_BAD_MSG, "length")
+            f["value"] = _from_le(v, signed=True)
     if "ns" not in f or "updatedAt" not in f:
         raise SyncError(E_BAD_MSG, "missing")
     validate_body_fields(f)
@@ -482,6 +539,8 @@ def encode_body(f):
         out += tlv(T_KIND, f["kind"].encode("ascii"))
     if f.get("place") is not None:
         out += tlv(T_PLACE, bytes([f["place"]]))
+    if f.get("value") is not None:
+        out += tlv(T_VALUE, _le(f["value"], 4, signed=True))
     data = bytes(out)
     back = decode_body(data)  # validates every rule
     assert body_to_json(back) == body_to_json(_clean_body(f)), (back, f)
@@ -505,7 +564,7 @@ def body_to_json(f):
         j["origin"] = hexu(f["origin"])
     if f.get("flags", 0):
         j["flags"] = f["flags"]
-    for k in ("label", "category", "note", "kind", "place"):
+    for k in ("label", "category", "note", "kind", "place", "value"):
         if f.get(k) is not None:
             j[k] = f[k]
     return j
@@ -517,7 +576,7 @@ def body_from_json(j):
         f["origin"] = unhex(j["origin"])
     if "flags" in j:
         f["flags"] = j["flags"]
-    for k in ("label", "category", "note", "kind", "place"):
+    for k in ("label", "category", "note", "kind", "place", "value"):
         if k in j:
             f[k] = j[k]
     return f
@@ -675,6 +734,19 @@ class Ledger(object):
         body = encode_body(f)
         return self._store(decode_body(body), body, None)
 
+    def local_setting(self, name, value, now_ms, self_id):
+        """SYNC v2: a user changed a shared setting on this node. Same stamp as an edit (5.2), so
+        the newest change wins everywhere. Returns (entry, evicted)."""
+        ns, packet = setting_key(name)
+        if not (VALUE_MIN <= value <= VALUE_MAX):
+            raise ValueError(value)
+        cur = self.get(ns, packet)
+        u = local_stamp(now_ms, cur.version[0] if cur else 0, self.last_local_stamp)
+        self.last_local_stamp = u
+        f = {"ns": ns, "packet": packet, "updatedAt": u, "origin": self_id, "value": int(value)}
+        body = encode_body(f)
+        return self._store(decode_body(body), body, None)
+
     def sorted_entries(self):
         return sorted(self.entries.values(), key=lambda e: e.s)
 
@@ -689,10 +761,13 @@ class Ledger(object):
 # Feed: serving a PULL (durable-only)
 # ---------------------------------------------------------------------------------------------
 
-def serve_page(entries, durable_high, since, limit, max_bytes, exclude_active, puller, req_id):
+def serve_page(entries, durable_high, since, limit, max_bytes, exclude_active, puller, req_id,
+               puller_caps=None):
     """entries: iterable of objects with .s (seq), .body, .origin, .f (syncFrom); only the
     CURRENT entry of each key (superseded entries already skipped, as phones' TreeMap does; the
-    hub skips log entries whose index offset is not theirs). Returns (rec_msgs, page_end_fields).
+    hub skips log entries whose index offset is not theirs). puller_caps: the puller's HELLO caps
+    (None = every ns is served); an ns 2 entry it does not take is skipped like an excluded one.
+    Returns (rec_msgs, page_end_fields).
     """
     recs, used = [], 0
     scanned = since
@@ -700,6 +775,9 @@ def serve_page(entries, durable_high, since, limit, max_bytes, exclude_active, p
         for e in sorted((x for x in entries if since < x.s <= durable_high), key=lambda x: x.s):
             if exclude_active and ((e.origin is not None and e.origin == puller) or
                                    (e.f is not None and e.f == puller)):
+                scanned = e.s
+                continue
+            if puller_caps is not None and not peer_takes_ns(body_ns(e.body), puller_caps):
                 scanned = e.s
                 continue
             msg = encode_msg(REC, {"seq": e.s, "reqId": req_id, "body": e.body})

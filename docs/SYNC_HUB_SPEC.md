@@ -179,7 +179,8 @@ Cross-device key; per-record version and origin; tombstones; the auto-relabel bu
 | Unedited raw/unknown rows | not stored, not synced | volume; each phone relearns them from what it hears or from events |
 | Heard-packet events | **relayed only**, never stored, no ring | thousands per hour; Android's CSV log and RAM ring are the record |
 | Heartbeats | relayed; latest per device in RAM | ephemeral |
-| Auto rules, settings | not in v1 | rules reference device-local ids |
+| Shared settings (ns 2 SETTING, SYNC v2) | **Stored** (same log) | transmit timing and power, one record per name; SYNC_PROTOCOL.md §4.6 |
+| Auto rules | not stored | rules reference device-local ids |
 | CSV logs, recordings | never | phones only |
 
 ---

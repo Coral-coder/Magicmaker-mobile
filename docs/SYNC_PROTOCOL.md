@@ -2,6 +2,11 @@
 
 Status: **normative** for `proto = 1`. Phase P1 of [SYNC_HUB_SPEC.md](SYNC_HUB_SPEC.md) (§12).
 
+**SYNC v2 (shared settings)** adds one record namespace (ns 2 SETTING, §3, §4.6), one body tag
+(0x19 value) and one HELLO caps bit (bit6 settings, §11.1). It keeps `proto = 1`: a v2 node never
+sends an ns 2 record to a peer that did not announce caps bit6 (§15.2, §16.2), so v1 nodes never see
+one. Every other rule is unchanged.
+
 This document fixes the bytes on the wire and the rules that must give identical results on the
 ESP32 hub (C++, gnu++11), Android (Kotlin) and the iPhone (Swift 5.9). It is derived from
 SYNC_HUB_SPEC.md §2, §3, §9.1 and its appendix, with the amendments at the top of that file (A1–A3).
@@ -92,10 +97,14 @@ key = ns (u8) ‖ packet (3..29 B)
 |---|---|---|
 | 0 | LIB | the library row(s) with that packet hex, in any list |
 | 1 | NEWWAND | the user's name for a generated New-Wand code |
+| 2 | SETTING | (v2) a setting shared by every device in the group (§4.6) |
 
 - `packet` is the decoded canonical hex (`HexUtils.canonicalHex`): the full manufacturer field,
   which MUST start with `83 01` and be 3..29 bytes long. Anything else is BAD_MSG.
-- Other `ns` values are BAD_MSG in v1.
+- For ns 2 the "packet" is the setting's **name**: 3..29 bytes of ASCII `a-z`, `0-9`, `_`, the first
+  byte a letter (`length`, `name_chars`). Example key: `02 77616B655F6D73` (`wake_ms`), key string
+  `2:77616B655F6D73`.
+- Other `ns` values (3..255) are BAD_MSG.
 - Phones' ledger map key ("key string"): `"<ns>:<HEX>"` with decimal ns and uppercase hex, e.g.
   `0:8301E100E90C00010F4D575A940705488BB0`.
 - Hub index hash: FNV-1a 64 over the encoded key bytes (`ns ‖ packet`). Example: key
@@ -118,6 +127,7 @@ A record body is a sequence of TLVs `[tag u8][len u8][value len bytes]`:
 | 0x16 | note | 1..160 B | valid UTF-8 |
 | 0x17 | kind | 1..16 B | printable ASCII `0x20..0x7E` (the row's `typeInfo`) |
 | 0x18 | place | u8, 1 B | 1 presets, 2 colors, 3 library, 4 raw |
+| 0x19 | value | i32, 4 B | (v2) little-endian two's complement; only in the SETTING class |
 
 "Valid UTF-8" is RFC 3629: no overlong forms, no surrogates (U+D800..U+DFFF), nothing above
 U+10FFFF, no truncated sequences.
@@ -129,7 +139,7 @@ receivers MUST reject a non-canonical body with **BAD_MSG** (spec §2.2).
 
 1. Total length ≤ **360** bytes (`oversize`). (The largest valid body is 307 bytes.)
 2. The TLVs parse exactly to the end (`truncated`).
-3. Every tag is one of 0x10..0x18 (`unknown_tag`): **no unknown tags** in a body.
+3. Every tag is one of 0x10..0x19 (`unknown_tag`): **no unknown tags** in a body.
 4. Tags strictly ascending (`order`); each at most once (`duplicate`).
 5. Each value has the width/length in §4.1 (`length`) and a value in range (`range`,
    `packet_prefix`, `utf8`, `ascii`).
@@ -171,12 +181,15 @@ class.
 
 | Class | Shape (ns, flags) | origin | Required | Allowed optional | Forbidden | updatedAt |
 |---|---|---|---|---|---|---|
-| PRESENCE | LIB, flags absent, no origin, no content | absent | — | — | 0x12..0x18 | exactly **1** |
+| PRESENCE | LIB, flags absent, no origin, no content | absent | — | — | 0x12..0x19 | exactly **1** |
 | USER | LIB, USER_EDITED and/or PRESET, not DELETED | required | label, category, place | kind, note | — | 2 (`LEGACY_USER_ANDROID`), 3 (`LEGACY_USER_IOS`), or ≥ 1.5e12 |
 | RESET | LIB, flags absent, origin present | required | — | note | label, category, kind, place | ≥ 1.5e12 |
 | TOMBSTONE | LIB, flags = DELETED exactly | required | — | — | label, category, note, kind, place | ≥ 1.5e12 |
 | NEWWAND (name) | NEWWAND, flags absent | required | label | note | category, kind, place | 2, 3 or ≥ 1.5e12 |
 | NEWWAND (deleted) | NEWWAND, flags = DELETED | required | — | — | label, note, category, kind, place | ≥ 1.5e12 |
+| SETTING (v2) | SETTING, flags absent | required | value | — | flags, label, category, note, kind, place | ≥ 1.5e12 |
+
+`value` (0x19) is forbidden in every class but SETTING (BAD_MSG `class`).
 
 Time rules (`U_MIN_MS` = 1,500,000,000,000):
 
@@ -187,6 +200,7 @@ Time rules (`U_MIN_MS` = 1,500,000,000,000):
 - `4 ≤ updatedAt < U_MIN_MS` → **CLOCK** (the record is well formed but its clock is invalid).
 - NEWWAND with USER_EDITED or PRESET → BAD_MSG. Any DELETED combination other than exactly
   `DELETED` on LIB → BAD_MSG.
+- SETTING with any flags, or at `updatedAt` 1, 2 or 3 → BAD_MSG; below `U_MIN_MS` → CLOCK.
 
 ### 4.5 Body field semantics (informative)
 
@@ -194,6 +208,38 @@ USER is **full state**: label, category, kind, note, place and the PRESET bit to
 user's current view of the row; a newer USER replaces all of them. `place` is only a hint for a
 receiver that has no row with that hex. RESET means "the user cleared the name": label and category
 are derived locally on each node; `note` is the only content. The NEWWAND label is the name.
+
+### 4.6 SETTING records (SYNC v2)
+
+One record per setting name, shared by every device in the group. A change on any device is a local
+edit (§5.2 stamp, `origin` = the device), so the newest change wins everywhere by the usual
+comparator (§5.1) and is pushed live like any other record (§16.2). There is no delete and no
+PRESENCE: a setting that was never changed simply has no record, and each device uses its own value.
+
+Example, `wake_ms` = 700 set by the iPhone (39 bytes):
+
+```
+10 08 02 77616B655F6D73                           key: ns 2 + name "wake_ms"
+11 08 006C50C4A0010000                            updatedAt = 1790000000000
+12 08 A1B2C3D4E5F60718                            origin
+19 04 BC020000                                    value = 700
+```
+
+Names in use (value units and clamps; every receiver clamps to its own range before it applies a
+value, and keeps the record as received):
+
+| name | value | clamp | meaning |
+|---|---|---|---|
+| `wake_ms` | ms | 100..3000 | wake-up preamble before a command |
+| `cmd_ms` | ms | 500..12000 | command burst length |
+| `star_ms` | ms | 250..5000 | starlight (wand) burst length |
+| `loop_ms` | ms | 500..60000 | interval of a looped transmit |
+| `tx_power` | dBm | the radio's range | transmit power |
+| `interleave` | 0/1 | 0..1 | interleave a looped packet with the ping |
+
+A node stores and forwards every valid SETTING record, including names it does not know; a name it
+does not know is not applied. Device-local preferences (screen, key light, wheel direction, SD log,
+sleep, the hub scanner switch) are never SETTING records.
 
 ## 5. Versions, comparator, local edits
 
@@ -521,7 +567,7 @@ omitted by encoders); `8 B` etc. are fixed-size byte strings; `str ≤ n` is UTF
 | 0x05 | clockMs | i64 | M | ≥ 0; 0 = unknown |
 | 0x06 | feedHigh | u32 | M | sender's durableHigh |
 | 0x07 | subs | u8 | M | bit0 records, bit1 events, bit2 heartbeats; other bits ignored (send 0). What the sender wants to **receive** on this session (§16.1). |
-| 0x08 | caps | u16 | O, default 0 | bit0 serves feed, bit1 originates events, bit3 transmitter, bit4 device-side programs, bit5 loops-by-hex; others ignored |
+| 0x08 | caps | u16 | O, default 0 | bit0 serves feed, bit1 originates events, bit3 transmitter, bit4 device-side programs, bit5 loops-by-hex, bit6 settings (v2: takes ns 2 records); others ignored |
 | 0x09 | maxMsg | u16 | M | ≥ 512 |
 | 0x0A | bootId | u16 | M | |
 | 0x0B | version | str ≤ 16 | O | |
@@ -530,7 +576,8 @@ omitted by encoders); `8 B` etc. are fixed-size byte strings; `str ≤ n` is UTF
 | 0x0E | nonce | 8 B | M | |
 | 0x0F | proof | 16 B | O | only in the peripheral's reply, only when both groupIds are equal and non-zero (§13.2); ignored otherwise |
 
-caps by kind (v1): hub `0x0039`, Android `0x003B`, iPhone `0x0001`.
+caps by kind (v2): hub `0x0079`, Android `0x007B`, iPhone `0x0041`. A v1 node sends the same
+without bit6 (`0x0039`, `0x003B`, `0x0001`).
 
 ### 11.2 AUTH 0x0B and JOIN 0x0C
 
@@ -559,12 +606,12 @@ Example (defaults omitted): `02 01 01 01 02 04 00000000 05 08 1269208CA2190C2D`.
 | 0x01 | seq | u32 | M | the sender's feed seq of this entry (informative; never used as a watermark) |
 | 0x02 | reqId | u8 | M | 0 = live; else the PULL's reqId |
 | 0x03 | seenBy | 8 B | O, repeatable ≤ 4 | live only: present with `reqId ≠ 0` is BAD_MSG |
-| 0x10–0x18 | body | | M | the record body, verbatim and canonical |
+| 0x10–0x19 | body | | M | the record body, verbatim and canonical |
 
 - Envelope errors (missing seq, > 4 seenBy, …) make the whole message BAD_MSG.
 - A **body** error does **not**: the REC still counts toward the page (§15.3); the receiver rejects
   the record with `ERR{BAD_MSG or CLOCK, refType 0x03, key}` (key when the 0x10 TLV parsed). Body
-  tags 0x19..0x1F are unknown body tags (BAD_MSG for the body). Tags ≥ 0x20 are envelope tags
+  tags 0x1A..0x1F are unknown body tags (BAD_MSG for the body; a v1 node also reads 0x19 so). Tags ≥ 0x20 are envelope tags
   (unknown ones skipped).
 - Largest REC: 1 + 6 + 3 + 4 × 10 + 307 = 357 bytes.
 
@@ -909,6 +956,8 @@ if since < durableHigh:
   for e in current entries with since < e.seq <= durableHigh, ascending:
     if exclusion and (e.origin == puller or e.syncFrom == puller):
         scannedTo = e.seq; continue                          # skipped, still scanned
+    if e.ns == 2 and not (pullerCaps & 0x0040):              # v2: SETTING only to bit6 peers
+        scannedTo = e.seq; continue                          # skipped, still scanned
     msg = REC{seq = e.seq, reqId = pull.reqId, body = e.body}
     if len(recs) == limit: break
     if recs not empty and used + len(msg) > maxBytes: break   # the first REC always fits
@@ -988,6 +1037,8 @@ the first **4** ids.
   apart) makes peers pull.
 - A live REC is never sent back to its sender or to its origin; each version crosses each directed
   link live at most once (spec §3.8, §3.13).
+- (v2) An ns 2 record goes, live or local, only to sessions whose peer announced caps bit6: for such
+  a record a peer without it counts as not subscribed to records (`routing.nsFilter` vectors).
 
 ### 16.3 Events
 

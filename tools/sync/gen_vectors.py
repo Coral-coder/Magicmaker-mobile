@@ -55,6 +55,11 @@ P_PING = bytes.fromhex("8301CC03000100")
 P_WAND = bytes.fromhex("8301CF0B00C020224EAC7807866F1D")   # a New-Wand code
 P_MIN = bytes.fromhex("830101")
 P_MAX = bytes.fromhex("8301") + bytes(range(1, 28))
+S_WAKE = b"wake_ms"          # SYNC v2 setting names (ns 2)
+S_CMD = b"cmd_ms"
+S_PWR = b"tx_power"
+S_MIN = b"a_1"
+S_MAX = b"z" + b"_" * 27 + b"9"
 P_EV1 = bytes.fromhex("8301E100E90E00730FBBBBB8BBB859190248AEB0")
 P_EV2 = bytes.fromhex("8301E100E90C00410F4D4E5A940F1B488BB0")
 
@@ -228,7 +233,7 @@ def v_text():
 
 def v_keys():
     out = []
-    for ns, p in [(0, P_SHOW), (0, P_MIN), (0, P_MAX), (1, P_WAND)]:
+    for ns, p in [(0, P_SHOW), (0, P_MIN), (0, P_MAX), (1, P_WAND), (2, S_WAKE), (2, S_MIN), (2, S_MAX)]:
         k = R.encode_key(ns, p)
         out.append({"ns": ns, "packet": hexu(p), "keyHex": hexu(k), "keyString": R.key_string(ns, p),
                     "fnv1a64": "%016X" % R.fnv1a64(k)})
@@ -272,6 +277,11 @@ def valid_bodies():
         ("newwand legacy (u=3) with note", body(1, P_WAND, 3, ID_I, label="Purple", note="my wand")),
         ("newwand deleted", body(1, P_WAND, T0 + 30, ID_I, R.FLAG_DELETED)),
         ("updatedAt exactly 1.5e12", body(0, P_SHOW, R.U_MIN_MS, ID_A)),
+        ("setting (v2)", body(2, S_WAKE, T0, ID_I, value=700)),
+        ("setting negative value", body(2, S_PWR, T0 + 1, ID_A, value=-12)),
+        ("setting value 0", body(2, S_CMD, T0, ID_H, value=0)),
+        ("setting value i32 min, shortest name", body(2, S_MIN, R.U_MIN_MS, ID_A, value=R.VALUE_MIN)),
+        ("setting value i32 max, longest name", body(2, S_MAX, T0, ID_I, value=R.VALUE_MAX)),
     ]
 
 
@@ -294,6 +304,8 @@ def v_body_rejects():
     u = le(T0, 8, True)
     one = le(1, 8, True)
     org = ID_A
+    sk = R.encode_key(2, S_WAKE)
+    v7 = le(700, 4, True)
     good_user = [(0x10, k), (0x11, u), (0x12, org), (0x13, b"\x02"), (0x14, b"Name"), (0x15, b"\x01"),
                  (0x18, b"\x03")]
     cases = [
@@ -305,7 +317,7 @@ def v_body_rejects():
         ("duplicate label", raw_body((0x10, k), (0x11, u), (0x12, org), (0x13, b"\x02"),
                                      (0x14, b"A"), (0x14, b"B"), (0x15, b"\x01"), (0x18, b"\x03")),
          "BAD_MSG", "duplicate"),
-        ("unknown tag 0x19", raw_body(*(good_user + [(0x19, b"\x00")])), "BAD_MSG", "unknown_tag"),
+        ("unknown tag 0x1A", raw_body(*(good_user + [(0x1A, b"\x00")])), "BAD_MSG", "unknown_tag"),
         ("unknown tag 0x01", raw_body((0x01, b"\x00"), (0x10, k), (0x11, one)), "BAD_MSG", "unknown_tag"),
         ("missing key", raw_body((0x11, one)), "BAD_MSG", "missing"),
         ("missing updatedAt", raw_body((0x10, k)), "BAD_MSG", "missing"),
@@ -319,7 +331,7 @@ def v_body_rejects():
         ("key packet too short", raw_body((0x10, b"\x00\x83\x01"), (0x11, one)), "BAD_MSG", "length"),
         ("key packet too long", raw_body((0x10, b"\x00" + P_MAX + b"\x00"), (0x11, one)),
          "BAD_MSG", "length"),
-        ("key bad ns", raw_body((0x10, b"\x02" + P_SHOW), (0x11, one)), "BAD_MSG", "range"),
+        ("key bad ns", raw_body((0x10, b"\x03" + P_SHOW), (0x11, one)), "BAD_MSG", "range"),
         ("key packet without 8301", raw_body((0x10, b"\x00\xCF\x0B\x00\xC0"), (0x11, one)),
          "BAD_MSG", "packet_prefix"),
         ("label empty", raw_body((0x10, k), (0x11, u), (0x12, org), (0x13, b"\x02"), (0x14, b""),
@@ -412,6 +424,41 @@ def v_body_rejects():
                                             (0x13, b"\x01")), "BAD_MSG", "class"),
         ("newwand deleted with label", raw_body((0x10, R.encode_key(1, P_WAND)), (0x11, u), (0x12, org),
                                                 (0x13, b"\x01"), (0x14, b"N")), "BAD_MSG", "class"),
+        # SYNC v2 SETTING (section 4.5)
+        ("setting name 2 bytes", raw_body((0x10, b"\x02ab"), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "length"),
+        ("setting name 30 bytes", raw_body((0x10, b"\x02" + b"a" * 30), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "length"),
+        ("setting name upper case", raw_body((0x10, b"\x02Wake_ms"), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "name_chars"),
+        ("setting name starts with a digit", raw_body((0x10, b"\x029ms"), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "name_chars"),
+        ("setting name with a dash", raw_body((0x10, b"\x02wake-ms"), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "name_chars"),
+        ("setting name is a packet", raw_body((0x10, b"\x02" + P_SHOW), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "name_chars"),
+        ("setting value 2 bytes", raw_body((0x10, sk), (0x11, u), (0x12, org), (0x19, b"\x07\x00")),
+         "BAD_MSG", "length"),
+        ("setting value 8 bytes", raw_body((0x10, sk), (0x11, u), (0x12, org), (0x19, le(7, 8))),
+         "BAD_MSG", "length"),
+        ("setting without value", raw_body((0x10, sk), (0x11, u), (0x12, org)), "BAD_MSG", "class"),
+        ("setting without origin", raw_body((0x10, sk), (0x11, u), (0x19, v7)), "BAD_MSG", "class"),
+        ("setting with flags", raw_body((0x10, sk), (0x11, u), (0x12, org), (0x13, b"\x01"), (0x19, v7)),
+         "BAD_MSG", "class"),
+        ("setting with label", raw_body((0x10, sk), (0x11, u), (0x12, org), (0x14, b"N"), (0x19, v7)),
+         "BAD_MSG", "class"),
+        ("setting with note", raw_body((0x10, sk), (0x11, u), (0x12, org), (0x16, b"N"), (0x19, v7)),
+         "BAD_MSG", "class"),
+        ("setting at u=1", raw_body((0x10, sk), (0x11, one), (0x12, org), (0x19, v7)), "BAD_MSG", "class"),
+        ("setting at u=3", raw_body((0x10, sk), (0x11, le(3, 8)), (0x12, org), (0x19, v7)), "BAD_MSG", "class"),
+        ("setting at 1.5e12-1", raw_body((0x10, sk), (0x11, le(R.U_MIN_MS - 1, 8)), (0x12, org), (0x19, v7)),
+         "CLOCK", "clock_invalid"),
+        ("value on a library record", raw_body((0x10, k), (0x11, u), (0x12, org), (0x19, v7)),
+         "BAD_MSG", "class"),
+        ("value on a user record", raw_body(*(good_user + [(0x19, v7)])), "BAD_MSG", "class"),
+        ("value on a newwand", raw_body((0x10, R.encode_key(1, P_WAND)), (0x11, u), (0x12, org),
+                                        (0x14, b"N"), (0x19, v7)), "BAD_MSG", "class"),
+        ("value on presence", raw_body((0x10, k), (0x11, one), (0x19, v7)), "BAD_MSG", "class"),
     ]
     out = []
     for name, data, err, reason in cases:
@@ -529,6 +576,13 @@ class ApplyScript(object):
         self.steps.append(step)
         return e
 
+    def setting(self, name, value, now, self_id):
+        e, ev = self.led.local_setting(name, value, now, self_id)
+        self.steps.append({"op": "setting", "name": name, "value": value, "now": now, "self": hexu(self_id),
+                           "expect": {"bodyHex": hexu(e.body), "updatedAt": e.version[0], "evicted": ev,
+                                      "entry": e.to_json()}})
+        return e
+
     def learn(self, packet, want):
         e = self.led.local_learn(packet)
         assert (e is not None) == want, self.name
@@ -624,6 +678,19 @@ def v_apply():
     s.remote(body(0, P_SHOW, now + R.FUTURE_BOUND_MS + 1, ID_A, R.FLAG_DELETED), ID_A, now, "CLOCK")
     s.remote(raw_body((0x10, R.encode_key(0, P_SHOW)), (0x11, le(4, 8)), (0x12, ID_A)), ID_A, now, "CLOCK")
     s.remote(body(0, P_SHOW, now + R.FUTURE_BOUND_MS + 1, ID_A, R.FLAG_DELETED), ID_A, None, "ACCEPT")
+    out.append(s.to_json())
+
+    s = ApplyScript("settings (v2): newest change wins, local change beats a skewed clock")
+    s.remote(body(2, S_WAKE, T0, ID_A, value=500), ID_A, now, "ACCEPT")
+    s.remote(body(2, S_WAKE, T0, ID_A, value=500), ID_H, now, "DUPLICATE")
+    s.remote(body(2, S_WAKE, T0 - 1, ID_H, value=900), ID_H, now, "STALE")
+    s.remote(body(2, S_WAKE, T0 + 5, ID_H, value=900), ID_H, now, "ACCEPT")
+    s.setting("wake_ms", 1200, now, ID_I)
+    s.remote(body(2, S_WAKE, now + 3_600_000, ID_A, value=300), ID_A, now, "ACCEPT")
+    s.setting("wake_ms", 650, now + 10, ID_I)
+    s.setting("tx_power", -12, now + 20, ID_I)
+    s.remote(body(2, S_PWR, now + R.FUTURE_BOUND_MS + 1, ID_A, value=9), ID_A, now, "CLOCK")
+    s.remote(raw_body((0x10, R.encode_key(2, S_CMD)), (0x11, le(T0, 8, True)), (0x12, ID_A)), ID_A, now, "BAD_MSG")
     out.append(s.to_json())
 
     s = ApplyScript("tombstone cap 3: oldest version evicted", tomb_cap=3, next_seq=100)
@@ -1057,16 +1124,27 @@ def v_pages():
         ("since beyond durableHigh (should not happen): scannedTo = since", 9, 12, {}, ID_A, True),
         ("empty feed", 0, 0, {}, ID_A, True),
     ]
+    cases = [c + (R.CAPS_BY_KIND[R.KIND_ANDROID],) for c in cases]
+    # SYNC v2: settings entries go only to pullers whose caps have CAP_SETTINGS
+    sfeed = list(feed[:4])
+    sfeed.append(FeedEntry(17, R.encode_body(body(2, S_WAKE, T0 + 17, ID_I, value=700)), None))
+    sfeed.append(FeedEntry(18, R.encode_body(body(0, bytes.fromhex("8301E100E911"), 1)), None))
+    sfeed.append(FeedEntry(19, R.encode_body(body(2, S_PWR, T0 + 19, ID_A, value=-12)), None))
+    cases += [
+        ("v2 settings served to a puller with CAP_SETTINGS", 19, 0, {}, ID_A, True, R.CAP_FEED | R.CAP_SETTINGS),
+        ("v1 puller (caps 0x0039): settings skipped, still scanned", 19, 0, {}, ID_A, True, 0x0039),
+        ("v1 puller: a skipped setting before the limit still advances scannedTo", 19, 4, {"limit": 1}, ID_A, True, 0x0001),
+    ]
     out = []
-    for name, dh, since, extra, puller, xok in cases:
+    for name, dh, since, extra, puller, xok, pcaps in cases:
         pull = {"reqId": 7, "since": since, "dbId": dbh}
         pull.update(extra)
-        entries = feed if dh else []
+        entries = (sfeed if dh == 19 else feed) if dh else []
         excl = pull.get("exclude", 0) == 1 and xok
         recs, pe = R.serve_page(entries, dh, since, pull.get("limit", 24), pull.get("maxBytes", 1536), excl,
-                                puller, 7)
+                                puller, 7, pcaps)
         out.append({
-            "name": name, "puller": hexu(puller), "excludeOk": xok, "durableHigh": dh,
+            "name": name, "puller": hexu(puller), "pullerCaps": pcaps, "excludeOk": xok, "durableHigh": dh,
             "entries": [{"seq": e.s, "bodyHex": hexu(e.body), "syncFrom": hexu(e.f)} for e in entries],
             "pull": R.msg_fields_to_json(R.PULL, pull), "pullHex": hexu(R.encode_msg(R.PULL, pull)),
             "expect": {"recSeqs": [R.decode_msg(r)[1]["seq"] for r in recs], "recs": [hexu(r) for r in recs],
@@ -1175,6 +1253,9 @@ def v_routing():
     out["subs"] = [{"selfKind": a, "peerKind": b, "subs": R.subs_for(a, b)}
                    for a in (1, 2, 3) for b in (1, 2, 3) if a != b]
     out["caps"] = [{"kind": k, "caps": v} for k, v in sorted(R.CAPS_BY_KIND.items())]
+    # SYNC v2: whether a record of ns may go to a peer (pages and live alike)
+    out["nsFilter"] = [{"ns": ns, "peerCaps": c, "expect": R.peer_takes_ns(ns, c)}
+                       for ns in (0, 1, 2) for c in (0x0001, 0x0039, 0x003B, 0x0041, 0x0079, 0x007B)]
     return out
 
 
@@ -1767,12 +1848,12 @@ class Sim(object):
 class Node(object):
     def __init__(self, name, kind, device_id, boot_id, db_id, group=None, version=None, devname=None,
                  battery=(-1, -1, -1, -1), state_bits=0, hub_air_ago=None, ring_cap=2000, epoch=None,
-                 clock_known=True):
+                 clock_known=True, caps=None):
         self.name, self.kind, self.id, self.boot_id, self.db_id = name, kind, device_id, boot_id, db_id
         self.group = group
         self.version, self.devname = version, devname
         self.max_msg = R.HUB_MAXMSG if kind == R.KIND_HUB else R.PHONE_MAXMSG
-        self.caps = R.CAPS_BY_KIND[kind]
+        self.caps = R.CAPS_BY_KIND[kind] if caps is None else caps
         self.ledger = R.Ledger()
         self.durable_high = 0
         self.peers = {}
@@ -1845,7 +1926,7 @@ class Node(object):
     def attach(self, link, role, peer_node):
         cfg = R.SessionConfig(role, self.id, self.kind, self.boot_id, self.max_msg, version=self.version,
                               name=self.devname, peer_kind=peer_node.kind if role == "central" else None,
-                              tracks_events=(self.kind == R.KIND_IOS))
+                              tracks_events=(self.kind == R.KIND_IOS), caps=self.caps)
         ctx = NodeCtx(self)
         self.sim.nonce_logs.append({"link": link.id, "gen": link.gen, "node": self.name, "nonces": ctx.nonce_log})
         self.cores[link.id] = R.SessionCore(cfg, ctx)
@@ -1930,7 +2011,7 @@ class Node(object):
             excl = m.get("exclude", 0) == 1 and ps.exclude_ok
             recs, pe = R.serve_page(self.ledger.entries.values(), self.durable_high, m["since"],
                                     m.get("limit", R.PULL_LIMIT_DEFAULT), m.get("maxBytes", R.PULL_MAXBYTES_DEFAULT),
-                                    excl, peer, m["reqId"])
+                                    excl, peer, m["reqId"], core.peer.get("caps", 0))
             for r in recs:
                 self.send_node_raw(lid, r)
             self.send_node(lid, R.PAGE_END, pe)
@@ -1966,7 +2047,8 @@ class Node(object):
             return
         self.mark_dirty()
         if m["reqId"] == 0:
-            sess = [(c.peer_id, bool(c.peer_subs & R.SUB_RECORDS), True) for l2, c in self.authed_sessions()]
+            sess = [(c.peer_id, bool(c.peer_subs & R.SUB_RECORDS) and R.peer_takes_ns(e.ns, c.peer.get("caps", 0)),
+                     True) for l2, c in self.authed_sessions()]
             targets, seen = R.route_live_rec(self.id, peer, e.origin, m.get("seenBy", []), sess)
             for tgt in targets:
                 l2 = self.lid_for(tgt)
@@ -2200,6 +2282,14 @@ class Node(object):
         self.push_local(e)
         return e
 
+    def local_setting(self, name, value):
+        e, _ = self.ledger.local_setting(name, value, self.clock(self.sim.t), self.id)
+        self.sim.log(ev="local", node=self.name, op="setting", key=e.key_string, bodyHex=hexu(e.body),
+                     seq=e.s)
+        self.mark_dirty()
+        self.push_local(e)
+        return e
+
     def local_learn(self, packet):
         e = self.ledger.local_learn(packet)
         self.sim.log(ev="local", node=self.name, op="learn", key=R.key_string(0, packet), created=e is not None)
@@ -2208,7 +2298,8 @@ class Node(object):
             self.push_local(e)
 
     def push_local(self, e):
-        sess = [(c.peer_id, bool(c.peer_subs & R.SUB_RECORDS), True) for l2, c in self.authed_sessions()]
+        sess = [(c.peer_id, bool(c.peer_subs & R.SUB_RECORDS) and R.peer_takes_ns(e.ns, c.peer.get("caps", 0)),
+                 True) for l2, c in self.authed_sessions()]
         targets, seen = R.route_local_rec(self.id, sess)
         for tgt in targets:
             self.send_node(self.lid_for(tgt), R.REC, {"seq": e.s, "reqId": 0, "seenBy": seen, "body": e.body})
@@ -2443,6 +2534,30 @@ def sc_live_forwarding():
     return finish(sim, init, 14000)
 
 
+def sc_settings_v2():
+    sim = Sim("settings_v2_mixed_peers",
+              "SYNC v2 shared settings. Hub and Android announce CAP_SETTINGS; the iPhone runs a v1 app "
+              "(caps 0x0001). Android changes wake_ms and the hub stores it and forwards nothing to the "
+              "iPhone. The hub's own tx_power change goes live to Android only. The iPhone's PULL of the hub "
+              "skips both setting records (scannedTo still covers them), and a library edit on Android still "
+              "reaches the iPhone through the hub.")
+    I, H, A = sim.add(node_I(caps=R.CAP_FEED)), sim.add(node_H()), sim.add(node_A())
+    seed(I, I_SEED[:1])
+    seed(A, A_SEED[:1])
+    presync(I, H)
+    presync(A, H)
+    presync(H, I)
+    presync(H, A)
+    init = {"I": I.initial_json(), "H": H.initial_json(), "A": A.initial_json()}
+    sim.at(0, sim.link_up, "A-H", "A", "H", 247)
+    sim.at(2000, A.local_setting, "wake_ms", 700)
+    sim.at(2500, H.local_setting, "tx_power", 9)
+    sim.at(4000, sim.link_up, "I-H", "I", "H", 185)
+    sim.at(8000, A.local_edit, R.CLASS_USER, 0, P_COLOR, label="Deep Blue", category=R.CAT_COLOR,
+           kind="color", place=R.PLACE_COLORS)
+    return finish(sim, init, 12000)
+
+
 def sc_event_catchup():
     sim = Sim("event_catchup",
               "Android-heard packets reach the iPhone directly (route 1). With the link down they go to "
@@ -2479,7 +2594,7 @@ def sc_event_catchup():
     return finish(sim, init, 22000)
 
 
-SCENARIOS = [sc_first_contact, sc_grouped_hub_two_phones, sc_reconnect, sc_stranger, sc_live_forwarding,
+SCENARIOS = [sc_first_contact, sc_grouped_hub_two_phones, sc_reconnect, sc_stranger, sc_live_forwarding, sc_settings_v2,
              sc_event_catchup]
 
 
