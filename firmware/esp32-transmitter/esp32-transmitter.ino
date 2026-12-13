@@ -65,6 +65,9 @@
 #include "kv_nvs.h"
 #include "hub_nimble.h"
 #include "hub_scan.h"     // 2.1: hears show packets and adds the new ones to the hub (set_hub_scan)
+#if MM_TPAGER
+#include "tpager_hw.h"    // pager power readings, used by the heartbeat before tpager_app.h
+#endif
 
 // ---- RelayProtocol contract (must match the app) -------------------------------------
 static const char* SERVICE_UUID  = "A7830001-0000-1000-8000-00805F9B34FB";
