@@ -49,7 +49,7 @@ struct SettingsStripSection: View {
 
 struct StripSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var client = StripSettingsClient()
+    @ObservedObject private var client = StripSettingsClient.shared
 
     @State private var nameText: String = ""
     @State private var ledsText: String = ""
@@ -61,6 +61,7 @@ struct StripSettingsView: View {
     @State private var brightness: Double = 128
     @State private var editingBrightness: Bool = false
     @State private var confirmSleep: Bool = false
+    @State private var holdText: String = ""
 
     private static let colourOrders: [String] = ["grb", "rgb", "brg", "bgr", "rbg", "gbr", "grbw", "rgbw"]
     private static let sleepModes: [(key: String, label: String)] = [
@@ -75,7 +76,9 @@ struct StripSettingsView: View {
                 if client.found.count > 1 || (client.linkedID == nil && !client.found.isEmpty) {
                     foundList
                 }
+                directBlock
                 if client.phase == .ready {
+                    if hasButtonFirmware { buttonBlock }
                     stripBlock
                     colourBlock
                     sleepBlock
@@ -185,6 +188,67 @@ struct StripSettingsView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    // MARK: Direct and button (firmware 1.2+)
+
+    /// Firmware 1.2 and later report the button; earlier strips can't take patterns from the app.
+    private var hasButtonFirmware: Bool { client.values["button"] != nil }
+
+    private var directBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            toggleRow("SEND MY PATTERNS HERE", isOn: client.direct,
+                      note: "On: everything you send from the app also plays on this strip, with or without a transmitter. The phone stays linked after this page closes.") { on in
+                client.setDirect(on)
+            }
+            if client.direct && client.phase == .ready && !hasButtonFirmware {
+                Text("This strip's firmware is too old for this. Flash strip firmware 1.2 or later.")
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(MMTheme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var buttonBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionTitle("LOOK AND BUTTON")
+            valueRow("SHOWING", Self.lookName(client.string("showing")))
+            valueRow("DEFAULT", Self.lookName(client.string("default")))
+            Text("The default shows whenever nothing is received. A received effect plays over it.")
+                .font(MMTheme.techLabel(9))
+                .foregroundStyle(MMTheme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                actionChip("PREV LOOK") { client.send("prev") }
+                actionChip("NEXT LOOK") { client.send("next") }
+                actionChip("TRANSMIT NOW") { client.send("transmit") }
+            }
+            HStack(spacing: 4) {
+                actionChip("KEEP AS DEFAULT") { client.send("keep") }
+                actionChip("CLEAR DEFAULT") { client.send("default none") }
+            }
+            caption("TRANSMIT BUTTON PIN, TO GND (restarts)")
+            pinGrid(pins: StripPin.all, selected: client.int("button") ?? -1, allowNone: true) { gpio in
+                client.send(gpio < 0 ? "button none" : "button \(gpio)")
+            }
+            fieldRow("HOLD TO TRANSMIT (ms)", text: $holdText, keyboard: .numberPad,
+                     note: "Short press: next look. Held this long: transmits what is showing. 300 to 3000.") {
+                client.send("hold " + holdText)
+            }
+        }
+    }
+
+    /// A packet the strip reports, in words.
+    static func lookName(_ hex: String) -> String {
+        let h = hex.uppercased()
+        guard !h.isEmpty, h != "NONE", h.count >= 4,
+              let last = UInt8(h.suffix(2), radix: 16) else { return "NONE" }
+        let colour = PresetCatalog.starlightColorNames[Int(last & 0x1F)] ?? "COLOUR \(last & 0x1F)"
+        if h.hasPrefix("8301CF9B") { return "WAND " + colour.uppercased() }
+        if h.hasPrefix("8301CF0B") { return "NEW WAND " + String(h.suffix(3)) + " (" + colour.uppercased() + ")" }
+        if h == "8301CC03000100E100E90C000F0F5D465BF005323748B0" { return "RAINBOW" }
+        return "BAND EFFECT"
     }
 
     // MARK: Strip
@@ -356,6 +420,7 @@ struct StripSettingsView: View {
         idleText = client.string("idle")
         everyText = client.string("every")
         listenText = client.string("listen")
+        holdText = client.string("hold")
         if !editingBrightness, let b = client.int("bright") { brightness = Double(b) }
     }
 

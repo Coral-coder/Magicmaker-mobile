@@ -35,6 +35,8 @@ final class BleTransmitter {
             guard RelayBackend.load().usesWifiRelay else { return }
             self?.onStatus?(msg)
         }
+        // Direct mode left on last time: link the strip again.
+        StripSettingsClient.shared.resumeDirectIfOn()
     }
 
     var relayStatus: String {
@@ -123,18 +125,26 @@ final class BleTransmitter {
     /// use; nil for the one sends go through right now.
     func transmit(hex: String, durationMs: Double, via: RelayLinkKind? = nil, onResult: @escaping (Bool) -> Void) {
         relayBackend = RelayBackend.load()
+        // Direct mode: the LED strip plays it too (once per send, not for a second link's copy).
+        let stripTook: Bool = (via == nil || via == relayBackend.link)
+            && StripSettingsClient.shared.sendDirect(hex: hex)
 
         switch relayBackend {
         case .androidWifi:
             BleTransmitter.noteOnAir(hex: hex, durationMs: Int(durationMs), link: nil, central: central)
             wifiRelay.transmit(hex: hex, durationMs: durationMs) { [weak self] success in
-                if !success {
+                if !success && !stripTook {
                     self?.onStatus?("Transmit failed — join Android hotspot, verify IP on LINK")
                 }
-                onResult(success)
+                onResult(success || stripTook)
             }
         case .androidBle, .esp32:
             let link: RelayLinkKind = via ?? relayBackend.link ?? .android
+            if !central.gatt(link).isReady && stripTook {
+                // No transmitter, but the strip has it.
+                onResult(true)
+                return
+            }
             if !central.gatt(link).isReady {
                 let target: String = AndroidRelayGattClient.targetLabel(for: RelayBackend(link: link))
                 onStatus?("Waiting for \(target) — looking for it")

@@ -11,6 +11,10 @@ import Foundation
 ///
 /// While the page is open and no strip is linked, the phone advertises service 3F040010: the
 /// nRF52840 wake board (firmware/magicband-wake-nrf52840) hears it and wakes a sleeping strip.
+///
+/// Direct mode (firmware 1.2+, "SEND MY PATTERNS HERE"): the link stays up after the page closes,
+/// and every packet the app transmits is also written to the strip as "packet HEX"
+/// (BleTransmitter), so the strip plays the app's patterns with no transmitter.
 enum StripUUIDs {
     static let service = CBUUID(string: "3F040001-74B3-44E0-ADD8-BD9661C7E3FA")
     static let settings = CBUUID(string: "3F040002-74B3-44E0-ADD8-BD9661C7E3FA")
@@ -42,6 +46,9 @@ struct StripPin: Identifiable, Equatable {
 }
 
 final class StripSettingsClient: NSObject, ObservableObject {
+    /// One link for the settings page and direct mode.
+    static let shared: StripSettingsClient = StripSettingsClient()
+
     enum Phase: Equatable {
         case idle
         case bluetoothOff
@@ -73,6 +80,13 @@ final class StripSettingsClient: NSObject, ObservableObject {
     @Published private(set) var callingAwake: Bool = false
 
     private static let lastStripKey = "strip_settings_last_id"
+    private static let directKey = "strip_direct"
+
+    /// Send every pattern the app transmits to this strip too (kept on between launches).
+    @Published private(set) var direct: Bool = UserDefaults.standard.bool(forKey: StripSettingsClient.directKey)
+    private var pageOpen: Bool = false
+    /// The command written last, waiting for its answer.
+    private var inFlight: String = ""
 
     private var central: CBCentralManager?
     private var advertiser: CBPeripheralManager?
@@ -94,6 +108,46 @@ final class StripSettingsClient: NSObject, ObservableObject {
     // MARK: Page lifetime
 
     func start() {
+        pageOpen = true
+        activate()
+    }
+
+    func stop() {
+        pageOpen = false
+        if !direct { deactivate() }
+    }
+
+    /// Turns direct mode on or off. On keeps the link up when the page closes.
+    func setDirect(_ on: Bool) {
+        direct = on
+        UserDefaults.standard.set(on, forKey: Self.directKey)
+        if on {
+            activate()
+        } else {
+            queue.removeAll(where: { $0.hasPrefix("packet ") })
+            if !pageOpen { deactivate() }
+        }
+    }
+
+    /// At launch: links the strip again when direct mode was left on.
+    func resumeDirectIfOn() {
+        if direct { activate() }
+    }
+
+    /// Direct mode: hands a packet the app is transmitting to the strip. True when the strip is
+    /// linked and will get it. A newer packet replaces one still waiting to go.
+    @discardableResult
+    func sendDirect(hex: String) -> Bool {
+        guard direct, phase == .ready, commandChar != nil else { return false }
+        let clean = String(hex.uppercased().filter { $0.isHexDigit })
+        guard clean.count >= 4, clean.count <= 62, clean.count % 2 == 0 else { return false }
+        queue.removeAll(where: { $0.hasPrefix("packet ") })
+        queue.append("packet " + clean)
+        pump()
+        return true
+    }
+
+    private func activate() {
         active = true
         if central == nil {
             central = CBCentralManager(delegate: self, queue: .main, options: nil)
@@ -107,7 +161,7 @@ final class StripSettingsClient: NSObject, ObservableObject {
         }
     }
 
-    func stop() {
+    private func deactivate() {
         active = false
         central?.stopScan()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
@@ -157,8 +211,12 @@ final class StripSettingsClient: NSObject, ObservableObject {
         guard !busy, !queue.isEmpty, phase == .ready, let peripheral, let commandChar else { return }
         let text = queue.removeFirst()
         busy = true
-        replyText = "SENDING: " + text.uppercased()
-        replyIsError = false
+        inFlight = text
+        // Patterns from the app don't fill the page's answer line.
+        if !text.hasPrefix("packet ") {
+            replyText = "SENDING: " + text.uppercased()
+            replyIsError = false
+        }
         peripheral.writeValue(Data(text.utf8), for: commandChar, type: .withResponse)
     }
 
@@ -213,6 +271,12 @@ final class StripSettingsClient: NSObject, ObservableObject {
 
     private func handleReply(_ text: String) {
         busy = false
+        let sent = inFlight
+        inFlight = ""
+        if sent.hasPrefix("packet "), text == "ok" {
+            pump()
+            return
+        }
         replyIsError = text.hasPrefix("error")
         replyText = text.uppercased()
         if text.hasPrefix("ok restarting") {
