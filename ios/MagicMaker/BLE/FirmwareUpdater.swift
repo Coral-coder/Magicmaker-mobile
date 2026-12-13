@@ -754,7 +754,7 @@ final class FirmwareUpdater: ObservableObject {
         case .waitingForButton:
             let named: String
             if let kind {
-                named = "Press \(kind.buttonName) on the \(kind.boardName) now"
+                named = kind.armInstruction
             } else {
                 named = "Press the board's button now"
             }
