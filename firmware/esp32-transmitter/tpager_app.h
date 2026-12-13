@@ -615,6 +615,7 @@ static const uint8_t TP_MENU_N = 7;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
+static int16_t  gTpBackSel = 0, gTpBackTop = 0;  // the list position ACTION returns to
 static int16_t  gTpSel = 0, gTpTop = 0;
 static int16_t  gTpHomeSel = 0;
 static char     gTpFilter[17] = "";
@@ -1226,6 +1227,8 @@ static void tpGo(uint8_t page) {
 
 static void tpOpenAction(const uint8_t* p, uint8_t n, const char* label) {
   gTpBack = gTpPage;
+  gTpBackSel = gTpSel;
+  gTpBackTop = gTpTop;
   gTpActLen = n > 29 ? 29 : n;
   memcpy(gTpActPkt, p, gTpActLen);
   strncpy(gTpActLabel, label ? label : "", sizeof(gTpActLabel) - 1);
@@ -1419,7 +1422,13 @@ static void tpBackKey() {
   if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
   if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
   if (gTpPage == TP_LIBRARY && gTpFilter[0]) { gTpFilter[0] = '\0'; gTpSel = 0; gTpDirty = true; return; }
-  if (gTpPage == TP_ACTION) { const uint8_t back = gTpBack; gTpPage = back; gTpSel = 0; gTpDirty = true; return; }
+  if (gTpPage == TP_ACTION) {
+    gTpPage = gTpBack;
+    gTpSel = gTpBackSel;  // back to the same row (each page's draw clamps it if the list shrank)
+    gTpTop = gTpBackTop;
+    gTpDirty = true;
+    return;
+  }
   if (gTpPage != TP_HOME) tpGo(TP_HOME);
 }
 
