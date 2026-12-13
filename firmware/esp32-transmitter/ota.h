@@ -64,6 +64,9 @@ static uint32_t          gOtaOffset   = 0;      // NimBLE task only
 static uint32_t          gOtaLastAck  = 0;      // NimBLE task only
 static volatile uint32_t gOtaRebootAt = 0;      // set by END, acted on in loop()
 static volatile bool     gOtaAbortReq = false;  // set on disconnect, acted on in loop()
+static volatile uint8_t  gOtaLastErr  = OTA_OK;  // why the last update stopped (OTA_ERR_*, or the two below)
+static const uint8_t     OTA_STOP_ABORT = 0xFD;  // the app sent ABORT
+static const uint8_t     OTA_STOP_LINK  = 0xFE;  // the Bluetooth link dropped mid-update
 
 static TaskHandle_t      gOtaWakeTask = nullptr; // loop()'s task: woken for a restart / BOOT press
 // False when the partition layout is not ours (the pager under the M5 Launcher): BEGIN is refused,
@@ -113,6 +116,7 @@ static uint32_t rdU32(const uint8_t* p) {
 
 static void otaFail(uint8_t op, uint8_t status, uint32_t value) {
   if (Update.isRunning()) Update.abort();
+  gOtaLastErr = status;
   gOtaState = OTA_ST_ERROR;
   otaNotify(op, status, value);
 }
@@ -149,6 +153,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
       gOtaSize = size;
       gOtaOffset = 0;
       gOtaLastAck = 0;
+      gOtaLastErr = OTA_OK;
       gOtaState = OTA_ST_RECEIVING;
       otaNotify(op, OTA_OK, 0);
       return;
@@ -188,6 +193,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
 
     if (op == OTA_OP_ABORT) {
       if (Update.isRunning()) Update.abort();
+      if (gOtaState == OTA_ST_RECEIVING) gOtaLastErr = OTA_STOP_ABORT;
       gOtaState = OTA_ST_IDLE;
       gOtaOffset = 0;
       otaNotify(op, OTA_OK, 0);
@@ -226,6 +232,24 @@ static void otaArm(uint32_t now) {
 // An update is being received (the POWER page refuses its hold; power_off answers "busy").
 static bool otaBusy() { return gOtaState == OTA_ST_RECEIVING; }
 
+// The update screen: bytes written so far and the image's size (0: none running).
+static void otaProgress(uint32_t* done, uint32_t* size) {
+  *done = gOtaOffset;
+  *size = gOtaSize;
+}
+static bool otaFinished() { return gOtaState == OTA_ST_DONE || gOtaRebootAt != 0; }
+static const char* otaStopText() {
+  switch (gOtaLastErr) {
+    case OTA_STOP_LINK: return "BLUETOOTH LINK LOST";
+    case OTA_STOP_ABORT: return "STOPPED BY THE APP";
+    case OTA_ERR_WRITE: return "FLASH WRITE FAILED";
+    case OTA_ERR_VERIFY: return "IMAGE CHECK FAILED";
+    case OTA_ERR_OFFSET: return "DATA OUT OF ORDER";
+    case OTA_ERR_SIZE: return "WRONG SIZE";
+    default: return "STOPPED";
+  }
+}
+
 // Power-off: a finished update waiting to restart is not restarted (the new image is already the
 // boot partition, so it starts at the next RST).
 static void otaCancelRestart() { gOtaRebootAt = 0; }
@@ -255,6 +279,7 @@ static void otaLoop() {
     gOtaAbortReq = false;
     if (gOtaState == OTA_ST_RECEIVING) {
       if (Update.isRunning()) Update.abort();
+      gOtaLastErr = OTA_STOP_LINK;
       gOtaState = OTA_ST_IDLE;
       gOtaOffset = 0;
     }

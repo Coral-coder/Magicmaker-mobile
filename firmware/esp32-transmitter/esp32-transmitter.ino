@@ -243,13 +243,25 @@ static void wakeLoop() {
 // ---- Sync hub ports (firmware 2.0) --------------------------------------------------------
 using namespace mmsync;
 
+// A firmware update is being written: over Bluetooth (ota.h) or, on the pager, over Wi-Fi.
+#if MM_TPAGER
+static bool tpWifiUpdating();  // tpager_app.h
+#endif
+static bool updateBusy() {
+#if MM_TPAGER
+  if (tpWifiUpdating()) return true;
+#endif
+  return otaBusy();
+}
+static void updatePause();  // below: everything else stops while an update is written
+
 // Flash-work gate over the relay engine, the command queue and OTA (hub_ports.h TxGate).
 class SketchGate : public TxGate {
  public:
   bool timedJob() override { return gEngine.timedJob(); }
   uint32_t msUntilDue(uint32_t now) override { return gEngine.msUntilDue(now); }
   bool cmdQueueEmpty() override { return uxQueueMessagesWaiting(gCmdQueue) == 0; }
-  bool otaBusy() override { return ::otaBusy(); }
+  bool otaBusy() override { return updateBusy(); }
 };
 
 // The hub's own heartbeat fields: battery from power.h (Heltec; classic is all -1) and the running
@@ -549,6 +561,24 @@ static uint32_t ledNextMs(uint32_t now, int linked) {
     if (f < d) d = f;
   }
   return d;
+}
+
+// ---- Firmware update: everything else stops -------------------------------------------
+// Once per update, as it starts (loop() sees otaBusy() go true; the pager's Wi-Fi upload calls it
+// at its first bytes): the program and any job on air end (keep awake, TX / wand loops, a send),
+// advertising goes back to the plain link adverts, the hub scanner's radio stops (hubScanService
+// keeps it stopped while updateBusy()), and the sync hub's flash work already waits on the gate.
+// The pager also stops its NFC reader, edge glow and SD log, and shows the update screen.
+// Commands from the app that would start a job are dropped until the update ends.
+static bool gUpdPaused = false;
+static void updatePause() {
+  gUpdPaused = true;
+  gEngine.halt();
+  advManage(millis(), gLinked);
+  hsRadioStop();
+#if MM_TPAGER
+  tpUpdPause();
+#endif
 }
 
 // ---- STATUS snapshot -----------------------------------------------------------------
@@ -1024,6 +1054,11 @@ void loop() {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POWER_OFF_LOOP_MS));
     return;
   }
+  if (updateBusy()) {  // a firmware update: everything else stops once, as it starts
+    if (!gUpdPaused) updatePause();
+  } else {
+    gUpdPaused = false;
+  }
   // A phone left: advertise fast again for a while so it (or another) relinks quickly.
   const uint32_t disconnects = gDisconnects;
   if (disconnects != gSeenDisconnects) {
@@ -1064,6 +1099,7 @@ void loop() {
       gHub.syncReset(cmd.conn, millis());
       continue;
     }
+    if (updateBusy()) continue;  // nothing goes on air while an update is written
     gEngine.apply(cmd, millis());
   }
   gEngine.service(millis());
@@ -1081,7 +1117,7 @@ void loop() {
   }
   advManage(now, linked);
   gHub.service(now);  // sync work within its budgets (callbacks only enqueued; flash only through the gate)
-  hubScanService(now, gEngine.timedJob() || otaBusy());  // listen between bursts; new show packets to the hub
+  hubScanService(now, gEngine.timedJob() || updateBusy());  // listen between bursts; new show packets to the hub
   ledService(now, linked);
 #if MM_TPAGER
   if (tpLoop(now)) {                  // SETTINGS > POWER OFF pressed twice

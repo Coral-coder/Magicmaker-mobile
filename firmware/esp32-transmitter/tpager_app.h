@@ -234,10 +234,23 @@ static void tpTraceBegin() {
                 stopped ? "stopped at " : "ok", stopped ? TPS_NAME[gTpLastStage] : "");
 }
 
+static uint32_t gTpBootShownAt = 0;  // when the boot image went up
+static const uint32_t TP_BOOT_MIN_MS = 1500;  // the boot image stays at least this long
+
 static void tpStage(uint8_t st) {
   gTpTrace.stage = st;
   Serial.printf("[pager] step %u %s\n", (unsigned)st, st < TPS_COUNT ? TPS_NAME[st] : "?");
   Serial.flush();
+  if (gTpdHold) {  // the boot image is up: its bar moves; at the loop it goes
+    tpdBootBar((uint8_t)((st >= TPS_LOOP ? TPS_LOOP : st) * 100 / TPS_LOOP));
+    if (st >= TPS_LOOP) {
+      const uint32_t shown = millis() - gTpBootShownAt;
+      if (shown < TP_BOOT_MIN_MS) delay(TP_BOOT_MIN_MS - shown);
+      tpdBootEnd();
+      tpdFlush();
+    }
+    return;
+  }
   if (gTpdOk && st < TPS_COUNT) {
     tpdLinef(9, TPC_DIM, "STARTING: %s", TPS_NAME[st]);
     tpdFlush();
@@ -758,7 +771,12 @@ static uint8_t    gTpWifiCarry[48 + 1460];
 static uint16_t   gTpWifiCarryN = 0;
 static const uint32_t TP_APP_BASE = 0x10000;  // the app's place in the full image
 
+static bool       gTpWifiRx = false;      // upload: an update is being received (START to END)
 static bool tpWifiOn() { return gTpWifiOn; }
+// A Wi-Fi update is being written (the sketch's updateBusy()).
+static bool tpWifiUpdating() { return gTpWifiRx; }
+static void tpUpdDraw(uint32_t now);  // the update screen (below)
+static uint32_t gTpUpdDrawAt = 0;
 
 // The marker search runs over the data given to Update, carried across upload chunks.
 static void tpWifiScanTag(const uint8_t* d, size_t n) {
@@ -806,7 +824,9 @@ static void tpWifiUpload() {
   if (up.status == UPLOAD_FILE_START) {
     gTpWifiMode = 0; gTpWifiOff = 0; gTpWifiWritten = 0; gTpWifiTag = false; gTpWifiErr = nullptr;
     gTpWifiDone = 0; gTpWifiCarryN = 0;
-    if (otaBusy()) tpWifiFail("BT UPDATE RUNNING");
+    if (otaBusy()) { tpWifiFail("BT UPDATE RUNNING"); return; }
+    gTpWifiRx = true;
+    updatePause();  // everything else stops; the update screen goes up
     return;
   }
   if (up.status == UPLOAD_FILE_WRITE) {
@@ -830,6 +850,8 @@ static void tpWifiUpload() {
       n -= skip;
     }
     tpWifiWrite(d, n);
+    // The upload runs inside handleClient(), so loop() is not running: the screen is drawn here.
+    if (millis() - gTpUpdDrawAt >= 250) tpUpdDraw(millis());
     return;
   }
   if (up.status == UPLOAD_FILE_END) {
@@ -841,9 +863,10 @@ static void tpWifiUpload() {
       tpWifiFail("EMPTY FILE");
     }
     if (gTpWifiDone != 1) gTpWifiDone = 2;
+    gTpWifiRx = false;
     return;
   }
-  if (up.status == UPLOAD_FILE_ABORTED) { tpWifiFail("UPLOAD STOPPED"); gTpWifiDone = 2; }
+  if (up.status == UPLOAD_FILE_ABORTED) { tpWifiFail("UPLOAD STOPPED"); gTpWifiDone = 2; gTpWifiRx = false; }
 }
 
 static const char TP_WIFI_PAGE[] PROGMEM =
@@ -856,6 +879,7 @@ static const char TP_WIFI_PAGE[] PROGMEM =
 static void tpWifiStop() {
   if (!gTpWifiOn) return;
   if (Update.isRunning() && gTpWifiDone == 0) Update.abort();
+  gTpWifiRx = false;
   if (gTpWeb) { gTpWeb->stop(); delete gTpWeb; gTpWeb = nullptr; }
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -927,6 +951,110 @@ static void tpDrawWifi() {
 }
 
 // ---- pages ----------------------------------------------------------------------------------------
+// ---- firmware update screen ----------------------------------------------------------------------
+// From the moment an update starts (Bluetooth BEGIN from the app, or a Wi-Fi upload's first
+// bytes) the sketch's updatePause() stops everything else: the program on air (keep awake, TX
+// and wand loops), the hub scanner, the sync hub's work, the NFC reader, the SD log (flushed) and
+// the edge glow; the keys and the wheel do nothing. This screen shows the progress until the
+// restart, or why it stopped (for 4 s; the stopped program stays off, the scanner resumes).
+enum : uint8_t { TPU_NONE = 0, TPU_RX, TPU_DONE, TPU_FAIL };
+static uint8_t  gTpKeyDown = 0xFF;   // the letter key held now (0xFF: none)
+static uint32_t gTpKeyDownAt = 0;
+static bool     gTpKeyFired = false; // its hold already sent the favourite
+static uint32_t gTpKbPollAt = 0;     // missed-interrupt poll (LilyGoLib polls the TCA8418 too)
+
+static uint8_t     gTpUpd = TPU_NONE;
+static bool        gTpUpdWifi = false;
+static uint32_t    gTpUpdAt = 0;           // the last state change
+static const char* gTpUpdWhy = nullptr;    // TPU_FAIL: why
+
+static void tpUpdBar(uint8_t pct) {
+  const uint16_t x = TPD_TX, y = (uint16_t)(TPD_TY + 6 * TPD_CH + 2), w = TPD_TW, h = 15;
+  tpdFillRect(x, y, w, 2, gTpdDimC);
+  tpdFillRect(x, (uint16_t)(y + h - 2), w, 2, gTpdDimC);
+  tpdFillRect(x, (uint16_t)(y + 2), 2, (uint16_t)(h - 4), gTpdDimC);
+  tpdFillRect((uint16_t)(x + w - 2), (uint16_t)(y + 2), 2, (uint16_t)(h - 4), gTpdDimC);
+  const uint16_t iw = (uint16_t)(w - 6), f = (uint16_t)((uint32_t)iw * pct / 100);
+  if (f) tpdFillRect((uint16_t)(x + 3), (uint16_t)(y + 3), f, (uint16_t)(h - 6), gTpdAccent);
+  if (f < iw) tpdFillRect((uint16_t)(x + 3 + f), (uint16_t)(y + 3), (uint16_t)(iw - f), (uint16_t)(h - 6), gTpdBg);
+}
+
+static void tpUpdDraw(uint32_t now) {
+  gTpUpdDrawAt = now;
+  if (!gTpLit) tpLight(true);
+  uint32_t done = 0, total = 0;
+  if (gTpUpdWifi) {
+    done = gTpWifiOff;
+    const int cl = gTpWeb ? gTpWeb->clientContentLength() : 0;  // the request body: the file plus a few hundred bytes
+    total = cl > 0 ? (uint32_t)cl : 0;
+  } else {
+    otaProgress(&done, &total);
+  }
+  uint8_t pct = total ? (uint8_t)((uint64_t)(done > total ? total : done) * 100 / total) : 0;
+  if (gTpUpd == TPU_RX && pct > 99) pct = 99;
+  if (gTpUpd == TPU_DONE) pct = 100;
+  tpdClear();
+  tpTitle("FIRMWARE UPDATE");
+  tpdLine(2, gTpUpdWifi ? "RECEIVING OVER WIFI" : "RECEIVING OVER BLUETOOTH");
+  tpdLine(3, "EVERYTHING ELSE IS STOPPED", TPC_DIM);
+  if (gTpUpd == TPU_DONE) {
+    tpdLine(5, "UPDATE CHECKED. RESTARTING", TPC_GOOD);
+  } else if (gTpUpd == TPU_FAIL) {
+    tpdLinef(5, TPC_BAD, "STOPPED: %s", gTpUpdWhy ? gTpUpdWhy : "UNKNOWN");
+    tpdLine(8, "THE PAGER KEEPS ITS FIRMWARE", TPC_DIM);
+  } else {
+    if (total) tpdLinef(5, TPC_ACCENT, "%u%%   %lu OF %lu KB", (unsigned)pct, (unsigned long)(done >> 10),
+                        (unsigned long)(total >> 10));
+    else tpdLinef(5, TPC_ACCENT, "%lu KB", (unsigned long)(done >> 10));
+    tpdLine(8, "KEEP THE PAGER ON", TPC_WARN);
+  }
+  tpdFlush();
+  tpUpdBar(pct);
+}
+
+// The sketch's updatePause(), once per update, on the loop task.
+static void tpUpdPause() {
+  gTpUpd = TPU_RX;
+  gTpUpdWifi = gTpWifiRx;
+  gTpUpdAt = millis();
+  gTpUpdWhy = nullptr;
+  if (tpNfcOn()) tpNfcStop();
+  gTpGlowOn = false;
+  gTpGlowPendLen = 0;
+  gTpdCornerOk = false;  // the frame back to the theme's colour
+  sdlFlush(millis(), true);
+  gTpOffArmed = false;
+  gTpEditing = false;
+  gTpKeyFired = true;    // a key held now does not fire its favourite
+  tpUpdDraw(millis());
+}
+
+// loop() while an update runs: the screen, and the end of it.
+static void tpUpdService(uint32_t now) {
+  tpWifiService(now);  // the Wi-Fi upload's reply (and the restart it sets)
+  tpValidService(now);
+  if (gTpUpd == TPU_RX) {
+    if (gTpUpdWifi) {
+      if (gTpWifiDone == 1 || gOtaRebootAt != 0) { gTpUpd = TPU_DONE; gTpUpdAt = now; gTpUpdDrawAt = 0; }
+      else if (gTpWifiDone == 2 || !gTpWifiOn) { gTpUpd = TPU_FAIL; gTpUpdWhy = gTpWifiErr ? gTpWifiErr : "UPLOAD STOPPED"; gTpUpdAt = now; gTpUpdDrawAt = 0; }
+    } else if (otaFinished()) {
+      gTpUpd = TPU_DONE; gTpUpdAt = now; gTpUpdDrawAt = 0;
+    } else if (!otaBusy()) {
+      gTpUpd = TPU_FAIL; gTpUpdWhy = otaStopText(); gTpUpdAt = now; gTpUpdDrawAt = 0;
+    }
+  }
+  if (gTpUpd == TPU_FAIL && now - gTpUpdAt >= 4000) {
+    gTpUpd = TPU_NONE;
+    for (int i = 0; i < 64 && tpKbEvent(); i++) {}  // keys pressed meanwhile are dropped
+    gTpKbIrq = false;
+    gTpLastInput = now;
+    tpdClear();
+    gTpDirty = true;
+    return;
+  }
+  if (gTpUpdDrawAt == 0 || now - gTpUpdDrawAt >= 250) tpUpdDraw(now);
+}
+
 static void tpDrawHome() {
   tpTitle("MAGIC MAKER " MM_FW_VERSION " PAGER");
   const int linked = gLinked;
@@ -1503,10 +1631,7 @@ static void tpKey(uint8_t k, uint32_t now) {
 
 // Letters act on release (a tap types the letter, as before) so that a hold can mean the favourite
 // instead; every other key acts on press.
-static uint8_t  gTpKeyDown = 0xFF;   // the letter key held now (0xFF: none)
-static uint32_t gTpKeyDownAt = 0;
-static bool     gTpKeyFired = false; // its hold already sent the favourite
-static uint32_t gTpKbPollAt = 0;     // missed-interrupt poll (LilyGoLib polls the TCA8418 too)
+// (gTpKeyDown, gTpKeyDownAt, gTpKeyFired, gTpKbPollAt: declared with the update screen's state)
 
 static char tpKeyChar(uint8_t k) {
   const uint8_t row = k / 10, col = k % 10;
@@ -1579,11 +1704,9 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
   tpdLoadTheme(tpEarlyTheme(&earlyFlip));
   tpdBegin(earlyFlip);
   tpBacklight(10);
-  if (gTpLastStage == TPS_NONE) {  // the splash; skipped when the last start stopped, to show why
-    tpdSplash("PAGER " MM_FW_VERSION);
-    delay(900);
-    tpdFillRect(0, 0, TPD_W, TPD_H, gTpdBg);
-    tpdInvalidate();
+  if (gTpLastStage == TPS_NONE && !gTpSafe) {  // the boot image; skipped when the last start stopped, to show why
+    tpdBootImage("PAGER " MM_FW_VERSION);
+    gTpBootShownAt = millis();
   }
   tpdLine(0, "MAGIC MAKER " MM_FW_VERSION " PAGER", TPC_TITLE);
   if (gTpLastStage != TPS_NONE) {
@@ -1634,6 +1757,10 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
 // loop(): input, the library list, the screen. Returns true when the board should turn off.
 static bool tpLoop(uint32_t now) {
   tpTraceService(now);
+  if (gTpUpd != TPU_NONE) {  // a firmware update: only its screen runs
+    tpUpdService(now);
+    return false;
+  }
   bool input = false;
   int steps = tpTakeWheelSteps();
   const bool press = digitalRead(TP_ROT_PRESS) == LOW;
@@ -1717,6 +1844,7 @@ static bool tpLoop(uint32_t now) {
 
 // loop()'s sleep.
 static uint32_t tpNextMs(uint32_t now) {
+  if (gTpUpd != TPU_NONE) return 100;  // the update screen
   uint32_t d = tpPowerNextMs(now);
   if (gTpLit) {
     const uint32_t draw = now - gTpDrawAt >= 1000 ? 0 : 1000 - (now - gTpDrawAt);

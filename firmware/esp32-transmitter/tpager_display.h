@@ -106,6 +106,8 @@ static uint16_t* gTpdLine = nullptr;   // 480 x 20 pixels, big-endian RGB565
 static bool gTpdOk = false;
 static bool gTpdAwake = false;
 static bool gTpdFlip = false;
+static bool gTpdHold = false;           // the boot image is up: tpdFlush() waits (boot image below)
+static void tpdBootRows(uint16_t y0, uint16_t y1);
 
 static void tpdCmd(uint8_t cmd, const uint8_t* data, uint8_t n) {
   SPI.beginTransaction(SPISettings(TPD_SPI_HZ, MSBFIRST, SPI_MODE0));
@@ -230,7 +232,8 @@ static void tpdSetFlip(bool flip) {
   gTpdFlip = flip;
   if (!gTpdOk) return;
   tpdMadctl();
-  tpdFillBand(0, TPD_H, gTpdBg);
+  if (gTpdHold) tpdBootRows(0, TPD_H);
+  else tpdFillBand(0, TPD_H, gTpdBg);
   gTpdCornerOk = false;
   tpdInvalidate();
 }
@@ -239,7 +242,10 @@ static void tpdSetFlip(bool flip) {
 static void tpdSetTheme(uint8_t i) {
   tpdLoadTheme(i);
   if (!gTpdOk) return;
-  if (gTpdAwake) tpdFillBand(0, TPD_H, gTpdBg);
+  if (gTpdAwake) {
+    if (gTpdHold) tpdBootRows(0, TPD_H);
+    else tpdFillBand(0, TPD_H, gTpdBg);
+  }
   gTpdCornerOk = false;
   tpdInvalidate();
 }
@@ -259,11 +265,18 @@ static void tpdWake() {
   tpdInvalidate();
 }
 
-// ---- boot splash -------------------------------------------------------------------------------
-// The app's icon (tpager_splash_icon.h, from ios/MagicMaker/Assets.xcassets/AppIcon) over the
-// theme's background, a big "MAGIC MAKER" in the theme's accent with a shadow in its second
-// accent, and a line under it. Drawn straight to the panel through the line buffer.
-#include "tpager_splash_icon.h"
+// ---- boot image --------------------------------------------------------------------------------
+// The app's icon art cropped to fill the whole screen (tpager_boot_image.h, made by
+// tools/make_pager_boot_image.py), with a big "MAGIC MAKER" over it in the theme's accent (a
+// shadow in its second accent and a black outline, so it reads on any part of the picture), the
+// version in the top-right corner and a start-up bar along the bottom. It stays up while setup()
+// runs (gTpdHold: text flushes wait) and goes at tpdBootEnd().
+#include "tpager_boot_image.h"
+
+static const char* gTpdBootVer = "";
+static uint8_t gTpdBootPct = 0;         // the bar, 0..100
+static const uint8_t TPD_BOOT_K = 5;    // title scale (30 px per character)
+static const uint16_t TPD_BOOT_TY = 158, TPD_BOOT_BAR = 5;
 
 static void tpdSendRect(uint16_t x0, uint16_t y0, uint16_t w, uint16_t h) {
   const uint16_t xe = (uint16_t)(x0 + w - 1), ys = (uint16_t)(y0 + TPD_YOFF), ye = (uint16_t)(ys + h - 1);
@@ -288,60 +301,93 @@ static bool tpdGlyphOn(char ch, int gx, int gy) {
   return (pgm_read_byte(&VFD5X7_GLYPHS[gi][gy]) >> gx) & 1;
 }
 
-// Text at scale k (6k px per character), centred on the screen at y0, with an optional shadow
-// (dx, dy pixels) in a second colour.
-static void tpdBigText(const char* str, uint16_t y0, uint8_t k, uint16_t color, uint16_t shadow, uint8_t off) {
-  const int n = (int)strlen(str);
+// A pixel of text at scale k whose top-left is (0, 0).
+static bool tpdTextOn(const char* s, int n, uint8_t k, int px, int py) {
+  if (px < 0 || py < 0) return false;
+  const int ci = px / (6 * k);
+  if (ci >= n) return false;
+  return tpdGlyphOn(s[ci], (px % (6 * k)) / k, py / k);
+}
+
+// What text placed at (tx, ty) puts on pixel (x, y): 0 nothing, 1 outline, 2 shadow, 3 the letter.
+static uint8_t tpdTextHit(const char* s, int n, int tx, int ty, uint8_t k, uint8_t off, uint8_t o, int x, int y) {
+  const int px = x - tx, py = y - ty;
   const int w = n * 6 * k + off, h = VFD5X7_H * k + off;
-  const int x0 = (TPD_W - w) / 2;
-  if (x0 < 0 || !gTpdLine) return;
-  const uint16_t cb = (uint16_t)((color >> 8) | (color << 8)), sb = (uint16_t)((shadow >> 8) | (shadow << 8));
-  const uint16_t bb = (uint16_t)((gTpdBg >> 8) | (gTpdBg << 8));
-  const int rowsPer = (int)((uint32_t)TPD_W * TPD_CH / (uint32_t)w);
-  for (int ys = 0; ys < h; ys += rowsPer) {
-    const int hh = (h - ys) < rowsPer ? (h - ys) : rowsPer;
-    for (int y = 0; y < hh; y++) {
-      for (int x = 0; x < w; x++) {
-        const int py = ys + y;
-        auto on = [&](int px, int qy) {
-          if (px < 0 || qy < 0) return false;
-          const int ci = px / (6 * k);
-          if (ci >= n) return false;
-          return tpdGlyphOn(str[ci], (px % (6 * k)) / k, qy / k);
-        };
-        uint16_t v = bb;
-        if (on(x, py)) v = cb;
-        else if (off && on(x - off, py - off)) v = sb;
-        gTpdLine[y * w + x] = v;
+  if (px < -o || py < -o || px >= w + o || py >= h + o) return 0;
+  if (tpdTextOn(s, n, k, px, py)) return 3;
+  if (off && tpdTextOn(s, n, k, px - off, py - off)) return 2;
+  for (int dy = -o; dy <= o; dy++)
+    for (int dx = -o; dx <= o; dx++)
+      if (tpdTextOn(s, n, k, px + dx, py + dy) || (off && tpdTextOn(s, n, k, px + dx - off, py + dy - off))) return 1;
+  return 0;
+}
+
+static inline uint16_t tpdSwap(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
+
+// Rows y0..y1-1 of the boot image, with what sits over them, sent to the panel.
+static void tpdBootRows(uint16_t y0, uint16_t y1) {
+  if (!gTpdOk || !gTpdLine || !gTpdAwake) return;
+  static const char kTitle[] = "MAGIC MAKER";
+  const int tn = (int)sizeof(kTitle) - 1;
+  const int tx = (TPD_W - (tn * 6 * TPD_BOOT_K - TPD_BOOT_K)) / 2;
+  const int vn = (int)strlen(gTpdBootVer), vx = TPD_W - vn * 12 - 8, vy = 6;
+  const uint16_t fill = tpdSwap(gTpdAccent), shade = tpdSwap(gTpdAccentDim), ink = tpdSwap(gTpdTextC);
+  const uint16_t black = 0x0000, track = tpdSwap(0x2104);
+  const uint16_t barY = (uint16_t)(TPD_H - TPD_BOOT_BAR);
+  const int barX = (int)((uint32_t)TPD_W * gTpdBootPct / 100);
+  for (uint16_t ys = y0; ys < y1; ys += TPD_CH) {
+    const uint16_t hh = (uint16_t)((y1 - ys) < TPD_CH ? (y1 - ys) : TPD_CH);
+    for (uint16_t r = 0; r < hh; r++) {
+      const uint16_t y = (uint16_t)(ys + r);
+      uint16_t* line = gTpdLine + (uint32_t)r * TPD_W;
+      const uint16_t* src = TP_BOOT_IMG + (uint32_t)y * TP_BOOT_IMG_W;
+      for (uint16_t x = 0; x < TPD_W; x++) line[x] = pgm_read_word(&src[x]);
+      if (y >= barY) {  // the start-up bar
+        for (uint16_t x = 0; x < TPD_W; x++) line[x] = (y == barY) ? black : ((int)x < barX ? fill : track);
+        continue;
+      }
+      if (y + 4 >= TPD_BOOT_TY && y < TPD_BOOT_TY + VFD5X7_H * TPD_BOOT_K + 6) {
+        for (uint16_t x = 0; x < TPD_W; x++) {
+          const uint8_t h = tpdTextHit(kTitle, tn, tx, TPD_BOOT_TY, TPD_BOOT_K, 3, 2, x, y);
+          if (h) line[x] = h == 3 ? fill : (h == 2 ? shade : black);
+        }
+      }
+      if (vn && y + 2 >= vy && y < vy + VFD5X7_H * 2 + 2) {
+        for (uint16_t x = (uint16_t)(vx > 2 ? vx - 2 : 0); x < TPD_W; x++) {
+          const uint8_t h = tpdTextHit(gTpdBootVer, vn, vx, vy, 2, 0, 1, x, y);
+          if (h) line[x] = h == 3 ? ink : black;
+        }
       }
     }
-    tpdSendRect((uint16_t)x0, (uint16_t)(y0 + ys), (uint16_t)w, (uint16_t)hh);
+    tpdSendRect(0, ys, TPD_W, hh);
   }
 }
 
-static void tpdSplash(const char* line) {
+// setup(): the boot image up, text flushes held until tpdBootEnd().
+static void tpdBootImage(const char* ver) {
   if (!gTpdOk || !gTpdLine) return;
-  tpdFillBand(0, TPD_H, gTpdBg);
+  gTpdBootVer = ver ? ver : "";
+  gTpdBootPct = 0;
+  gTpdHold = true;
   gTpdCornerOk = false;
-  // Icon, centred, 10 px from the top.
-  const uint16_t W = TP_SPLASH_ICON_W, H = TP_SPLASH_ICON_H, ix = (TPD_W - W) / 2, iy = 10;
-  const uint16_t bb = (uint16_t)((gTpdBg >> 8) | (gTpdBg << 8));
-  const uint16_t rowsPer = (uint16_t)((uint32_t)TPD_W * TPD_CH / W);
-  for (uint16_t ys = 0; ys < H; ys += rowsPer) {
-    const uint16_t hh = (uint16_t)((H - ys) < rowsPer ? (H - ys) : rowsPer);
-    for (uint16_t y = 0; y < hh; y++) {
-      for (uint16_t x = 0; x < W; x++) {
-        const uint32_t i = (uint32_t)(ys + y) * W + x;
-        const uint8_t m = pgm_read_byte(&TP_SPLASH_MASK[(uint32_t)(ys + y) * TP_SPLASH_MASK_STRIDE + (x >> 3)]);
-        const bool draw = (m >> (7 - (x & 7))) & 1;
-        // TP_SPLASH_ICON is stored pre-swapped (big-endian on the wire), like gTpdLine.
-        gTpdLine[y * W + x] = draw ? (uint16_t)pgm_read_word(&TP_SPLASH_ICON[i]) : bb;
-      }
-    }
-    tpdSendRect(ix, (uint16_t)(iy + ys), W, hh);
-  }
-  tpdBigText("MAGIC MAKER", 140, 4, gTpdAccent, gTpdAccentDim, 3);
-  if (line && *line) tpdBigText(line, 190, 2, gTpdDimC, 0, 0);
+  tpdBootRows(0, TPD_H);
+}
+
+// The start-up bar (percent of setup done); only the bar's rows are sent.
+static void tpdBootBar(uint8_t pct) {
+  if (!gTpdHold) return;
+  if (pct > 100) pct = 100;
+  if (pct == gTpdBootPct) return;
+  gTpdBootPct = pct;
+  tpdBootRows((uint16_t)(TPD_H - TPD_BOOT_BAR), TPD_H);
+}
+
+// The boot image goes: the theme's background, every text row drawn again at the next flush.
+static void tpdBootEnd() {
+  if (!gTpdHold) return;
+  gTpdHold = false;
+  if (gTpdOk && gTpdAwake) tpdFillBand(0, TPD_H, gTpdBg);
+  gTpdCornerOk = false;
   tpdInvalidate();
 }
 
@@ -423,7 +469,7 @@ static void tpdDrawRow(uint8_t r) {
 
 // Sends the rows whose text or colours changed since they were last drawn.
 static void tpdFlush() {
-  if (!gTpdOk || !gTpdAwake) return;
+  if (!gTpdOk || !gTpdAwake || gTpdHold) return;
   for (uint8_t r = 0; r < TPD_ROWS; r++) {
     const uint32_t h = tpdRowHash(r);
     if (h == gTpdRowSig[r]) continue;
