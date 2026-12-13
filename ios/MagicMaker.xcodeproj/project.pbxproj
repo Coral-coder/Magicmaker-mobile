@@ -217,7 +217,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		1FA96D59EE8E8602554E5B00 /* MagicStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicStore+Sync.swift; sourceTree = "<group>"; };
+		1FA96D59EE8E8602554E5B00 /* MagicStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MagicStore+Sync.swift"; sourceTree = "<group>"; };
 		60D62878F3D6D39FFB234186 /* SyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngine.swift; sourceTree = "<group>"; };
 		E33884BDF3F833DC1450ED10 /* SyncIdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncIdentityStore.swift; sourceTree = "<group>"; };
 		D8EEE521D59FE42FE064F09E /* SyncStateJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStateJSON.swift; sourceTree = "<group>"; };
