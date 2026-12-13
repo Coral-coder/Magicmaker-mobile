@@ -615,6 +615,7 @@ static const uint8_t TP_MENU_N = 7;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
+static int16_t  gTpBackSel = 0, gTpBackTop = 0;  // the list position ACTION returns to
 static int16_t  gTpSel = 0, gTpTop = 0;
 static int16_t  gTpHomeSel = 0;
 static char     gTpFilter[17] = "";
@@ -937,8 +938,18 @@ static void tpDrawHome() {
   hubScanCounts(&heard, &show, nullptr);
   if (hubScanEnabled()) tpdLinef(3, TPC_NORMAL, "SCAN ON  HEARD %lu  NEW %lu", (unsigned long)show, (unsigned long)hubScanLearned());
   else tpdLine(3, "SCAN OFF", TPC_DIM);
-  for (uint8_t i = 0; i < TP_MENU_N && 4 + i < 10; i++) tpListRow((uint8_t)(4 + i), gTpHomeSel == i, TP_MENU[i]);
-  for (uint8_t r = 4 + TP_MENU_N; r < 10; r++) tpdLine(r, "");
+  // Rows 4..9 show six of the menu's entries; the window follows the selection.
+  static const int16_t kRows = 6;
+  static int16_t top = 0;
+  if (gTpHomeSel < top) top = gTpHomeSel;
+  if (gTpHomeSel >= top + kRows) top = (int16_t)(gTpHomeSel - kRows + 1);
+  if (top > TP_MENU_N - kRows) top = TP_MENU_N > kRows ? (int16_t)(TP_MENU_N - kRows) : 0;
+  if (top < 0) top = 0;
+  for (int16_t r = 0; r < kRows; r++) {
+    const int16_t i = (int16_t)(top + r);
+    if (i < TP_MENU_N) tpListRow((uint8_t)(4 + r), gTpHomeSel == i, TP_MENU[i]);
+    else tpdLine((uint8_t)(4 + r), "");
+  }
   tpFooter();
 }
 
@@ -1216,6 +1227,8 @@ static void tpGo(uint8_t page) {
 
 static void tpOpenAction(const uint8_t* p, uint8_t n, const char* label) {
   gTpBack = gTpPage;
+  gTpBackSel = gTpSel;
+  gTpBackTop = gTpTop;
   gTpActLen = n > 29 ? 29 : n;
   memcpy(gTpActPkt, p, gTpActLen);
   strncpy(gTpActLabel, label ? label : "", sizeof(gTpActLabel) - 1);
@@ -1409,7 +1422,13 @@ static void tpBackKey() {
   if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
   if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
   if (gTpPage == TP_LIBRARY && gTpFilter[0]) { gTpFilter[0] = '\0'; gTpSel = 0; gTpDirty = true; return; }
-  if (gTpPage == TP_ACTION) { const uint8_t back = gTpBack; gTpPage = back; gTpSel = 0; gTpDirty = true; return; }
+  if (gTpPage == TP_ACTION) {
+    gTpPage = gTpBack;
+    gTpSel = gTpBackSel;  // back to the same row (each page's draw clamps it if the list shrank)
+    gTpTop = gTpBackTop;
+    gTpDirty = true;
+    return;
+  }
   if (gTpPage != TP_HOME) tpGo(TP_HOME);
 }
 
