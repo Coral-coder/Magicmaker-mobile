@@ -348,7 +348,7 @@ static void tpValidService(uint32_t now) {
 static const char* gTpLastErr = nullptr;
 // ---- the band's corners on the screen frame -------------------------------------------------------
 // A pattern the pager sends or hears plays on the frame: the band's E9 effect through the app's
-// band engine (corners LED1..4; the centre LED0 is the screen itself, which keeps the theme), a
+// band engine (corners LED1..4 on the frame; the centre LED0 as a box in the middle, under the menus), a
 // wand code as its palette colour on all four corners. A corner that is dark shows the theme.
 static mb::Timeline gTpGlowTl;
 static bool     gTpGlowOn = false, gTpGlowWand = false;
@@ -519,10 +519,11 @@ static void tpGlowService(uint32_t now, bool lit) {
   if (!gTpGlowOn) return;
   const uint32_t t = now - gTpGlowAt;
   bool ended = false;
-  uint16_t c[4];
+  uint16_t c[4], centre = 0;
   if (gTpGlowWand) {
     ended = t >= gTpGlowWandMs;
     for (uint8_t i = 0; i < 4; i++) c[i] = gTpGlowWandC;
+    centre = gTpGlowWandC;
   } else {
     mb::RGB8 leds[5];
     gTpGlowTl.ledsAt((int)t, leds, &ended);
@@ -530,17 +531,22 @@ static void tpGlowService(uint32_t now, bool lit) {
       const mb::RGB8& l = leds[1 + i];
       c[i] = (l.r | l.g | l.b) ? tpd565(l.r, l.g, l.b) : gTpdBg;
     }
+    const mb::RGB8& l0 = leds[0];
+    centre = (l0.r | l0.g | l0.b) ? tpd565(l0.r, l0.g, l0.b) : 0;
+    if (centre == 0 && (l0.r | l0.g | l0.b)) centre = 0x0001;  // a very dim LED is still a box
   }
   if (ended) {
     gTpGlowOn = false;
     gTpGlowCurLen = 0;
     if (lit) tpdCornersRest();
     else gTpdCornerOk = false;  // put back at the next draw
+    tpdBox(0, lit);
     return;
   }
   if (!lit || now - gTpGlowDrawAt < TP_GLOW_FRAME_MS) return;
   gTpGlowDrawAt = now;
   tpdCorners(c);
+  tpdBox(centre, true);
 }
 
 static bool tpCommand(const char* json) {
@@ -809,7 +815,10 @@ static bool tpMatch(const TpLib& t) {
   char hex[2 * 29 + 1];
   tpHex(hex, t.pkt, t.len);
   snprintf(hay, sizeof(hay), "%s %s %s", t.label, t.desc, hex);
-  for (char* p = hay; *p; p++) *p = (char)toupper((unsigned char)*p);
+  char* w = hay;  // upper case, spaces dropped (the filter has none)
+  for (const char* p = hay; *p; p++)
+    if (*p != ' ') *w++ = (char)toupper((unsigned char)*p);
+  *w = '\0';
   return strstr(hay, gTpFilter) != nullptr;
 }
 // The i-th entry of the filtered list, newest first; -1 when out of range. count: the total.
@@ -1243,6 +1252,7 @@ static void tpUpdPause() {
   gTpGlowOn = false;
   gTpGlowPendLen = 0;
   gTpdCornerOk = false;  // the frame back to the theme's colour
+  tpdBox(0, false);
   sdlFlush(millis(), true);
   gTpOffArmed = false;
   gTpEditing = false;
@@ -1886,8 +1896,12 @@ static void tpKey(uint8_t k, uint32_t now) {
     return;
   }
   if (gTpPage == TP_LIBRARY && c == ' ') {
-    const size_t n = strlen(gTpFilter);
-    if (n > 0 && n < sizeof(gTpFilter) - 1) { gTpFilter[n] = ' '; gTpFilter[n + 1] = '\0'; gTpDirty = true; }
+    // Space sends the highlighted pattern. The search takes no spaces; it matches ignoring them.
+    const int k = tpLibView(gTpSel, nullptr);
+    if (k < 0) return;
+    tpSendPacket(gTpLib[k].pkt, gTpLib[k].len);
+    tpToast(gTpLastErr ? gTpLastErr : "SENDING");
+    gTpDirty = true;
   }
 }
 
