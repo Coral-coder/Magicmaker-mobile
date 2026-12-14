@@ -62,6 +62,8 @@ struct DiagScreen: View {
     private func topRows(sourceCount: Int) -> some View {
         DiagStatusBlock()
             .mmListRow()
+        DiagPatronRow()
+            .mmListRow()
         crashHeaderRow
             .mmListRow()
         if !crashCollapsed && !crashBlank {
@@ -316,6 +318,35 @@ private struct DiagStatusBlock: View {
 
     private func onOffColor(_ on: Bool) -> Color {
         on ? MMTheme.cyan : MMTheme.textDim
+    }
+}
+
+/// COUNT PATRONS: sends the wake ping (no light, no vibration) and counts the guest MagicBands
+/// heard over the next 10 s. Only the number is kept.
+private struct DiagPatronRow: View {
+    @EnvironmentObject var scan: ScanEngine
+    @EnvironmentObject var tx: TxEngine
+
+    init() {}
+
+    var body: some View {
+        HStack(spacing: 8) {
+            MMCompactButton(title: scan.patronCounting ? "COUNTING…" : "COUNT PATRONS", enabled: !scan.patronCounting) {
+                scan.startPatronCount()
+                tx.transmit(hex: PacketBuilder.wakeupPing, label: "Count patrons")
+            }
+            Text(resultText)
+                .font(MMTheme.techLabel())
+                .foregroundStyle(scan.patronCount == nil ? MMTheme.textDim : MMTheme.cyan)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var resultText: String {
+        if scan.patronCounting { return "LISTENING 10 S" }
+        guard let count = scan.patronCount else { return "BANDS HEARD AFTER A WAKE PING" }
+        return "\(count) BANDS HEARD"
     }
 }
 

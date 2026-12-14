@@ -72,6 +72,25 @@ struct HsRecent {
   bool     used;
 };
 static HsRecent gHsRecent[HS_RECENT];
+
+// Patron count (3.0): after a wake ping, how many distinct guest MagicBands (83 01 C0 telemetry) are
+// heard. Only a hash of each sender's address is held, in RAM, until the count ends; then only the
+// number is kept. The scanner listens for the count even when it is off or resting.
+static const uint16_t HS_COUNT_MAX = 512;
+static uint32_t      gHsCountSeen[HS_COUNT_MAX];
+static volatile uint16_t gHsCountN = 0;
+static volatile bool gHsCounting = false;
+static uint32_t      gHsCountUntil = 0;
+static int32_t       gHsCountLast = -1;      // the last finished count (-1: none yet)
+static bool          gHsCountNew = false;    // a count finished; hubScanCountTake() reads it once
+
+static void hsCountNote(const uint8_t* a) {
+  uint32_t h = 2166136261u;
+  for (uint8_t i = 0; i < 6; i++) h = (h ^ a[i]) * 16777619u;
+  for (uint16_t i = 0; i < gHsCountN; i++)
+    if (gHsCountSeen[i] == h) return;
+  if (gHsCountN < HS_COUNT_MAX) gHsCountSeen[gHsCountN++] = h;
+}
 static uint8_t  gHsRecentNext = 0;
 
 class HsCallbacks : public NimBLEAdvertisedDeviceCallbacks {
@@ -93,6 +112,7 @@ class HsCallbacks : public NimBLEAdvertisedDeviceCallbacks {
       memcpy(h.bytes, m.data(), n);
       gHsHead = next;
     }
+    if (gHsCounting && (uint8_t)m[2] == 0xC0) hsCountNote(d->getAddress().getNative());
     portEXIT_CRITICAL(&gHsMux);
   }
 };
@@ -165,6 +185,36 @@ static void hubScanSetEnabled(bool on) {
   gHsWindowOn = true;
 }
 
+// Starts a patron count of ms (the wake ping is sent by the caller). False while one is running.
+static bool hubScanCountStart(uint32_t now, uint32_t ms) {
+  if (gHsCounting) return false;
+  portENTER_CRITICAL(&gHsMux);
+  gHsCountN = 0;
+  gHsCounting = true;
+  portEXIT_CRITICAL(&gHsMux);
+  gHsCountUntil = now + ms;
+  return true;
+}
+static bool hubScanCounting() { return gHsCounting; }
+static int32_t hubScanCountLast() { return gHsCountLast; }
+// True once per finished count; n: the number of bands.
+static bool hubScanCountTake(int32_t* n) {
+  if (!gHsCountNew) return false;
+  gHsCountNew = false;
+  if (n) *n = gHsCountLast;
+  return true;
+}
+static void hsCountService(uint32_t now) {
+  if (!gHsCounting || (int32_t)(now - gHsCountUntil) < 0) return;
+  portENTER_CRITICAL(&gHsMux);
+  gHsCounting = false;
+  gHsCountLast = gHsCountN;
+  gHsCountN = 0;
+  memset(gHsCountSeen, 0, sizeof(gHsCountSeen));  // no sender outlives the count
+  portEXIT_CRITICAL(&gHsMux);
+  gHsCountNew = true;
+}
+
 static bool hubScanEnabled() { return gHsEnabled; }
 static bool hubScanRunning() { return gHsRunning; }
 static uint32_t hubScanLearned() { return gHsLearned; }
@@ -219,7 +269,8 @@ static void hubScanService(uint32_t now, bool pause) {
   } else {
     gHsWindowOn = true;
   }
-  const bool want = gHsEnabled && gHsWindowOn && !pause;
+  hsCountService(now);
+  const bool want = ((gHsEnabled && gHsWindowOn) || gHsCounting) && !pause;
   if (want) {
     // NimBLE can end a scan by itself (a host reset): start it again.
     if (gHsRunning && !NimBLEDevice::getScan()->isScanning()) gHsRunning = false;
@@ -233,6 +284,7 @@ static void hubScanService(uint32_t now, bool pause) {
 // ms until hubScanService() next has work (a window edge, or packets waiting). ~0u: none.
 static uint32_t hubScanNextMs(uint32_t now) {
   if (gHsTail != gHsHead) return 0;
+  if (gHsCounting) return (int32_t)(gHsCountUntil - now) <= 0 ? 0 : (gHsCountUntil - now < 100 ? gHsCountUntil - now : 100);
   if (!gHsEnabled) return ~0u;
   uint32_t d = gHsRunning ? 100 : ~0u;  // drain heard packets at least every 100 ms while listening
   if (gHsOffMs > 0) {

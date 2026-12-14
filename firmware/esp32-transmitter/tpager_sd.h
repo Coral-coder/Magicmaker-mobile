@@ -63,7 +63,7 @@ static bool sdlMount(uint32_t now) {
   gSdlTried = true;
   gSdlTriedAt = now;
   if (!tpSdInserted()) return false;
-  if (!SD.begin(TP_SD_CS, SPI, 40000000, "/sd", 2, false)) return false;
+  if (!SD.begin(TP_SD_CS, SPI, 40000000, "/sd", 4, false)) return false;
   gSdlMounted = true;
   gSdlCardMb = SD.cardSize() / (1024ULL * 1024ULL);
   if (!SD.exists("/magicmaker")) SD.mkdir("/magicmaker");

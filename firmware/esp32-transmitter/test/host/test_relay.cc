@@ -53,6 +53,33 @@ Parsed cmd(const std::string& json, bool hasBattery = true, bool hasRadioSleep =
 
 bool isError(const Parsed& p, const char* error) { return !p.queued && !p.r.ok && std::strcmp(p.r.error, error) == 0; }
 
+// ---- vibrate / interrogate --------------------------------------------------------------------
+// VIBRATE is the apps' "Vibrate band" (white + burst vibration), not the rainbow finale; the pager's
+// SEND VIBRATE and the apps' vibrate action both reach the band through this packet.
+static bool hasBytes(const ChipCmd& c, const uint8_t* want, size_t n) {
+  for (size_t i = 0; i + n <= c.len; i++) {
+    if (std::memcmp(c.bytes + i, want, n) == 0) return true;
+  }
+  return false;
+}
+
+void testVibrate() {
+  for (const char* name : {"vibrate", "vib"}) {
+    Parsed p = cmd(std::string("{\"action\":\"") + name + "\"}");
+    CHECK(p.queued && p.c.type == RELAY_CMD_SEND && (p.c.flags & RELAY_CMDF_PACKET));
+    const uint8_t white[] = {0xE9, 0x05, 0x00, 0x2E, 0x0E, 0xFB, 0xB5};
+    const uint8_t rainbow[] = {0xE9, 0x0C};
+    CHECK(hasBytes(p.c, white, sizeof(white)));
+    CHECK(!hasBytes(p.c, rainbow, sizeof(rainbow)));
+  }
+  Parsed w = cmd("{\"action\":\"interrogate\"}");
+  const uint8_t effect[] = {0xE9};
+  CHECK(w.queued && w.c.type == RELAY_CMD_SEND && !hasBytes(w.c, effect, sizeof(effect)));
+  Parsed r = cmd("{\"action\":\"rainbow\"}");
+  const uint8_t rb[] = {0xE9, 0x0C};
+  CHECK(r.queued && r.c.type == RELAY_CMD_SEND && hasBytes(r.c, rb, sizeof(rb)));
+}
+
 // ---- power_off -----------------------------------------------------------------------------
 void testPowerOff() {
   for (const char* name : {"power_off", "poweroff", "shutdown", "POWER_OFF", "PowerOff"}) {
@@ -796,6 +823,7 @@ void testHubScan() {
 }
 
 int main() {
+  testVibrate();
   testPowerOff();
   testSetCutoff();
   testSetRadioSleep();
