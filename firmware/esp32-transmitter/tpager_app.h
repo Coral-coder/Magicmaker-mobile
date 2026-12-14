@@ -36,6 +36,7 @@
 #include <WebServer.h>
 #include <Update.h>
 #pragma GCC push_options
+#include "tpager_lab.h"   // 2.7: the Lab's packet maker and the Imagine show's generator
 #include "band_engine.h"  // the app's band engine (bit-exact port): the corners' preview
 #pragma GCC pop_options
 #include "band_names.h"   // colour and effect names of a packet, for the library search
@@ -762,10 +763,11 @@ static void tpOnTag(const TpTag& t, bool isNew) {
 }
 
 // ---- UI state ------------------------------------------------------------------------------------
-enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
+enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_LAB, TP_IMAGINE, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
                         TP_ACTION, TP_WIFI };
-static const char* const TP_MENU[] = {"LIBRARY", "PROGRAMS", "SCANNER", "NFC READER", "DEVICES", "SETTINGS", "INFO"};
-static const uint8_t TP_MENU_N = 7;
+// HOME opens TP_LIBRARY + the line: the menu is in the enum's order.
+static const char* const TP_MENU[] = {"LIBRARY", "LAB", "IMAGINE", "PROGRAMS", "SCANNER", "NFC READER", "DEVICES", "SETTINGS", "INFO"};
+static const uint8_t TP_MENU_N = 9;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
@@ -1559,7 +1561,7 @@ static void tpDrawInfo() {
   tpFooter();
 }
 
-enum : uint8_t { AC_SEND = 0, AC_LOOP, AC_FAV, AC_KEEP, AC_N };
+enum : uint8_t { AC_SEND = 0, AC_LOOP, AC_FAV, AC_SAVE, AC_KEEP, AC_N };
 static bool gTpFavAssign = false;  // ACTION > HOLD KEY: the next letter takes this pattern
 static void tpDrawAction() {
   tpTitle(gTpActLabel[0] ? gTpActLabel : "PACKET");
@@ -1577,8 +1579,9 @@ static void tpDrawAction() {
   else snprintf(b, sizeof(b), "HOLD KEY: SET");
   if (gTpFavAssign) tpdLine(5, b, TPC_ACCENT);
   else tpListRow(5, gTpSel == AC_FAV, b);
-  if (gTpActLen >= RELAY_KEEP_MIN) tpListRow(6, gTpSel == AC_KEEP, "KEEP AWAKE WITH THIS");
-  else tpdLine(6, "");
+  tpListRow(6, gTpSel == AC_SAVE, "SAVE TO LIBRARY");
+  if (gTpActLen >= RELAY_KEEP_MIN) tpListRow(7, gTpSel == AC_KEEP, "KEEP AWAKE WITH THIS");
+  else tpdLine(7, "");
   if (gTpActLen >= 3) {
     char d[64];
     bandDescribe(gTpActPkt, gTpActLen, d, sizeof(d));
@@ -1586,13 +1589,309 @@ static void tpDrawAction() {
   } else {
     tpdLine(2, "");
   }
-  for (uint8_t r = 7; r < 10; r++) tpdLine(r, "");
+  for (uint8_t r = 8; r < 10; r++) tpdLine(r, "");
   tpFooter();
+}
+
+// ---- LAB: build a band effect from fields (the app's Lab), and IMAGINE: the random show -----------
+// Both preview on the frame (corners), the centre box and the motor as they change.
+static void tpOpenAction(const uint8_t* p, uint8_t n, const char* label);
+
+static TlFields gTpLab;
+static uint8_t  gTpLabLook = 0;
+static bool     gTpLabInit = false;
+static uint8_t  gTpLabPkt[48], gTpLabLen = 0;
+static TlVerdict gTpLabV;
+
+enum : uint8_t { LR_LOOK = 0, LR_LAYOUT, LR_COL, LR_MOTION, LR_SPEED, LR_FADE, LR_HOLD, LR_REPEATS, LR_DELAY, LR_BUZZ,
+                 LR_REACH, LR_GUARD, LR_PLAY, LR_SEND, LR_SAVE, LR_MORE };
+// The rows as shown (the colour rows follow the layout). arg: the colour's number.
+static uint8_t tpLabRows(uint8_t* kind, uint8_t* arg) {
+  uint8_t n = 0;
+  auto add = [&](uint8_t k, uint8_t a) { kind[n] = k; arg[n] = a; n++; };
+  add(LR_LOOK, 0);
+  add(LR_LAYOUT, 0);
+  for (uint8_t c = 0; c < tlColourCount(gTpLab.layout); c++) add(LR_COL, c);
+  add(LR_MOTION, 0); add(LR_SPEED, 0); add(LR_FADE, 0); add(LR_HOLD, 0); add(LR_REPEATS, 0); add(LR_DELAY, 0);
+  add(LR_BUZZ, 0); add(LR_REACH, 0); add(LR_GUARD, 0);
+  add(LR_PLAY, 0); add(LR_SEND, 0); add(LR_SAVE, 0); add(LR_MORE, 0);
+  return n;
+}
+static uint8_t tpLabRowKind(int16_t i, uint8_t* arg) {
+  uint8_t k[24], a[24];
+  const uint8_t n = tpLabRows(k, a);
+  if (i < 0 || i >= n) return 0xFF;
+  if (arg) *arg = a[i];
+  return k[i];
+}
+static bool tpLabEditable(uint8_t k) { return k <= LR_GUARD; }
+
+// Rebuilds the packet; preview: play it on the frame now (a fresh start even when unchanged).
+static void tpLabBuild(bool preview) {
+  if (!gTpLabInit) { tlApplyLook(0, &gTpLab); gTpLabInit = true; }
+  gTpLabLen = tlCompose(gTpLab, gTpLabPkt);
+  gTpLabV = tlCheck(gTpLabPkt, gTpLabLen);
+  if (preview && gTpLabV.plays && gTpLabLen <= 29) {
+    gTpGlowOn = false;
+    gTpGlowCurLen = 0;
+    tpGlowQueue(gTpLabPkt, gTpLabLen);
+  }
+}
+
+static int tpWrap(int v, int n) { v %= n; return v < 0 ? v + n : v; }
+static int tpClamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static void tpLabStep(uint8_t k, uint8_t arg, int d) {
+  TlFields& f = gTpLab;
+  switch (k) {
+    case LR_LOOK: gTpLabLook = (uint8_t)tpWrap(gTpLabLook + d, TL_LOOK_N); tlApplyLook(gTpLabLook, &f); break;
+    case LR_LAYOUT: f.layout = (uint8_t)tpWrap(f.layout + d, TL_LAYOUT_N); break;
+    case LR_COL: f.col[arg] = (uint8_t)tpWrap(f.col[arg] + d, 32); break;
+    case LR_MOTION: f.motion = (uint8_t)tpWrap(f.motion + d, TL_MOTION_N); break;
+    case LR_SPEED: f.speed = (uint8_t)tpClamp(f.speed + d, 0, 3); break;
+    case LR_FADE: f.fade = (uint8_t)tpClamp(f.fade + d, 0, 3); break;
+    case LR_HOLD: f.hold = (uint8_t)tpClamp(f.hold + d, 0, 3); break;
+    case LR_REPEATS: f.repeats = (uint8_t)tpClamp(f.repeats + d, 1, 15); break;
+    case LR_DELAY: f.delay = (uint8_t)tpClamp(f.delay + d, 0, 63); break;
+    case LR_BUZZ: f.buzz = (uint8_t)tpClamp(f.buzz + d, 0, 11); break;
+    case LR_REACH: f.reach = (uint8_t)tpWrap(f.reach + d, TL_REACH_N); break;
+    case LR_GUARD: f.guard = (uint8_t)tpWrap(f.guard + d, 4); break;
+    default: return;
+  }
+  tpLabBuild(true);
+}
+
+static void tpLabRowText(uint8_t k, uint8_t arg, char* b, size_t n) {
+  const TlFields& f = gTpLab;
+  switch (k) {
+    case LR_LOOK: snprintf(b, n, "LOOK     %s", TL_LOOKS[gTpLabLook].name); break;
+    case LR_LAYOUT: snprintf(b, n, "LAYOUT   %s", TL_LAYOUT_NAME[f.layout]); break;
+    case LR_COL: {
+      static const char* const slot1[1] = {"ALL"};
+      static const char* const slot2[2] = {"CENTRE", "CORNERS"};
+      static const char* const slot5[5] = {"CENTRE", "LED 1", "LED 2", "LED 3", "LED 4"};
+      const char* s = f.layout == TL_ALL ? slot1[0] : f.layout == TL_RING ? slot2[arg & 1] : slot5[arg % 5];
+      snprintf(b, n, "%-8s %02X %s", s, f.col[arg] & 0x1F, bandColorName(f.col[arg]));
+      break;
+    }
+    case LR_MOTION: snprintf(b, n, "MOTION   %s", tlMotionName(f.motion)); break;
+    case LR_SPEED: snprintf(b, n, "SPEED    %u MS A FRAME", (unsigned)TL_SPEED_MS[f.speed & 3]); break;
+    case LR_FADE: snprintf(b, n, "FADE     %s", TL_SECS[f.fade & 3]); break;
+    case LR_HOLD: snprintf(b, n, "HOLD     %s", TL_SECS[f.hold & 3]); break;
+    case LR_REPEATS: snprintf(b, n, "REPEATS  %u", (unsigned)f.repeats); break;
+    case LR_DELAY: snprintf(b, n, "DELAY    %u.%02u S", (unsigned)(f.delay * 20 / 1000), (unsigned)(f.delay * 20 % 1000 / 10)); break;
+    case LR_BUZZ: snprintf(b, n, "BUZZ     %s", TL_BUZZ[f.buzz % 12]); break;
+    case LR_REACH: snprintf(b, n, "REACH    %s", TL_REACH_NAME[f.reach % TL_REACH_N]); break;
+    case LR_GUARD: if (f.guard) snprintf(b, n, "GUARD    E%u", (unsigned)f.guard); else snprintf(b, n, "GUARD    NONE"); break;
+    case LR_PLAY: snprintf(b, n, "PLAY IT HERE AGAIN"); break;
+    case LR_SEND: snprintf(b, n, "SEND (SPACE)"); break;
+    case LR_SAVE: snprintf(b, n, "SAVE TO LIBRARY"); break;
+    case LR_MORE: snprintf(b, n, "MORE: LOOP, HOLD KEY, KEEP AWAKE"); break;
+    default: b[0] = '\0';
+  }
+}
+
+// The verdict line: how long the band plays it and how many bytes, or why it would not.
+static void tpVerdictLine(uint8_t row, const TlVerdict& v, uint8_t len) {
+  if (v.bad && !v.plays) { tpdLinef(row, TPC_BAD, "%s (%u BYTES)", v.bad, (unsigned)len); return; }
+  if (v.bad) { tpdLinef(row, TPC_WARN, "%s (%u BYTES)", v.bad, (unsigned)len); return; }
+  tpdLinef(row, TPC_DIM, "PLAYS %d.%d S%s, %u BYTES", v.ms / 1000, v.ms % 1000 / 100, v.buzz ? ", BUZZES" : "", (unsigned)len);
+}
+
+static void tpDrawLab() {
+  if (!gTpLabInit) tpLabBuild(false);
+  tpTitle(gTpEditing ? "LAB (TURN TO CHANGE)" : "LAB");
+  uint8_t k[24], a[24];
+  const uint8_t n = tpLabRows(k, a);
+  if (gTpSel >= n) gTpSel = (int16_t)(n - 1);
+  tpScrollTo(gTpSel, 8);
+  for (uint8_t r = 0; r < 8; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    if (i >= n) { tpdLine((uint8_t)(1 + r), ""); continue; }
+    char b[TPD_COLS + 1];
+    tpLabRowText(k[i], a[i], b, sizeof(b));
+    if (gTpEditing && i == gTpSel) {
+      char e[TPD_COLS + 4];
+      snprintf(e, sizeof(e), " %s <>", b);
+      tpdLine((uint8_t)(1 + r), e, TPC_ACCENT);
+    } else {
+      tpListRow((uint8_t)(1 + r), i == gTpSel, b);
+    }
+  }
+  tpVerdictLine(9, gTpLabV, gTpLabLen);
+  tpFooter();
+}
+
+// Saves a packet to the hub library (as a heard packet: no name; it shows by what it plays).
+static void tpSaveToLibrary(const uint8_t* p, uint8_t n) {
+  if (!gHsHub) { tpToast("LIBRARY NOT READY"); return; }
+  const uint8_t r = gHsHub->learnHeard(p, n, millis());
+  if (r == mmsync::DBR_ACCEPT) tpToast("SAVED TO LIBRARY");
+  else if (r == mmsync::DBR_DUPLICATE) tpToast("ALREADY IN THE LIBRARY");
+  else tpToast("NOT SAVED");
+}
+
+static void tpLabSend() {
+  if (!gTpLabV.plays || gTpLabLen > 29) { tpToast(gTpLabV.bad ? gTpLabV.bad : "NOT SENT"); return; }
+  tpSendPacket(gTpLabPkt, gTpLabLen);
+  tpToast(gTpLastErr ? gTpLastErr : "SENDING");
+}
+
+static void tpLabPress() {
+  uint8_t arg = 0;
+  const uint8_t k = tpLabRowKind(gTpSel, &arg);
+  if (tpLabEditable(k)) { gTpEditing = !gTpEditing; return; }
+  const bool ok = gTpLabV.plays && gTpLabLen <= 29;
+  switch (k) {
+    case LR_PLAY: if (ok) tpLabBuild(true); else tpToast(gTpLabV.bad ? gTpLabV.bad : "NOTHING TO PLAY"); break;
+    case LR_SEND: tpLabSend(); break;
+    case LR_SAVE: if (ok) tpSaveToLibrary(gTpLabPkt, gTpLabLen); else tpToast(gTpLabV.bad ? gTpLabV.bad : "NOT SAVED"); break;
+    case LR_MORE: if (ok) tpOpenAction(gTpLabPkt, gTpLabLen, "LAB"); else tpToast(gTpLabV.bad ? gTpLabV.bad : "NOTHING TO SEND"); break;
+    default: break;
+  }
+}
+
+// IMAGINE: a new effect every interval (or when the last one ends), previewed here and, when
+// SEND TO BANDS is on, sent as the app's random show sends them.
+static const uint8_t TP_SHOW_HIST = 20;
+static TlShow   gTpShowHist[TP_SHOW_HIST];
+static uint8_t  gTpShowHistN = 0;
+static TlShow   gTpShowCur;
+static bool     gTpShowHave = false;
+static bool     gTpShowOn = false;
+static bool     gTpShowSend = true, gTpShowEnds = false, gTpShowBuzz = true, gTpShowNoFlash = false;
+static uint32_t gTpShowGapMs = 3000;
+static uint32_t gTpShowNextAt = 0;
+
+enum : uint8_t { IM_RUN = 0, IM_SKIP, IM_SEND, IM_ENDS, IM_GAP, IM_BUZZ, IM_FLASH, IM_SAVE, IM_MORE, IM_HIST };
+
+static void tpShowStep(uint32_t now) {
+  tlShowNext(gTpShowNoFlash, gTpShowBuzz, &gTpShowCur);
+  gTpShowHave = true;
+  // The history, newest first; the same packet again moves to the front.
+  int at = -1;
+  for (uint8_t i = 0; i < gTpShowHistN; i++)
+    if (gTpShowHist[i].len == gTpShowCur.len && memcmp(gTpShowHist[i].pkt, gTpShowCur.pkt, gTpShowCur.len) == 0) at = i;
+  const uint8_t shift = at >= 0 ? (uint8_t)at : (gTpShowHistN < TP_SHOW_HIST ? gTpShowHistN++ : (uint8_t)(TP_SHOW_HIST - 1));
+  memmove(&gTpShowHist[1], &gTpShowHist[0], (size_t)shift * sizeof(TlShow));
+  gTpShowHist[0] = gTpShowCur;
+  uint32_t busy = 0;
+  if (gTpShowSend) {
+    tpSendPacket(gTpShowCur.pkt, gTpShowCur.len);
+    if (gTpLastErr) tpToast(gTpLastErr);
+    busy = gEngine.set.cmdMs;  // the send's own burst comes before the pause
+  } else {
+    gTpGlowOn = false;
+    gTpGlowCurLen = 0;
+    tpGlowQueue(gTpShowCur.pkt, gTpShowCur.len);
+  }
+  uint32_t gap = gTpShowGapMs;
+  if (gTpShowEnds && gTpShowCur.ms > 0) gap = (uint32_t)tpClamp(gTpShowCur.ms + 150, 500, 30000);
+  gTpShowNextAt = now + busy + gap;
+  gTpDirty = true;
+}
+
+static void tpShowService(uint32_t now) {
+  if (gTpShowOn && (int32_t)(now - gTpShowNextAt) >= 0) tpShowStep(now);
+}
+static uint32_t tpShowNextMs(uint32_t now) {
+  if (!gTpShowOn) return 0xFFFFFFFFu;
+  const int32_t s = (int32_t)(gTpShowNextAt - now);
+  return s > 0 ? (uint32_t)s : 0;
+}
+
+static void tpImagineRowText(uint8_t i, char* b, size_t n) {
+  switch (i) {
+    case IM_RUN: snprintf(b, n, gTpShowOn ? "STOP THE SHOW" : "START THE SHOW"); break;
+    case IM_SKIP: snprintf(b, n, "NEXT EFFECT NOW"); break;
+    case IM_SEND: snprintf(b, n, "SEND TO BANDS          %s", gTpShowSend ? "ON" : "OFF (PREVIEW ONLY)"); break;
+    case IM_ENDS: snprintf(b, n, "NEXT WHEN EFFECT ENDS  %s", gTpShowEnds ? "ON" : "OFF"); break;
+    case IM_GAP:
+      if (gTpShowEnds) snprintf(b, n, "INTERVAL               EFFECT LENGTH");
+      else snprintf(b, n, "INTERVAL               %lu.%02lu S", (unsigned long)(gTpShowGapMs / 1000), (unsigned long)(gTpShowGapMs % 1000 / 10));
+      break;
+    case IM_BUZZ: snprintf(b, n, "SHOW BUZZES            %s", gTpShowBuzz ? "ON" : "OFF"); break;
+    case IM_FLASH: snprintf(b, n, "NO FLASHING            %s", gTpShowNoFlash ? "ON" : "OFF"); break;
+    case IM_SAVE: snprintf(b, n, "SAVE THIS TO LIBRARY"); break;
+    case IM_MORE: snprintf(b, n, "MORE: LOOP, HOLD KEY, KEEP AWAKE"); break;
+    default: b[0] = '\0';
+  }
+}
+
+static void tpDrawImagine() {
+  tpTitle(gTpEditing ? "IMAGINE (TURN TO CHANGE)" : (gTpShowOn ? "IMAGINE (RUNNING)" : "IMAGINE"));
+  if (gTpShowHave) {
+    tpdLinef(1, TPC_ACCENT, "%s", gTpShowCur.label);
+    const TpMiniCache& m = tpMiniOf(gTpShowCur.pkt, gTpShowCur.len);
+    if (!m.dark) tpdMini(1, (uint8_t)(TPD_COLS - TPD_MINI_N), m.c);
+  } else {
+    tpdLine(1, "PRESS START: A NEW EFFECT EACH TIME", TPC_DIM);
+  }
+  const int16_t n = (int16_t)(IM_HIST + gTpShowHistN);
+  if (gTpSel >= n) gTpSel = (int16_t)(n - 1);
+  tpScrollTo(gTpSel, 8);
+  for (uint8_t r = 0; r < 8; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    const uint8_t row = (uint8_t)(2 + r);
+    if (i >= n) { tpdLine(row, i == IM_HIST && gTpShowHistN == 0 ? " HISTORY: NOTHING YET" : "", TPC_DIM); continue; }
+    char b[TPD_COLS + 4];
+    if (i < IM_HIST) {
+      tpImagineRowText((uint8_t)i, b, sizeof(b));
+      if (gTpEditing && i == gTpSel) {
+        char e[TPD_COLS + 8];
+        snprintf(e, sizeof(e), " %s <>", b);
+        tpdLine(row, e, TPC_ACCENT);
+      } else {
+        tpListRow(row, i == gTpSel, b);
+      }
+      continue;
+    }
+    const TlShow& h = gTpShowHist[i - IM_HIST];
+    snprintf(b, sizeof(b), "%2d %s", (int)(i - IM_HIST + 1), h.label);
+    tpListRow(row, i == gTpSel, b);
+    const TpMiniCache& m = tpMiniOf(h.pkt, h.len);
+    if (!m.dark) tpdMini(row, (uint8_t)(TPD_COLS - TPD_MINI_N), m.c);
+  }
+  tpFooter();
+}
+
+static void tpImaginePress(uint32_t now) {
+  if (gTpSel >= IM_HIST) {
+    const int16_t i = (int16_t)(gTpSel - IM_HIST);
+    if (i < gTpShowHistN) tpOpenAction(gTpShowHist[i].pkt, gTpShowHist[i].len, gTpShowHist[i].label);
+    return;
+  }
+  switch (gTpSel) {
+    case IM_RUN:
+      gTpShowOn = !gTpShowOn;
+      if (gTpShowOn) tpShowStep(now);
+      else tpToast("SHOW STOPPED");
+      break;
+    case IM_SKIP: tpShowStep(now); break;
+    case IM_SEND: gTpShowSend = !gTpShowSend; break;
+    case IM_ENDS: gTpShowEnds = !gTpShowEnds; break;
+    case IM_GAP: if (!gTpShowEnds) gTpEditing = !gTpEditing; break;
+    case IM_BUZZ: gTpShowBuzz = !gTpShowBuzz; break;
+    case IM_FLASH: gTpShowNoFlash = !gTpShowNoFlash; break;
+    case IM_SAVE: if (gTpShowHave) tpSaveToLibrary(gTpShowCur.pkt, gTpShowCur.len); else tpToast("START THE SHOW FIRST"); break;
+    case IM_MORE: if (gTpShowHave) tpOpenAction(gTpShowCur.pkt, gTpShowCur.len, gTpShowCur.label); else tpToast("START THE SHOW FIRST"); break;
+    default: break;
+  }
+}
+
+static void tpImagineGapStep(int d) {
+  gTpShowGapMs = (uint32_t)tpClamp((int)gTpShowGapMs + d * 250, 500, 30000);
+  if (gTpShowOn) {  // the new pace from now
+    const uint32_t now = millis();
+    if ((int32_t)(gTpShowNextAt - now) > (int32_t)gTpShowGapMs) gTpShowNextAt = now + gTpShowGapMs;
+  }
 }
 
 static void tpDraw() {
   switch (gTpPage) {
     case TP_LIBRARY: tpDrawLibrary(); break;
+    case TP_LAB: tpDrawLab(); break;
+    case TP_IMAGINE: tpDrawImagine(); break;
     case TP_PROGRAMS: tpDrawPrograms(); break;
     case TP_SCANNER: tpDrawScanner(); break;
     case TP_NFC: tpDrawNfc(); break;
@@ -1793,10 +2092,13 @@ static void tpSelect(uint32_t now) {
       else if (!tpNfcStart()) tpToast("NFC CHIP DID NOT ANSWER");
       break;
     case TP_SETTINGS: tpSettingPress((uint8_t)gTpSel, now); break;
+    case TP_LAB: tpLabPress(); break;
+    case TP_IMAGINE: tpImaginePress(now); break;
     case TP_ACTION:
       if (gTpSel == AC_SEND) { tpSendPacket(gTpActPkt, gTpActLen); if (!gTpLastErr) tpToast("SENDING"); }
       else if (gTpSel == AC_LOOP) { tpLoopPacket(gTpActPkt, gTpActLen, gTpActLabel); if (!gTpLastErr) tpToast("LOOP ON"); }
       else if (gTpSel == AC_FAV) { gTpFavAssign = !gTpFavAssign; gTpLastErr = nullptr; }
+      else if (gTpSel == AC_SAVE) { tpSaveToLibrary(gTpActPkt, gTpActLen); gTpLastErr = nullptr; }
       else if (gTpSel == AC_KEEP) {
         char hex[2 * 29 + 1], j[110];
         tpHex(hex, gTpActPkt, gTpActLen);
@@ -1846,6 +2148,8 @@ static int tpItemCount() {
     case TP_PROGRAMS: return PG_N;
     case TP_SCANNER: return SC_LIST + gTpHeardN;
     case TP_SETTINGS: return ST_N;
+    case TP_LAB: { uint8_t k[24], a[24]; return tpLabRows(k, a); }
+    case TP_IMAGINE: return IM_HIST + gTpShowHistN;
     case TP_ACTION: return gTpActLen >= RELAY_KEEP_MIN ? AC_N : AC_N - 1;
     default: return 1;
   }
@@ -1856,6 +2160,8 @@ static void tpWheel(int steps, uint32_t now) {
   if (gTpEditing) {
     if (gTpPage == TP_SETTINGS) tpSettingStep((uint8_t)gTpSel, steps, now);
     else if (gTpPage == TP_PROGRAMS && gTpSel == PG_INTERVAL) tpSettingStep(ST_LOOP, steps, now);
+    else if (gTpPage == TP_LAB) { uint8_t arg = 0; const uint8_t k = tpLabRowKind(gTpSel, &arg); tpLabStep(k, arg, steps); }
+    else if (gTpPage == TP_IMAGINE && gTpSel == IM_GAP) tpImagineGapStep(steps);
     gTpDirty = true;
     return;
   }
@@ -1913,6 +2219,7 @@ static void tpKey(uint8_t k, uint32_t now) {
     tpToast(gTpLastErr ? gTpLastErr : "SENDING");
     gTpDirty = true;
   }
+  if (gTpPage == TP_LAB && c == ' ') { tpLabSend(); gTpDirty = true; }
 }
 
 // Letters act on release (a tap types the letter, as before) so that a hold can mean the favourite
@@ -2099,6 +2406,7 @@ static bool tpLoop(uint32_t now) {
   for (uint8_t i = 0; i < nk; i++) tpKeyEdge(keys[i], keyDown[i], now);
   tpKeyHoldService(now);
   tpWifiService(now);
+  tpShowService(now);
   tpGlowService(now, gTpLit);
   tpVibService(now);
   tpValidService(now);
@@ -2147,6 +2455,7 @@ static uint32_t tpNextMs(uint32_t now) {
   const uint32_t sd = sdlNextMs(now);
   if (sd < d) d = sd;
   if (tpNfcOn() && d > 50) d = 50;
+  { const uint32_t sh = tpShowNextMs(now); if (sh < d) d = sh; }
   if (gTpPressDown || gTpBootDown) { if (d > 50) d = 50; }  // debounce the release
   {  // the keyboard poll
     const uint32_t poll = gTpLit ? 100 : 500, since = now - gTpKbPollAt;
