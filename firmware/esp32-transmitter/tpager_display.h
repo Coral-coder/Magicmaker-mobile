@@ -65,6 +65,7 @@ static uint16_t TPD_FG[TPC_COUNT], TPD_BG[TPC_COUNT];
 static uint16_t gTpdBg = 0x0000;          // the theme's background (screen, frame at rest)
 static uint16_t gTpdAccent = 0xFD20, gTpdAccentDim = 0x4DDF, gTpdTextC = 0xFE60, gTpdDimC = 0x8B20;
 static uint8_t gTpdTheme = 0;
+static bool gTpdDots = false;           // VFD dot look (set by the theme)
 
 // Fills the attribute colours from a theme. PAGER keeps the original table exactly.
 static void tpdLoadTheme(uint8_t i) {
@@ -695,7 +696,6 @@ static uint32_t tpdRowHash(uint8_t r) {
 // with a darker seam between dots (the app blacks out the right column and bottom row of each
 // cell; at two panel pixels per dot the seam is shaded instead), and the unlit dots glow faintly
 // on the black glass (#090909, the app's unlit ink).
-static bool gTpdDots = false;
 static const uint16_t TPD_UNLIT = 0x0841;
 
 // Draws one row into the line buffer and sends the columns xa..xb-1 (text-window x).

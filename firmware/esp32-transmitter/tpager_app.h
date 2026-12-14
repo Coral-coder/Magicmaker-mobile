@@ -652,6 +652,7 @@ static void tpSendPacket(const uint8_t* p, uint8_t n) {
   snprintf(json, sizeof(json), "{\"action\":\"transmit\",\"hex\":\"%s\"}", hex);
   if (tpCommand(json)) tpGlowQueue(p, n);
 }
+static void tpToast(const char* s);
 // Space / SEND on a page: the packet goes out and the footer says so.
 static void tpSendShow(const uint8_t* p, uint8_t n) {
   tpSendPacket(p, n);
@@ -1011,6 +1012,10 @@ static const TpMiniCache& tpMiniOf(const uint8_t* p, uint8_t n) {
   return m;
 }
 
+static uint32_t gTpFxTick = 0, gTpFxAt = 0;  // sparkle / animated-preview step
+struct TpScanRest { uint16_t onS, offS; };
+static const TpScanRest TP_SCAN_RESTS[] = {{0, 0}, {5, 5}, {5, 15}, {5, 55}};
+static const uint8_t TP_SCAN_REST_N = sizeof(TP_SCAN_RESTS) / sizeof(TP_SCAN_RESTS[0]);
 // A line's mini picture at the end of a row: off with PREVIEWS off; with ANIMATED PREVIEW on, the
 // pattern's 30 frames scroll through its cells (cell k shows frame tick + 3k), like the band playing.
 static void tpMiniShow(uint8_t row, const TpMiniCache& m) {
@@ -1025,7 +1030,6 @@ static void tpMiniShow(uint8_t row, const TpMiniCache& m) {
 // ---- sparkle (2.9): twinkling stars, a wand-tip cursor, a comet on each send ------------------
 // Everything here only runs while the screen is lit; SPARKLE & MAGIC off draws the plain screen.
 static const uint32_t TP_FX_MS = 120;    // one animation step
-static uint32_t gTpFxTick = 0, gTpFxAt = 0;
 static uint32_t gTpFxSent = 0, gTpCometAt = 0;
 static bool     gTpComet = false;
 static const char TP_TWINKLE[] = "  .+*+.  ";  // one star's life, a char per step
@@ -2131,9 +2135,6 @@ static void tpOpenAction(const uint8_t* p, uint8_t n, const char* label) {
 }
 
 // Scanner rest: listen ON ms, then rest OFF ms (0 OFF: always listening while the scanner is on).
-struct TpScanRest { uint16_t onS, offS; };
-static const TpScanRest TP_SCAN_RESTS[] = {{0, 0}, {5, 5}, {5, 15}, {5, 55}};
-static const uint8_t TP_SCAN_REST_N = sizeof(TP_SCAN_RESTS) / sizeof(TP_SCAN_RESTS[0]);
 static void tpApplyScanRest() {
   if (gTp.scanRest >= TP_SCAN_REST_N) gTp.scanRest = 0;
   const TpScanRest& r = TP_SCAN_RESTS[gTp.scanRest];
