@@ -239,17 +239,27 @@ static void tpTraceBegin() {
 }
 
 static uint32_t gTpBootShownAt = 0;  // when the boot image went up
-static const uint32_t TP_BOOT_MIN_MS = 1500;  // the boot image stays at least this long
+static const uint32_t TP_BOOT_MIN_MS = 4500;  // the loading screen stays at least this long
 
 static void tpStage(uint8_t st) {
   gTpTrace.stage = st;
   Serial.printf("[pager] step %u %s\n", (unsigned)st, st < TPS_COUNT ? TPS_NAME[st] : "?");
   Serial.flush();
-  if (gTpdHold) {  // the boot image is up: its bar moves; at the loop it goes
-    tpdBootBar((uint8_t)((st >= TPS_LOOP ? TPS_LOOP : st) * 100 / TPS_LOOP));
+  if (gTpdHold) {  // the loading screen is up: stars move, the bar follows time and steps; at the loop it goes
+    const uint32_t stepPct = (uint32_t)(st >= TPS_LOOP ? TPS_LOOP : st) * 100 / TPS_LOOP;
+    auto bar = [&]() {
+      const uint32_t timePct = (millis() - gTpBootShownAt) * 100 / TP_BOOT_MIN_MS;
+      tpdBootBar((uint8_t)(timePct < stepPct ? timePct : stepPct));
+    };
+    bar();
+    tpdLoadTick(millis());
     if (st >= TPS_LOOP) {
-      const uint32_t shown = millis() - gTpBootShownAt;
-      if (shown < TP_BOOT_MIN_MS) delay(TP_BOOT_MIN_MS - shown);
+      while (millis() - gTpBootShownAt < TP_BOOT_MIN_MS) {
+        bar();
+        tpdLoadTick(millis());
+        delay(5);
+      }
+      tpdBootBar(100);
       tpdBootEnd();
       tpdFlush();
     }
