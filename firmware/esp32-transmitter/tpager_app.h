@@ -31,6 +31,8 @@
 #include "tpager_hw.h"
 #include "tpager_display.h"
 #include "tpager_sd.h"
+#include "tpager_gps.h"    // 3.0: position for the patron count
+#include "tpager_music.h"  // 3.0: MP3 player (SD card /music)
 #include "tpager_sdbak.h"  // 2.8: library, settings and Imagine patterns on the SD card
 #include "tpager_nfc.h"
 #include <WiFi.h>
@@ -64,6 +66,8 @@ struct TpSettings {
   bool     fx;         // sparkles and other animation
   bool     autoUpd;    // look for updates over saved Wi-Fi
   uint8_t  scanRest;   // hub scanner rest: TP_SCAN_RESTS index (0 = always listening)
+  bool     wakeCount;  // 3.0: patron count (wake ping + count) each time the screen wakes
+  uint8_t  musVol;     // 3.0: music volume 0..10
 };
 static TpSettings gTp;
 static Preferences gTpPrefs;
@@ -77,6 +81,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
   gTp.vibe = true;
   gTp.centre = true; gTp.ovalSize = 1; gTp.ovalSoft = 2;
   gTp.preview = true; gTp.previewAnim = true; gTp.fx = true; gTp.autoUpd = true; gTp.scanRest = 0;
+  gTp.wakeCount = true; gTp.musVol = 6;
   gTp.wakeMs = d.wakeMs; gTp.cmdMs = d.cmdMs; gTp.starMs = d.starMs; gTp.power = d.powerLevel;
   gTp.interleave = d.interleave; gTp.loopMs = loopMs;
   if (gTpPrefsOk) {
@@ -102,7 +107,10 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
     gTp.fx = gTpPrefs.getBool("fx", gTp.fx);
     gTp.autoUpd = gTpPrefs.getBool("aup", gTp.autoUpd);
     gTp.scanRest = gTpPrefs.getUChar("srs", gTp.scanRest);
+    gTp.wakeCount = gTpPrefs.getBool("wct", gTp.wakeCount);
+    gTp.musVol = gTpPrefs.getUChar("mvol", gTp.musVol);
   }
+  if (gTp.musVol > 10) gTp.musVol = 6;
   if (gTp.ovalSize >= TPD_OVAL_SIZE_N) gTp.ovalSize = 1;
   if (gTp.ovalSoft >= TPD_OVAL_SOFT_N) gTp.ovalSoft = 2;
   if (gTp.theme >= TPD_THEME_N) gTp.theme = 0;
@@ -139,6 +147,8 @@ static void tpSaveSettings() {
   gTpPrefs.putBool("fx", gTp.fx);
   gTpPrefs.putBool("aup", gTp.autoUpd);
   gTpPrefs.putUChar("srs", gTp.scanRest);
+  gTpPrefs.putBool("wct", gTp.wakeCount);
+  gTpPrefs.putUChar("mvol", gTp.musVol);
 }
 // The saved theme, read before the screen starts (the rest of the settings load later).
 static uint8_t tpEarlyTheme(bool* flip) {
@@ -821,13 +831,74 @@ static void tpOnTag(const TpTag& t, bool isNew) {
   gTpDirty = true;
 }
 
+static bool     gTpLit = true;  // the screen is on
+
+// ---- patron count (3.0) -----------------------------------------------------------------------------
+// Each time the screen wakes (and once after boot): the wake ping (RELAY_WAKE_PING_HEX, no light or
+// buzz), then the guest MagicBands heard for TP_COUNT_MS (hub_scan.h: only a hash of each sender,
+// dropped when the count ends). The number shows in the title bar. With a GPS fix (or after
+// TP_COUNT_GPS_WAIT_MS without one) a line goes to /magicmaker/patrons.csv:
+//   wall_ms,lat,lon,count   (wall_ms: the hub clock, else the GPS clock; lat/lon empty without a fix)
+static const uint32_t TP_COUNT_MS = 10000;
+static const uint32_t TP_COUNT_GPS_WAIT_MS = 90000;
+static const uint32_t TP_COUNT_FIX_AGE_MS = 120000;
+static bool     gTpCountWant = false;     // the screen woke: count at the next loop
+static bool     gTpCountPend = false;     // a finished count waits for its line in the file
+static int32_t  gTpCountN = -1;
+static uint32_t gTpCountAt = 0;
+static int64_t  gTpCountWall = -1;
+static bool tpUpdBusyNow();
+static void tpCountFire(uint32_t now) {
+  gTpCountWant = false;
+  if (!gTp.wakeCount || tpUpdBusyNow()) return;
+  if (!hubScanCountStart(now, TP_COUNT_MS + gEngine.set.wakeMs)) return;
+  tpCommand("{\"action\":\"interrogate\"}");
+  gpsPower(true);
+  gTpCountAt = now;
+  gTpCountWall = tpWall(now);
+}
+static void tpCountWrite(uint32_t now) {
+  if (gTpSafe || gEngine.timedJob() || !sdlMount(now)) return;  // tried again next loop
+  int64_t wall = gTpCountWall;
+  if (wall < 0) {
+    const int64_t g = gpsUtcMs(now);
+    if (g >= 0) wall = g - (int64_t)(now - gTpCountAt);
+  }
+  char line[96], wt[24] = "", la[16] = "", lo[16] = "";
+  if (wall >= 0) snprintf(wt, sizeof(wt), "%lld", (long long)wall);
+  if (gpsFresh(now, TP_COUNT_FIX_AGE_MS)) {
+    snprintf(la, sizeof(la), "%.6f", gGpsLat);
+    snprintf(lo, sizeof(lo), "%.6f", gGpsLon);
+  }
+  const int n = snprintf(line, sizeof(line), "%s,%s,%s,%ld\n", wt, la, lo, (long)gTpCountN);
+  File f = SD.open("/magicmaker/patrons.csv", FILE_APPEND);
+  if (!f) { gTpCountPend = false; return; }
+  if (f.size() == 0) f.print("wall_ms,lat,lon,count\n");
+  f.write((const uint8_t*)line, (size_t)n);
+  f.close();
+  gTpCountPend = false;
+}
+static void tpCountService(uint32_t now) {
+  gpsService(now);
+  if (gTpCountWant && now > 3000) tpCountFire(now);
+  int32_t n;
+  if (hubScanCountTake(&n)) {
+    gTpCountN = n;
+    gTpCountPend = true;
+    gTpDirty = true;
+  }
+  if (gTpCountPend && (gpsFresh(now, TP_COUNT_FIX_AGE_MS) || now - gTpCountAt >= TP_COUNT_GPS_WAIT_MS)) tpCountWrite(now);
+  // The GPS stays on while the screen is lit (a quicker fix next time), off once nothing waits on it.
+  if (gGpsOn && !gTpCountPend && !hubScanCounting() && (!gTpLit || !gTp.wakeCount)) gpsPower(false);
+}
+
 // ---- UI state ------------------------------------------------------------------------------------
 enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_LAB, TP_IMAGINE, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
-                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK };
+                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK, TP_MUSIC };
 // HOME's lines and the page each opens (2.9 order: library, imagine, lab, devices, settings first).
-static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DEVICES", "SETTINGS", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
-static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DEVICES, TP_SETTINGS, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
-static const uint8_t TP_MENU_N = 9;
+static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DEVICES", "SETTINGS", "MUSIC", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
+static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DEVICES, TP_SETTINGS, TP_MUSIC, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
+static const uint8_t TP_MENU_N = 10;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
@@ -840,7 +911,6 @@ static char     gTpFilter[17] = "";
 static uint8_t  gTpLibKeyLen = 0;
 static uint8_t  gTpLibKey[29];
 static int16_t  gTpLibKeyOff = 0;
-static bool     gTpLit = true;
 static uint32_t gTpLastInput = 0;
 static bool     gTpEditing = false;     // SETTINGS: the wheel changes the value
 static bool     gTpOffArmed = false;    // SETTINGS: POWER OFF pressed once
@@ -869,6 +939,7 @@ static void tpLight(bool on) {
   if (on == gTpLit) return;
   gTpLit = on;
   if (on) {
+    gTpCountWant = true;  // 3.0: patron count on every wake
     tpdWake();
     tpBacklight(gTp.bl);
     if (gTp.kbBl) digitalWrite(TP_KB_BL, HIGH);
@@ -1054,9 +1125,14 @@ static void tpScrollTo(int16_t sel, int16_t rows) {
 
 static void tpTitle(const char* title) {
   tpdLine(0, title, TPC_TITLE);
-  char b[16];
-  if (gTpPower.pct >= 0) snprintf(b, sizeof(b), "%s%d%% ", tpCharging() ? "+" : "", gTpPower.pct);
-  else snprintf(b, sizeof(b), "%s ", tpOnUsb() ? "USB" : "--");
+  char b[24], cnt[10] = "";
+  // 3.0: the last patron count ("..": the first one is running)
+  if (gTp.wakeCount) {
+    if (gTpCountN >= 0) snprintf(cnt, sizeof(cnt), "%ld ", (long)gTpCountN);
+    else if (hubScanCounting()) snprintf(cnt, sizeof(cnt), ".. ");
+  }
+  if (gTpPower.pct >= 0) snprintf(b, sizeof(b), "%s%s%d%% ", cnt, tpCharging() ? "+" : "", gTpPower.pct);
+  else snprintf(b, sizeof(b), "%s%s ", cnt, tpOnUsb() ? "USB" : "--");
   tpdRight(0, b, TPC_TITLE);
   if (gTp.fx) {  // three stars twinkle between the title and the battery
     const size_t t = strlen(title), right = TPD_COLS - strlen(b);
@@ -1367,6 +1443,7 @@ static bool        gTpUpdWifi = false;
 static bool        gTpUpdSd = false;       // the update comes from the SD card
 static uint32_t    gTpUpdAt = 0;           // the last state change
 static const char* gTpUpdWhy = nullptr;    // TPU_FAIL: why
+static bool tpUpdBusyNow() { return gTpUpd != TPU_NONE || otaBusy() || tpWifiOn(); }
 
 static void tpUpdBar(uint8_t pct) {
   const uint16_t x = TPD_TX, y = (uint16_t)(TPD_TY + 6 * TPD_CH + 2), w = TPD_TW, h = 15;
@@ -1421,6 +1498,7 @@ static void tpUpdDraw(uint32_t now) {
 
 // The sketch's updatePause(), once per update, on the loop task.
 static void tpUpdPause() {
+  musStop();
   gTpUpd = TPU_RX;
   gTpUpdWifi = gTpWifiRx;
   gTpUpdSd = gTpSdInstall;
@@ -1649,7 +1727,7 @@ static void tpDrawDevices() {
 
 // SETTINGS rows
 enum : uint8_t { ST_THEME = 0, ST_FX, ST_CENTRE, ST_OVSIZE, ST_OVSOFT, ST_PREV, ST_PANIM, ST_BL, ST_TMO, ST_KBBL, ST_FLIP,
-                 ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
+                 ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_WCOUNT, ST_MUSVOL, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
                  ST_LIBSAVE, ST_LIBLOAD, ST_NETS, ST_AUTOUPD, ST_UPDNOW, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
   static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
@@ -1682,6 +1760,8 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
       else snprintf(b, n, "BT MODEM SLEEP  %s%s", gBtSleepCfg == BTS_CFG_ON ? "ON" : (gBtSleepCfg == BTS_CFG_OFF_AUTO ? "OFF (BOARD)" : "OFF"),
                     (gBtSleepCfg == BTS_CFG_ON) != (bool)mmBtModemSleep() ? " RESTART" : "");
       break;
+    case ST_WCOUNT: snprintf(b, n, "PATRON COUNT    %s", gTp.wakeCount ? "ON WAKE" : "OFF"); break;
+    case ST_MUSVOL: snprintf(b, n, "MUSIC VOLUME    %u", gTp.musVol); break;
     case ST_SD: snprintf(b, n, "SD LOG          %s", gTp.sdLog ? "ON" : "OFF"); break;
     case ST_WAKE: snprintf(b, n, "WAKE PING       %u MS", gEngine.set.wakeMs); break;
     case ST_CMD: snprintf(b, n, "COMMAND STREAM  %u MS", gEngine.set.cmdMs); break;
@@ -1715,7 +1795,7 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
   }
 }
 static bool tpSettingEditable(uint8_t i) {
-  return i == ST_THEME || i == ST_OVSIZE || i == ST_OVSOFT || i == ST_SREST || i == ST_BL || i == ST_TMO || i == ST_WAKE || i == ST_CMD || i == ST_STAR || i == ST_PWR || i == ST_LOOP;
+  return i == ST_MUSVOL || i == ST_THEME || i == ST_OVSIZE || i == ST_OVSOFT || i == ST_SREST || i == ST_BL || i == ST_TMO || i == ST_WAKE || i == ST_CMD || i == ST_STAR || i == ST_PWR || i == ST_LOOP;
 }
 static void tpDrawSettings() {
   tpTitle(gTpEditing ? "SETTINGS (TURN TO CHANGE)" : "SETTINGS");
@@ -2091,8 +2171,40 @@ static void tpImagineGapStep(int d) {
   }
 }
 
+// MUSIC (3.0): the MP3s in the SD card's /music folder (or its root). Press plays the line (the
+// playing line: pause / play); SPACE pauses; N / P next and previous track.
+static void tpDrawMusic() {
+  char t[TPD_COLS + 1];
+  if (musPlaying()) snprintf(t, sizeof(t), musPaused() ? "MUSIC (PAUSED)" : "MUSIC");
+  else snprintf(t, sizeof(t), "MUSIC");
+  tpTitle(t);
+  const int n = musCount();
+  char b[TPD_COLS + 1];
+  if (musPlaying()) {
+    const uint32_t p = musPosS();
+    snprintf(b, sizeof(b), "%s %lu:%02lu  %s", musPaused() ? "||" : ">", (unsigned long)(p / 60), (unsigned long)(p % 60),
+             musName((uint16_t)musCurrent()));
+    tpdLine(1, b, TPC_ACCENT);
+  } else if (n == 0) {
+    tpdLine(1, musError() && musError()[0] ? musError() : "NO MP3 FILES IN /MUSIC", TPC_DIM);
+  } else {
+    snprintf(b, sizeof(b), "%d TRACKS  VOLUME %u", n, gTp.musVol);
+    tpdLine(1, b, TPC_DIM);
+  }
+  if (gTpSel >= n) gTpSel = n > 0 ? (int16_t)(n - 1) : 0;
+  tpScrollTo(gTpSel, 8);
+  for (uint8_t r = 0; r < 8; r++) {
+    const int16_t i = (int16_t)(gTpTop + r);
+    if (i >= n) { tpdLine((uint8_t)(2 + r), ""); continue; }
+    snprintf(b, sizeof(b), "%s%s", i == musCurrent() ? "> " : "  ", musName((uint16_t)i));
+    tpListRow((uint8_t)(2 + r), i == gTpSel, b);
+  }
+  tpFooter();
+}
+
 static void tpDraw() {
   switch (gTpPage) {
+    case TP_MUSIC: tpDrawMusic(); break;
     case TP_LIBRARY: tpDrawLibrary(); break;
     case TP_LAB: tpDrawLab(); break;
     case TP_IMAGINE: tpDrawImagine(); break;
@@ -2118,6 +2230,10 @@ static void tpGo(uint8_t page) {
   gTpPage = page;
   gTpSel = 0;
   gTpTop = 0;
+  if (page == TP_MUSIC) {
+    if (gTpSafe) tpToast("SAFE START: SD OFF");
+    else { musScan(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
+  }
   gTpEditing = false;
   gTpOffArmed = false;
   gTpFavAssign = false;
@@ -2223,6 +2339,10 @@ static void tpSettingStep(uint8_t i, int d, uint32_t now) {
       tpCommand(j);
       break;
     }
+    case ST_MUSVOL:
+      gTp.musVol = (uint8_t)tpClamp((int)gTp.musVol + d, 0, 10);
+      musSetVolume(gTp.musVol);
+      break;
     case ST_LOOP: {
       long v = (long)gTp.loopMs + d * 250;
       v = v < (long)RELAY_LOOP_MIN_MS ? RELAY_LOOP_MIN_MS : (v > (long)RELAY_LOOP_MAX_MS ? RELAY_LOOP_MAX_MS : v);
@@ -2255,6 +2375,7 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
     case ST_REV: gTp.revWheel = !gTp.revWheel; break;
     case ST_VIBE: gTp.vibe = !gTp.vibe; if (!gTp.vibe) tpVibStop(); break;
     case ST_SCAN: tpSetHubScan(!hubScanEnabled()); break;
+    case ST_WCOUNT: gTp.wakeCount = !gTp.wakeCount; break;
     case ST_SD: gTp.sdLog = !gTp.sdLog; sdlSetEnabled(gTp.sdLog, now); break;
     case ST_IL:
       gTp.interleave = !gEngine.set.interleave;
@@ -2320,6 +2441,12 @@ static void tpSelect(uint32_t now) {
     case TP_TEXT: netTextDone(); break;
     case TP_UPDASK: if (netInstallBegin()) gNetAskPending = false; break;
     case TP_HOME: tpGo(TP_MENU_PAGE[gTpHomeSel < TP_MENU_N ? gTpHomeSel : 0]); break;
+    case TP_MUSIC:
+      if (musCount() == 0) break;
+      if (gTpSel == musCurrent()) musPause(!musPaused());
+      else if (!musPlay((uint16_t)gTpSel)) tpToast(musError() && musError()[0] ? musError() : "DID NOT PLAY");
+      gTpDirty = true;
+      break;
     case TP_LIBRARY: {
       const int k = tpLibView(gTpSel, nullptr);
       if (k >= 0) {
@@ -2423,6 +2550,7 @@ static void tpBackKey() {
 static int tpItemCount() {
   switch (gTpPage) {
     case TP_HOME: return TP_MENU_N;
+    case TP_MUSIC: return musCount();
     case TP_LIBRARY: { int c = 0; tpLibView(-1, &c); return c; }
     case TP_PROGRAMS: return PG_N;
     case TP_SCANNER: return SC_LIST + gTpHeardN;
@@ -2492,6 +2620,13 @@ static void tpKey(uint8_t k, uint32_t now) {
     tpSendShow(gTpLib[k].pkt, gTpLib[k].len);
   }
   if (gTpPage == TP_LAB && c == ' ') { tpLabSend(); gTpDirty = true; }
+  if (gTpPage == TP_MUSIC) {
+    if (c == ' ' && musPlaying()) musPause(!musPaused());
+    else if (c == 'n' && musPlaying()) { musNext(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
+    else if (c == 'p' && musPlaying()) { musPrev(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
+    gTpDirty = true;
+    return;
+  }
   if (gTpPage == TP_IMAGINE && c == ' ') {
     // Space sends the highlighted history pattern, or (on the menu rows) the one showing now.
     const TlShow* sh = nullptr;
@@ -2513,6 +2648,11 @@ static char tpKeyChar(uint8_t k) {
 
 static void tpFavFire(uint8_t i) {
   char t[TPD_COLS + 1];
+  if (i == (uint8_t)('r' - 'a') && !gTpFav[i].len) {  // 3.0: hold R is the rainbow until R holds a pattern
+    tpCommand("{\"action\":\"rainbow\"}");
+    tpToast("SENDING RAINBOW");
+    return;
+  }
   if (i >= 26 || !gTpFav[i].len) {
     snprintf(t, sizeof(t), "NOTHING ON HOLD %c", (char)('A' + i));
     tpToast(t);
@@ -2627,8 +2767,11 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
   if (!gTpSafe) {
     tpStage(TPS_SDLOG);
     sdlBegin(gTp.sdLog);
+    musInit();
+    musSetVolume(gTp.musVol);
     sdbBegin();
   }
+  gTpCountWant = true;  // 3.0: a patron count after boot as well
   netLoad();
   gTpNfcHook = tpOnTag;
   gTpLastInput = millis();
@@ -2710,6 +2853,8 @@ static bool tpLoop(uint32_t now) {
   tpPowerPoll(now);
   tpNfcService(now);
   sdlService(now, gEngine.timedJob());
+  tpCountService(now);
+  musService(now);
   sdbService(now, gEngine.timedJob(), gTpSafe);
 
   if (gTpLit && (gTpDirty || now - gTpDrawAt >= 1000)) {
@@ -2748,6 +2893,8 @@ static uint32_t tpNextMs(uint32_t now) {
   if (sd < d) d = sd;
   if (!gTpSafe) { const uint32_t sb = sdbNextMs(now); if (sb < d) d = sb; }
   if (tpNfcOn() && d > 50) d = 50;
+  if ((gGpsOn || gTpCountWant || hubScanCounting()) && d > 200) d = 200;  // 3.0: GPS bytes, the count
+  if (musPlaying() && gTpLit && gTpPage == TP_MUSIC && d > 1000) d = 1000;
   { const uint32_t sh = tpShowNextMs(now); if (sh < d) d = sh; }
   if (gTpPressDown || gTpBootDown) { if (d > 50) d = 50; }  // debounce the release
   {  // the keyboard poll
@@ -2775,6 +2922,7 @@ static void tpBeforeOff() {
   tpWifiStop();
   if (gNetState != NET_IDLE) netStop(millis(), false);
   tpVibStop();
+  musStop();
   sdlFlush(millis(), true);
   if (gTpSaveAt) { gTpSaveAt = 0; tpSaveSettings(); }
   if (!gTpSafe) sdbBeforeOff(millis());  // Imagine patterns and settings to the card

@@ -203,11 +203,64 @@ final class ScanEngine: ObservableObject {
         activeSessionName = name ?? ""
     }
 
+    // MARK: - Count patrons
+
+    /// How long a count listens after the wake ping.
+    static let patronWindowMs: Int64 = 10_000
+    /// A count is listening.
+    private(set) var patronCounting: Bool = false
+    /// Guest MagicBands heard by the last count (nil before the first).
+    private(set) var patronCount: Int? = nil
+    private var patronUntilMs: Int64 = 0
+    /// Senders heard during a count, only to count each once; emptied when the count ends.
+    private var patronSeen: Set<String> = []
+    private var patronTurnedScanOn: Bool = false
+
+    /// COUNT PATRONS (DIAG): listens `patronWindowMs` for guest MagicBand telemetry (8301C0…)
+    /// and keeps only how many distinct senders it heard. Starts the radio scan for the count if
+    /// scanning is off (nothing is logged then) and stops it again after.
+    func startPatronCount() {
+        if patronCounting { return }
+        patronSeen.removeAll()
+        patronCounting = true
+        patronUntilMs = ScanEngine.nowMs() + ScanEngine.patronWindowMs
+        if !scanActive {
+            patronTurnedScanOn = true
+            onScanWanted?(true)
+        }
+        publish(immediate: true)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(ScanEngine.patronWindowMs) * 1_000_000)
+            self?.finishPatronCount()
+        }
+    }
+
+    private func finishPatronCount() {
+        guard patronCounting else { return }
+        patronCount = patronSeen.count
+        // No address outlives the count.
+        patronSeen.removeAll()
+        patronCounting = false
+        if patronTurnedScanOn {
+            patronTurnedScanOn = false
+            if !scanActive { onScanWanted?(false) }
+        }
+        publish(immediate: true)
+    }
+
+    private func notePatron(hex: String, address: String) {
+        guard patronCounting, !address.isEmpty, ScanEngine.nowMs() < patronUntilMs else { return }
+        if HexUtils.canonicalHex(hex).hasPrefix("8301C0") {
+            patronSeen.insert(address)
+        }
+    }
+
     // MARK: - Heard packets
 
     /// One advertisement from the scanner. Runs for every advert, so it only does what cannot
     /// wait: the feed, the library and log (through the store), the counters and the rules.
     func handleHeard(hex: String, rssi: Int, address: String) {
+        notePatron(hex: hex, address: address)
         // With scanning switched off nothing is heard, as on Android where the scanner is stopped.
         if !scanActive { return }
 

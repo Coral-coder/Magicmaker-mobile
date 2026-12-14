@@ -46,12 +46,16 @@ static const int32_t  RELAY_CUT_MIN_MV      = 3000;   // set_low_cutoff "mv": 0 
 static const int32_t  RELAY_CUT_MAX_MV      = 3600;   //   snapped to the board's levels 3200 / 3300 / 3400
 
 // The band's standalone wake ping, and the "Vibrate" band command (the app's vibrate action
-// carries no hex: the relay knows the packet).
+// carries no hex: the relay knows the packet). Vibrate is the apps' "Vibrate band": white with the
+// burst vibration (E9 05 002E0E FB B5, PacketBuilder.vibrateBand), after the same wake. It used to
+// be the rainbow finale ("Vibrate (rainbow FX)"), so VIBRATE lit the band rainbow.
 // CC04 000100 80, not CC03 000100: a CC record's 4th byte is the band's minimum signal for the
 // effects that follow; 0x80 (out of range) makes the band use -90 dBm, its most permissive, so
 // every band that hears the wake reacts regardless of distance.
 static const char* const RELAY_WAKE_PING_HEX = "8301CC0400010080";
-static const char* const RELAY_VIBRATE_HEX   = "8301CC0400010080E100E90C000F0F5D465BF005323748B0";
+static const char* const RELAY_VIBRATE_HEX   = "8301CC0400010080E905002E0EFBB5";
+// 3.0: the rainbow finale keeps its own command ("rainbow"; the pager's hold R when R holds nothing).
+static const char* const RELAY_RAINBOW_HEX   = "8301CC0400010080E100E90C000F0F5D465BF005323748B0";
 
 // ---- Packets -------------------------------------------------------------------------------
 // Values shared with the OLED's packet kinds (oled_pages.h PACKET_*).
@@ -357,6 +361,7 @@ enum RelayAction : uint8_t {
   RELAY_ACT_UNKNOWN = 0,
   RELAY_ACT_TRANSMIT,
   RELAY_ACT_VIBRATE,
+  RELAY_ACT_RAINBOW,
   RELAY_ACT_INTERROGATE,
   RELAY_ACT_KEEP_AWAKE,
   RELAY_ACT_TX_LOOP,
@@ -396,6 +401,7 @@ static const RelayActionName RELAY_ACTIONS[] = {
     {"tx", RELAY_ACT_TRANSMIT},
     {"vibrate", RELAY_ACT_VIBRATE},
     {"vib", RELAY_ACT_VIBRATE},
+    {"rainbow", RELAY_ACT_RAINBOW},
     {"interrogate", RELAY_ACT_INTERROGATE},
     {"ping", RELAY_ACT_INTERROGATE},
     {"wakeup", RELAY_ACT_INTERROGATE},
@@ -629,6 +635,11 @@ static inline bool relayParseCommand(const char* s, size_t n, const RelayShadow&
     case RELAY_ACT_VIBRATE:
       c.type = RELAY_CMD_SEND;
       relayCmdPacket(c, RELAY_VIBRATE_HEX);
+      return true;
+
+    case RELAY_ACT_RAINBOW:
+      c.type = RELAY_CMD_SEND;
+      relayCmdPacket(c, RELAY_RAINBOW_HEX);
       return true;
 
     case RELAY_ACT_INTERROGATE:
