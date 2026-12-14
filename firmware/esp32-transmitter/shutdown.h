@@ -64,11 +64,17 @@ static void mmReleaseSleepHolds() {
 #if MM_TPAGER
 [[noreturn]] static void tpDeepSleep();  // tpager_app.h: rails down, wakes on BOOT or the wheel press
 #endif
+#if MM_X3
+[[noreturn]] static void x3DeepSleep();  // x3_app.h: off screen, panel asleep, wakes on the power button
+#endif
 
 // Deepest state software can reach. Only RST (EN) starts the board again: power-on reset.
 [[noreturn]] static void mmDeepSleepForever() {
 #if MM_TPAGER
   tpDeepSleep();
+#endif
+#if MM_X3
+  x3DeepSleep();
 #endif
 #if MM_HELTEC_V3
   screenPowerOff();                    // display off, Wire.end, SDA/SCL inputs, OLED RST low, Vext HIGH

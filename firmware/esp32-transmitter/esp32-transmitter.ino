@@ -68,6 +68,9 @@
 #if MM_TPAGER
 #include "tpager_hw.h"    // pager power readings, used by the heartbeat before tpager_app.h
 #endif
+#if MM_X3
+#include "x3_hw.h"        // X3 battery gauge readings, used by the heartbeat before x3_app.h
+#endif
 
 // ---- RelayProtocol contract (must match the app) -------------------------------------
 static const char* SERVICE_UUID  = "A7830001-0000-1000-8000-00805F9B34FB";
@@ -289,6 +292,13 @@ class SketchSelf : public SelfInfo {
       out->charging = (tpCharging() || tpOnUsb()) ? 1 : 0;
       out->runtimeMin = (int16_t)(tpOnUsb() || gTpPower.toEmptyMin < 0 ? -1 : (gTpPower.toEmptyMin > 32767 ? 32767 : gTpPower.toEmptyMin));
     }
+#elif MM_X3
+    if (gX3Power.gaugeOk && gX3Power.pct >= 0) {
+      out->battMv = gX3Power.mv;
+      out->battPct = (int8_t)gX3Power.pct;
+      out->charging = x3Charging() ? 1 : 0;
+      out->runtimeMin = (int16_t)(x3Charging() || gX3Power.toEmptyMin < 0 ? -1 : (gX3Power.toEmptyMin > 32767 ? 32767 : gX3Power.toEmptyMin));
+    }
 #endif
     uint16_t state = 0;
     if (gEngine.program == RELAY_PROG_KEEP_AWAKE) state |= HB_STATE_KEEP_AWAKE;
@@ -361,6 +371,9 @@ static void setText(NimBLECharacteristic* c, const char* text) {
 #if MM_TPAGER
 #include "tpager_app.h"   // the pager's screen, keyboard, wheel, scanner list, SD log and NFC (loop() only)
 #endif
+#if MM_X3
+#include "x3_app.h"       // the X3's e-paper screen and buttons (loop() only)
+#endif
 
 // ---- Advertising manager (loop() only; the only code that drives gAdv) ------------------
 static void heartbeatBytes(uint8_t out[HEARTBEAT_LEN]) {
@@ -403,6 +416,16 @@ static void heartbeatBytes(uint8_t out[HEARTBEAT_LEN]) {
     // Runtime in steps of 5 min (keeps CF 0B / CF 9B out of the bytes, as on the Heltec).
     if (!tpOnUsb() && gTpPower.toEmptyMin >= 0) {
       int32_t r = gTpPower.toEmptyMin > 99 * 60 ? 99 * 60 : gTpPower.toEmptyMin;
+      runMin = (uint16_t)((r + 2) / 5 * 5);
+    }
+  }
+#elif MM_X3
+  if (gX3Power.gaugeOk && gX3Power.pct >= 0) {
+    pct = (uint8_t)gX3Power.pct;
+    flags |= 0x04;
+    if (x3Charging()) flags |= 0x01;
+    if (!x3Charging() && gX3Power.toEmptyMin >= 0) {
+      int32_t r = gX3Power.toEmptyMin > 99 * 60 ? 99 * 60 : gX3Power.toEmptyMin;
       runMin = (uint16_t)((r + 2) / 5 * 5);
     }
   }
@@ -579,6 +602,9 @@ static void updatePause() {
 #if MM_TPAGER
   tpUpdPause();
 #endif
+#if MM_X3
+  x3UpdPause();
+#endif
 }
 
 // ---- STATUS snapshot -----------------------------------------------------------------
@@ -602,6 +628,13 @@ static void publishSnapshot() {
     s.batPct = gTpPower.pct;
     s.charging = tpCharging() || tpOnUsb();
     s.runMin = (tpOnUsb() || gTpPower.toEmptyMin < 0) ? -1 : gTpPower.toEmptyMin;
+  }
+#elif MM_X3
+  if (gX3Power.gaugeOk && gX3Power.pct >= 0 && gX3Power.mv > 0) {
+    s.batMv = gX3Power.mv;
+    s.batPct = gX3Power.pct;
+    s.charging = x3Charging();
+    s.runMin = (x3Charging() || gX3Power.toEmptyMin < 0) ? -1 : gX3Power.toEmptyMin;
   }
 #endif
   s.btSleep = mmBtModemSleep();
@@ -858,6 +891,9 @@ static void restartNow() {
 #if MM_TPAGER
   tpBeforeOff();                              // the SD buffer, pager settings
 #endif
+#if MM_X3
+  x3BeforeOff();                              // X3 settings, the update kept
+#endif
 #if MM_HELTEC_V3
   powerFlushSaves();
 #endif
@@ -918,6 +954,9 @@ void setup() {
   uint32_t loopDefault = LOOP_DEFAULT_MS;
 #if MM_TPAGER
   tpSetup(defaults, loopDefault);         // pager: rails, screen, keyboard, wheel, battery, saved timing, boot readout
+#endif
+#if MM_X3
+  x3Setup(defaults, loopDefault);         // X3: e-paper boot screen, buttons, battery gauge, saved timing
 #endif
   gEngine.begin(defaults, loopDefault);
   relayReplyOk(gReply);
@@ -1036,9 +1075,15 @@ void setup() {
 #if MM_TPAGER
     tpBeforeOff();
 #endif
+#if MM_X3
+    x3BeforeOff();
+#endif
   };
 #if MM_TPAGER
   gOtaLayoutOk = gTpBoot.otaOk;           // no Bluetooth update under the M5 Launcher's layout
+#endif
+#if MM_X3
+  gOtaLayoutOk = gX3Boot.otaOk;           // no Bluetooth update under the M5 Launcher's layout
 #endif
 
   gIdleSince = millis();
@@ -1125,6 +1170,12 @@ void loop() {
     return;
   }
 #endif
+#if MM_X3
+  if (x3Loop(now)) {                  // POWER held 2 s, or SETTINGS > POWER OFF
+    beginPowerOff(MM_OFF_BUTTON, millis());
+    return;
+  }
+#endif
 
 #if MM_HELTEC_V3
   screenPoll(); // PRG button, screen power + timeout
@@ -1207,6 +1258,10 @@ void loop() {
 #if MM_TPAGER
   const uint32_t pagerMs = tpNextMs(after);
   if (pagerMs < waitMs) waitMs = pagerMs;
+#endif
+#if MM_X3
+  const uint32_t x3Ms = x3NextMs(after);
+  if (x3Ms < waitMs) waitMs = x3Ms;
 #endif
   const uint32_t scanMs = hubScanNextMs(after);
   if (scanMs < waitMs) waitMs = scanMs;

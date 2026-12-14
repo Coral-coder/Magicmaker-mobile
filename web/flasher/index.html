@@ -316,6 +316,12 @@
             <td class="num" id="tpager-app-size">&ndash;</td>
             <td class="col-md5"><code class="md5" id="tpager-app-md5">&ndash;</code></td>
           </tr>
+          <tr>
+            <td><strong>Xteink X3, M5 Launcher</strong><span class="sub">ESP32-C3 &middot; 16&nbsp;MB &middot; app only, from the SD card</span></td>
+            <td><a class="img" id="x3-app-file" href="magicmaker-x3-app.bin" download>magicmaker-x3-app.bin</a></td>
+            <td class="num" id="x3-app-size">&ndash;</td>
+            <td class="col-md5"><code class="md5" id="x3-app-md5">&ndash;</code></td>
+          </tr>
           <tr data-board="heltec-v3">
             <td><strong>Heltec V3</strong><span class="sub">WiFi LoRa 32 V3 &middot; ESP32-S3 &middot; 8&nbsp;MB</span></td>
             <td><a class="img" href="magicmaker-heltec-v3.bin" download>magicmaker-heltec-v3.bin</a></td>
@@ -377,6 +383,12 @@
           document.getElementById("tpager-app-link").setAttribute("href", href);
           document.getElementById("tpager-app-size").textContent = kb(tp.size);
           document.getElementById("tpager-app-md5").textContent = tp.md5;
+        }
+        var x3 = boards.x3;
+        if (x3 && typeof x3.app === "string" && typeof x3.md5 === "string") {
+          document.getElementById("x3-app-file").setAttribute("href", x3.app + "?v=" + x3.md5.slice(0, 12));
+          document.getElementById("x3-app-size").textContent = kb(x3.size);
+          document.getElementById("x3-app-md5").textContent = x3.md5;
         }
         Object.keys(boards).forEach(function (id) {
           var b = boards[id];
