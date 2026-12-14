@@ -449,10 +449,42 @@ static bool advSame(const AdvState& a, const AdvState& b) {
   return true;
 }
 
+// ---- BLE source address (3.0.2) -----------------------------------------------------------------
+// A band broadcast that accepts no connections (a send/count beacon with the connect filter on)
+// goes out from a fresh non-resolvable random address, so the pager's real address is never on
+// air carrying a Disney packet, and a sniffer cannot tie those packets to one device across sends.
+// Link adverts (idle, the heartbeat, and a beacon that still doubles as a relink point) keep the
+// fixed public address, so the phone link stays on it. The band firmware never reads a sender
+// address, so a random source changes nothing a band does. ble_hs_id_* run only while advertising
+// is stopped (advApplyNow stops it first) and after NimBLEDevice::init (the RNG is live by then).
+extern "C" {
+  int ble_hs_id_gen_rnd(int nrpa, ble_addr_t* out_addr);
+  int ble_hs_id_set_rnd(const uint8_t* rnd_addr);
+}
+static bool gAdvRandomAddr = false;
+static void advUseRandomAddr() {
+  ble_addr_t a;
+  if (ble_hs_id_gen_rnd(1, &a) == 0 && ble_hs_id_set_rnd(a.val) == 0) {
+    NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM);  // host privacy is off here, so this only
+    gAdvRandomAddr = true;                               // selects the random address set above
+  }
+}
+static void advUsePublicAddr() {
+  if (!gAdvRandomAddr) return;
+  NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_PUBLIC);
+  gAdvRandomAddr = false;
+}
+
 static void advApplyNow(const AdvState& want) {
   gAdv->stop();
   gAdvNow = want;
   if (want.kind == ADV_OFF) return;
+
+  // A pure band broadcast (a connectable beacon that refuses every connection) uses a fresh
+  // random address; a connect filter that is off means this beacon is also a relink point, so it
+  // keeps the fixed public address with every other advert.
+  if (want.kind == ADV_BEACON && want.connFilter) advUseRandomAddr();
+  else advUsePublicAddr();
 
   NimBLEAdvertisementData ad;
   NimBLEAdvertisementData scan;
