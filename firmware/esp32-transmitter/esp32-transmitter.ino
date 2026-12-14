@@ -1138,6 +1138,9 @@ void loop() {
     }
     if (cmd.type == RELAY_CMD_SET_HUB_SCAN) {  // the hub scanner on / off (saved; applies now)
       hubScanSetEnabled(cmd.en);
+#if MM_TPAGER
+      gSdbSetDirty = true;  // the card's settings.txt keeps the scanner switch
+#endif
       continue;
     }
     if (cmd.type == RELAY_CMD_SYNC_RESET) {  // an AUTHED member asked to reset the library copy

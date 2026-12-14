@@ -31,6 +31,7 @@
 #include "tpager_hw.h"
 #include "tpager_display.h"
 #include "tpager_sd.h"
+#include "tpager_sdbak.h"  // 2.8: library, settings and Imagine patterns on the SD card
 #include "tpager_nfc.h"
 #include <WiFi.h>
 #include <WebServer.h>
@@ -94,6 +95,8 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
 
 static void tpSaveSettings() {
   if (!gTpPrefsOk) return;
+  gSdbSetDirty = true;  // the card's settings.txt follows
+  gTpPrefs.putUChar("sdRest", 1);  // settings were made here: a card restore never runs over them
   gTpPrefs.putUChar("bl", gTp.bl);
   gTpPrefs.putUShort("tmo", gTp.tmoS);
   gTpPrefs.putBool("kbbl", gTp.kbBl);
@@ -149,6 +152,8 @@ static void tpFavSet(uint8_t i, const uint8_t* p, uint8_t n) {
     gTpFav[i].len = 0;
     if (gTpPrefsOk && gTpPrefs.isKey(k)) gTpPrefs.remove(k);
   }
+  gSdbSetDirty = true;
+  if (gTpPrefsOk) gTpPrefs.putUChar("sdRest", 1);
 }
 // The letter a packet is saved on, or -1.
 static int tpFavOf(const uint8_t* p, uint8_t n) {
@@ -1474,7 +1479,7 @@ static void tpDrawDevices() {
 
 // SETTINGS rows
 enum : uint8_t { ST_THEME = 0, ST_BL, ST_TMO, ST_KBBL, ST_FLIP, ST_REV, ST_VIBE, ST_SCAN, ST_SD, ST_WAKE, ST_CMD, ST_STAR,
-                 ST_PWR, ST_IL, ST_LOOP, ST_OTA, ST_WIFI, ST_OFF, ST_N };
+                 ST_PWR, ST_IL, ST_LOOP, ST_LIBSAVE, ST_LIBLOAD, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
   static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
   switch (i) {
@@ -1496,6 +1501,14 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
     case ST_PWR: snprintf(b, n, "TX POWER        %s", PWR[gEngine.set.powerLevel & 3]); break;
     case ST_IL: snprintf(b, n, "INTERLEAVE      %s", gEngine.set.interleave ? "ON" : "OFF"); break;
     case ST_LOOP: snprintf(b, n, "LOOP INTERVAL   %lu MS", (unsigned long)gTp.loopMs); break;
+    case ST_LIBSAVE:
+      if (sdbSaving()) snprintf(b, n, "LIBRARY TO SD   SAVING %lu", (unsigned long)gSdbRecs);
+      else snprintf(b, n, "LIBRARY TO SD   %s", gSdbLibNote[0] ? gSdbLibNote : "SAVE NOW");
+      break;
+    case ST_LIBLOAD:
+      if (sdbLoading()) snprintf(b, n, "LOAD LIBRARY    FROM SD %lu", (unsigned long)gSdbLoaded);
+      else snprintf(b, n, "LOAD LIBRARY    FROM SD");
+      break;
     case ST_OTA:
       if (!gTpBoot.otaOk) snprintf(b, n, "BT UPDATE       OFF (LAUNCHER)");
       else if (otaArmedNow(millis())) snprintf(b, n, "BT UPDATE       READY %lus",
@@ -1775,6 +1788,7 @@ static void tpShowStep(uint32_t now) {
   const uint8_t shift = at >= 0 ? (uint8_t)at : (gTpShowHistN < TP_SHOW_HIST ? gTpShowHistN++ : (uint8_t)(TP_SHOW_HIST - 1));
   memmove(&gTpShowHist[1], &gTpShowHist[0], (size_t)shift * sizeof(TlShow));
   gTpShowHist[0] = gTpShowCur;
+  sdbImagineNote(now, tpWall(now), gTpShowCur.label, gTpShowCur.pkt, gTpShowCur.len, gTpShowCur.ms);
   uint32_t busy = 0;
   if (gTpShowSend) {
     tpSendPacket(gTpShowCur.pkt, gTpShowCur.len);
@@ -2017,6 +2031,18 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
       snprintf(j, sizeof(j), "{\"action\":\"set_tx_interleave\",\"enabled\":%s}", gTp.interleave ? "true" : "false");
       tpCommand(j);
       break;
+    case ST_LIBSAVE:
+      if (gTpSafe) { tpToast("SAFE START: SD OFF"); return; }
+      if (sdbSaving() || sdbLoading()) { tpToast("SD BUSY"); return; }
+      gSdbSaveNow = true;
+      tpToast("SAVING LIBRARY TO SD");
+      return;
+    case ST_LIBLOAD:
+      if (gTpSafe) { tpToast("SAFE START: SD OFF"); return; }
+      if (sdbSaving() || sdbLoading()) { tpToast("SD BUSY"); return; }
+      gSdbLoadNow = true;
+      tpToast("LOADING LIBRARY FROM SD");
+      return;
     case ST_OTA:
       if (gTpBoot.otaOk && tpWifiOn()) tpToast("WIFI UPDATE IS ON");
       else if (gTpBoot.otaOk) { otaArm(now); tpToast("BT UPDATE ALLOWED FOR 2 MIN"); }
@@ -2220,6 +2246,16 @@ static void tpKey(uint8_t k, uint32_t now) {
     gTpDirty = true;
   }
   if (gTpPage == TP_LAB && c == ' ') { tpLabSend(); gTpDirty = true; }
+  if (gTpPage == TP_IMAGINE && c == ' ') {
+    // Space sends the highlighted history pattern, or (on the menu rows) the one showing now.
+    const TlShow* sh = nullptr;
+    if (gTpSel >= IM_HIST && gTpSel - IM_HIST < gTpShowHistN) sh = &gTpShowHist[gTpSel - IM_HIST];
+    else if (gTpShowHave) sh = &gTpShowCur;
+    if (!sh) { tpToast("NOTHING MADE YET"); gTpDirty = true; return; }
+    tpSendPacket(sh->pkt, sh->len);
+    tpToast(gTpLastErr ? gTpLastErr : "SENDING");
+    gTpDirty = true;
+  }
 }
 
 // Letters act on release (a tap types the letter, as before) so that a hold can mean the favourite
@@ -2313,6 +2349,7 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
   tpdFlush();
   tpDevicesBegin(tpStage, gTpSafe);
   tpStage(TPS_SETTINGS);
+  if (!gTpSafe) sdbStartRestore();  // a full erase: settings, theme and favourites back from the card
   tpLoadSettings(defaults, loopMs);
   tpFavLoad();
   if (gTp.theme != gTpdTheme) tpdSetTheme(gTp.theme);
@@ -2340,6 +2377,7 @@ static void tpSetup(RelaySettings& defaults, uint32_t& loopMs) {
   if (!gTpSafe) {
     tpStage(TPS_SDLOG);
     sdlBegin(gTp.sdLog);
+    sdbBegin();
   }
   gTpNfcHook = tpOnTag;
   gTpLastInput = millis();
@@ -2419,6 +2457,7 @@ static bool tpLoop(uint32_t now) {
   tpPowerPoll(now);
   tpNfcService(now);
   sdlService(now, gEngine.timedJob());
+  sdbService(now, gEngine.timedJob(), gTpSafe);
 
   if (gTpLit && (gTpDirty || now - gTpDrawAt >= 1000)) {
     gTpDirty = false;
@@ -2454,6 +2493,7 @@ static uint32_t tpNextMs(uint32_t now) {
   if (gTpSaveAt) { const int32_t s = (int32_t)(gTpSaveAt - now); const uint32_t u = s > 0 ? (uint32_t)s : 0; if (u < d) d = u; }
   const uint32_t sd = sdlNextMs(now);
   if (sd < d) d = sd;
+  if (!gTpSafe) { const uint32_t sb = sdbNextMs(now); if (sb < d) d = sb; }
   if (tpNfcOn() && d > 50) d = 50;
   { const uint32_t sh = tpShowNextMs(now); if (sh < d) d = sh; }
   if (gTpPressDown || gTpBootDown) { if (d > 50) d = 50; }  // debounce the release
@@ -2480,6 +2520,7 @@ static void tpBeforeOff() {
   tpVibStop();
   sdlFlush(millis(), true);
   if (gTpSaveAt) { gTpSaveAt = 0; tpSaveSettings(); }
+  if (!gTpSafe) sdbBeforeOff(millis());  // Imagine patterns and settings to the card
 }
 
 // The pager's off: screen and rails down, then deep sleep until the BOOT button or the wheel press.

@@ -36,6 +36,7 @@ static bool     gSdlMounted = false;
 static uint32_t gSdlTriedAt = 0;
 static bool     gSdlTried = false;
 static char     gSdlPath[40] = "";
+static uint32_t gSdlBoot = 0;          // the card start number (NVS "mmpager"/"sdBoot"), names files
 static uint32_t gSdlLines = 0;         // lines written to the card this boot
 static uint32_t gSdlBytes = 0;
 static uint32_t gSdlLost = 0;          // lines dropped (buffer full while the card was missing)
@@ -73,12 +74,10 @@ static bool sdlMount(uint32_t now) {
     p.putUInt("sdBoot", boot);
     p.end();
   }
+  gSdlBoot = boot;
+  // The scan file itself is made with its first lines (the card is also used for the library and
+  // the settings backup, with or without the scan log).
   snprintf(gSdlPath, sizeof(gSdlPath), "/magicmaker/scan-%05lu.csv", (unsigned long)(boot % 100000));
-  File f = SD.open(gSdlPath, FILE_APPEND);
-  if (f) {
-    if (f.size() == 0) f.print("uptime_ms,wall_ms,kind,rssi,hex,show,added,repeats\n");
-    f.close();
-  }
   gSdlUsedMb = SD.usedBytes() / (1024ULL * 1024ULL);
   return true;
 }
@@ -101,6 +100,7 @@ static void sdlFlush(uint32_t now, bool force) {
     SD.end();
     return;
   }
+  if (f.size() == 0) f.print("uptime_ms,wall_ms,kind,rssi,hex,show,added,repeats\n");
   const size_t w = f.write((const uint8_t*)gSdlBuf, gSdlLen);
   f.close();
   if (w == gSdlLen) {
