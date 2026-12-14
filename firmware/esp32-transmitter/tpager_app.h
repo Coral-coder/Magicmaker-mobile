@@ -32,7 +32,7 @@
 #include "tpager_display.h"
 #include "tpager_sd.h"
 #include "tpager_gps.h"    // 3.0: position for the patron count
-#include "tpager_music.h"  // 3.0: MP3 player (SD card /music)
+#include "tpager_music.h"  // music player: MP3, FLAC, WAV (SD card /music and its subfolders)
 #include "tpager_sdbak.h"  // 2.8: library, settings and Imagine patterns on the SD card
 #include "tpager_nfc.h"
 #include <WiFi.h>
@@ -851,7 +851,7 @@ static bool tpUpdBusyNow();
 static void tpCountFire(uint32_t now) {
   gTpCountWant = false;
   if (!gTp.wakeCount || tpUpdBusyNow()) return;
-  if (!hubScanCountStart(now, TP_COUNT_MS + gEngine.set.wakeMs)) return;
+  if (!hubScanCountStart(now, TP_COUNT_MS + gEngine.set.pingMs)) return;
   tpCommand("{\"action\":\"interrogate\"}");
   gpsPower(true);
   gTpCountAt = now;
@@ -2171,7 +2171,7 @@ static void tpImagineGapStep(int d) {
   }
 }
 
-// MUSIC (3.0): the MP3s in the SD card's /music folder (or its root). Press plays the line (the
+// MUSIC: MP3, FLAC and WAV in /music and its subfolders (or the whole card). Press plays the line (the
 // playing line: pause / play); SPACE pauses; N / P next and previous track.
 static void tpDrawMusic() {
   char t[TPD_COLS + 1];
@@ -2186,7 +2186,7 @@ static void tpDrawMusic() {
              musName((uint16_t)musCurrent()));
     tpdLine(1, b, TPC_ACCENT);
   } else if (n == 0) {
-    tpdLine(1, musError() && musError()[0] ? musError() : "NO MP3 FILES IN /MUSIC", TPC_DIM);
+    tpdLine(1, musError() && musError()[0] ? musError() : "NO MUSIC FILES", TPC_DIM);
   } else {
     snprintf(b, sizeof(b), "%d TRACKS  VOLUME %u", n, gTp.musVol);
     tpdLine(1, b, TPC_DIM);

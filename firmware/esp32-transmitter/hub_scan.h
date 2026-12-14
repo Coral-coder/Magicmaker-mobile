@@ -112,7 +112,9 @@ class HsCallbacks : public NimBLEAdvertisedDeviceCallbacks {
       memcpy(h.bytes, m.data(), n);
       gHsHead = next;
     }
-    if (gHsCounting && (uint8_t)m[2] == 0xC0) hsCountNote(d->getAddress().getNative());
+    // Guest MagicBand telemetry, both families in docs/PROTOCOL.md: 8301C0.. and 83010F11..
+    if (gHsCounting && ((uint8_t)m[2] == 0xC0 || ((uint8_t)m[2] == 0x0F && n >= 4 && (uint8_t)m[3] == 0x11)))
+      hsCountNote(d->getAddress().getNative());
     portEXIT_CRITICAL(&gHsMux);
   }
 };
@@ -144,7 +146,7 @@ static void hsRadioStart() {
   s->setAdvertisedDeviceCallbacks(&gHsCallbacks, true);  // every advert, not just new addresses
   s->setActiveScan(false);
   s->setInterval(HS_SCAN_INTERVAL);
-  s->setWindow(HS_SCAN_WINDOW);
+  s->setWindow(gHsCounting ? HS_SCAN_INTERVAL : HS_SCAN_WINDOW);  // a count listens the whole time
   s->setDuplicateFilter(false);
   s->setMaxResults(0);  // NimBLE keeps nothing; the callback copies what it needs
   gHsRunning = s->start(0, nullptr, false);
@@ -193,6 +195,7 @@ static bool hubScanCountStart(uint32_t now, uint32_t ms) {
   gHsCounting = true;
   portEXIT_CRITICAL(&gHsMux);
   gHsCountUntil = now + ms;
+  hsRadioStop();  // restarted by hubScanService() with the full listening window
   return true;
 }
 static bool hubScanCounting() { return gHsCounting; }
@@ -213,6 +216,7 @@ static void hsCountService(uint32_t now) {
   memset(gHsCountSeen, 0, sizeof(gHsCountSeen));  // no sender outlives the count
   portEXIT_CRITICAL(&gHsMux);
   gHsCountNew = true;
+  hsRadioStop();  // back to the normal listening window (or off)
 }
 
 static bool hubScanEnabled() { return gHsEnabled; }

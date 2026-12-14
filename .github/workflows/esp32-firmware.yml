@@ -85,7 +85,7 @@ jobs:
           arduino-cli lib install "NimBLE-Arduino@${NIMBLE_VER}"
           # OLED driver; the sketch only uses it in the Heltec V3 build.
           arduino-cli lib install "U8g2@${U8G2_VER}"
-          # Pager 3.0 music player (tpager_music.h): MP3 decoder + I2S output (legacy driver/i2s.h on core 2.0.x).
+          # Pager 3.0 music player (tpager_music.h): MP3, FLAC and WAV decoders + I2S output (legacy driver/i2s.h on core 2.0.x).
           arduino-cli lib install "ESP8266Audio@1.9.9"
           # Pager only (tpager_nfc.h); not in the library index, so installed from its git tag.
           arduino-cli config set library.enable_unsafe_install true
