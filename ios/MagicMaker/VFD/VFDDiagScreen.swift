@@ -156,6 +156,24 @@ enum VFDDiagScreen: VFDScreen {
         for row in VFDDiagScreen.statusRows(ctx) {
             y = VFDDiagScreen.statusRow(fb, c, y, w, row)
         }
+        // COUNT PATRONS (as DiagPatronRow): the wake ping, then the guest bands heard for 10 s.
+        let scan: ScanEngine = ctx.scan
+        let tx: TxEngine = ctx.tx
+        y = VFDW.buttons(fb, L, c, y, w, [scan.patronCounting ? "COUNTING…" : "COUNT PATRONS"],
+                         enabled: [!scan.patronCounting], equal: false, onSelect: { (_: Int) in
+            scan.startPatronCount()
+            tx.transmit(hex: PacketBuilder.wakeupPing, label: "Count patrons")
+        })
+        let result: String
+        if scan.patronCounting {
+            result = "LISTENING 10 S"
+        } else if let n = scan.patronCount {
+            result = "\(n) BANDS HEARD"
+        } else {
+            result = "BANDS HEARD AFTER A WAKE PING"
+        }
+        fb.text(c, y, result, .small, scan.patronCount == nil ? VFDInk.dim : VFDInk.highlight)
+        y += VFDW.line
         return y
     }
 
