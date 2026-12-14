@@ -216,7 +216,7 @@ final class ScanEngine: ObservableObject {
     private var patronSeen: Set<String> = []
     private var patronTurnedScanOn: Bool = false
 
-    /// COUNT PATRONS (DIAG): listens `patronWindowMs` for guest MagicBand telemetry (8301C0…)
+    /// COUNT PATRONS (DIAG): listens `patronWindowMs` for guest MagicBand telemetry (8301C0… and 83010F11…)
     /// and keeps only how many distinct senders it heard. Starts the radio scan for the count if
     /// scanning is off (nothing is logged then) and stops it again after.
     func startPatronCount() {
@@ -250,7 +250,9 @@ final class ScanEngine: ObservableObject {
 
     private func notePatron(hex: String, address: String) {
         guard patronCounting, !address.isEmpty, ScanEngine.nowMs() < patronUntilMs else { return }
-        if HexUtils.canonicalHex(hex).hasPrefix("8301C0") {
+        let h = HexUtils.canonicalHex(hex)
+        // Both guest-band families in docs/PROTOCOL.md: 8301C0… and 83010F11….
+        if h.hasPrefix("8301C0") || h.hasPrefix("83010F11") {
             patronSeen.insert(address)
         }
     }
