@@ -6,7 +6,7 @@ import UIKit
 /// Firmware updates over Bluetooth for the linked ESP32 transmitter (firmware 1.2+), on the relay
 /// link's OTA characteristic (A7830007; protocol in firmware/esp32-transmitter/ota.h):
 ///
-///   app -> board  01 BEGIN [u32 size][16-byte MD5] · 02 DATA [u32 offset][bytes] · 03 END ·
+///   app -> board  01 BEGIN [u32 size][16-byte MD5][u8 flags] · 02 DATA [u32 offset][bytes] · 03 END ·
 ///                 04 ABORT · 05 QUERY
 ///   board -> app  [0x80 | op][status][u32 value][text]   (notify; all integers little-endian)
 ///
@@ -18,6 +18,12 @@ import UIKit
 /// bytes beyond the last ack in flight and carries on from the board's offset after an
 /// ERR_OFFSET. After END the board checks the image and restarts into it about 1.5 s later; the
 /// link drops, the app links again on its own and asks again to confirm the new version.
+///
+/// A link that drops mid-transfer does not end the update: the app keeps the image, links again
+/// and carries on. BEGIN's flags bit 0 asks to resume: firmware 2.9.1+ keeps a dropped transfer
+/// for 10 minutes (QUERY s=4) and answers a BEGIN with the same size and MD5 with the offset it
+/// holds, without the button window. Older firmware drops it, so the app starts over (straight
+/// away while the window is open, otherwise after the button again).
 ///
 /// While a transfer runs, transmits, relay commands and status reads are refused (the client's
 /// `otaBusy`), the local scan pauses (`onBusyChanged`) and the screen stays awake
@@ -34,6 +40,8 @@ final class FirmwareUpdater: ObservableObject {
         case starting
         /// DATA streaming.
         case sending
+        /// The link dropped mid-transfer: linking again to carry on where it stopped.
+        case reconnecting
         /// END sent: the board is checking the image.
         case finishing
         /// The board is restarting into the new image; waiting for it to link again.
@@ -46,7 +54,7 @@ final class FirmwareUpdater: ObservableObject {
     struct BoardInfo: Equatable {
         var version: String
         var board: FirmwareBoard
-        /// 0 idle, 1 receiving, 2 done, 3 error.
+        /// 0 idle, 1 receiving, 2 done, 3 error, 4 paused (link dropped; resumable).
         var state: Int
         var offset: Int
         var size: Int
@@ -88,7 +96,14 @@ final class FirmwareUpdater: ObservableObject {
         static let ok: UInt8 = 0
         static let notArmed: UInt8 = 1
         static let offset: UInt8 = 4
+        static let state: UInt8 = 7
     }
+
+    /// BEGIN flags: carry on with the transfer the board holds, if it is this image.
+    private static let beginResume: UInt8 = 0x01
+    /// How long the app keeps trying to link again after a drop (the board keeps the part it
+    /// got for as long).
+    private static let reconnectWindow: TimeInterval = 600
 
     /// Bytes allowed in flight beyond the board's last ack.
     private static let window: Int = 16 * 1024
@@ -135,6 +150,16 @@ final class FirmwareUpdater: ObservableObject {
     private var lastQueryAt: Date = .distantPast
     private var lastPublishAt: Date = .distantPast
     private var sawLinkDrop: Bool = false
+    /// The board took a BEGIN in this update: a later drop reconnects and carries on.
+    private var transferStarted: Bool = false
+    /// The board refused a BEGIN without the button: resume only with the window open now.
+    private var resumeRefused: Bool = false
+    /// The board lost the part it had (older firmware, or past its 10 minutes): starting over.
+    private var startingOver: Bool = false
+    /// When the current .reconnecting began (several drops in a row keep the first).
+    private var reconnectStartedAt: Date = Date()
+    /// Speed: bytes acked since the last BEGIN, over the time since it.
+    private var rateBaseOffset: Int = 0
     private var ticker: Task<Void, Never>?
     private var screenWasHeld: Bool = false
 
@@ -206,6 +231,9 @@ final class FirmwareUpdater: ObservableObject {
         case .starting, .sending:
             client?.otaWrite(Data([Op.abort]), withResponse: true)
             finish(.idle, "Update cancelled — the board keeps its current firmware.", error: false)
+        case .reconnecting:
+            if otaReady { client?.otaWrite(Data([Op.abort]), withResponse: true) }
+            finish(.idle, "Update cancelled. The board keeps its current firmware.", error: false)
         default:
             break
         }
@@ -213,7 +241,7 @@ final class FirmwareUpdater: ObservableObject {
 
     var canCancel: Bool {
         switch phase {
-        case .querying, .waitingForButton, .starting, .sending:
+        case .querying, .waitingForButton, .starting, .sending, .reconnecting:
             return true
         default:
             return false
@@ -236,6 +264,9 @@ final class FirmwareUpdater: ObservableObject {
         target = image
         bytes = [UInt8](image.data)
         md5 = Array(Insecure.MD5.hash(data: image.data))
+        transferStarted = false
+        resumeRefused = false
+        startingOver = false
         armedSeconds = 0
         setPhase(.waitingForButton)
         holdScreen(true)
@@ -250,7 +281,7 @@ final class FirmwareUpdater: ObservableObject {
 
     private func sendBegin() {
         guard let client, client.isOtaReady, !bytes.isEmpty, md5.count == 16 else {
-            fail("The ESP32 link dropped — link it again, then tap UPDATE.")
+            linkLost("The ESP32 link dropped — link it again, then tap UPDATE.")
             return
         }
         setBusy(true)
@@ -258,8 +289,10 @@ final class FirmwareUpdater: ObservableObject {
         var payload: [UInt8] = [Op.begin]
         Self.appendU32(&payload, bytes.count)
         payload.append(contentsOf: md5)
+        // Firmware before 2.9.1 reads only the first 21 bytes and starts over.
+        payload.append(Self.beginResume)
         if !client.otaWrite(Data(payload), withResponse: true) {
-            fail("The ESP32 link dropped — link it again, then tap UPDATE.")
+            linkLost("The ESP32 link dropped — link it again, then tap UPDATE.")
         }
     }
 
@@ -296,7 +329,8 @@ final class FirmwareUpdater: ObservableObject {
         sawLinkDrop = false
         setPhase(.finishing)
         if !client.otaWrite(Data([Op.end]), withResponse: true) {
-            fail("The ESP32 link dropped before the update finished — the board keeps its current firmware.")
+            // The board holds every byte: link again, resume (it answers with the full size), END.
+            enterReconnecting()
         }
     }
 
@@ -305,6 +339,52 @@ final class FirmwareUpdater: ObservableObject {
     private func awaitRestart() {
         setBusy(false)
         setPhase(.restarting)
+    }
+
+    /// The link went (or the board stopped taking DATA) after the transfer began: keep the image
+    /// and what was sent, link again and carry on. Before that, the update ends with `message`.
+    private func linkLost(_ message: String) {
+        if transferStarted {
+            enterReconnecting()
+        } else {
+            fail(message)
+        }
+    }
+
+    private func enterReconnecting() {
+        if phase != .reconnecting {
+            reconnectStartedAt = Date()
+            setPhase(.reconnecting)
+        }
+        setBusy(true)
+        holdScreen(true)
+        bytesPerSecond = 0
+        publishProgress(force: true)
+        if otaReady { sendQuery() }
+    }
+
+    /// What the board holds after a drop (or a DATA it no longer takes): resume the same image,
+    /// start over while the button window is open, or wait for the button again.
+    private func carryOn(_ info: BoardInfo, armed: Int) {
+        if let target, target.board != info.board {
+            fail("The board is a \(info.board.label), not a \(target.board.label) — nothing sent.")
+            return
+        }
+        if canResume(info) || armed > 0 {
+            if !canResume(info) { startingOver = true }
+            sendBegin()
+            return
+        }
+        // Nothing to resume (firmware before 2.9.1, or the board's 10 minutes ran out).
+        startingOver = true
+        setBusy(false)
+        armedSeconds = 0
+        setPhase(.waitingForButton)
+    }
+
+    /// The board holds an unfinished transfer of this size (the MD5 is checked by BEGIN).
+    private func canResume(_ info: BoardInfo) -> Bool {
+        !resumeRefused && !bytes.isEmpty && (info.state == 1 || info.state == 4) && info.size == bytes.count
     }
 
     // MARK: Board replies
@@ -324,7 +404,7 @@ final class FirmwareUpdater: ObservableObject {
         case Op.query:
             queryReply(status, value, text)
         case Op.begin:
-            beginReply(status)
+            beginReply(status, value)
         case Op.data:
             dataReply(status, value)
         case Op.end:
@@ -345,13 +425,17 @@ final class FirmwareUpdater: ObservableObject {
         case .waitingForButton:
             if let target, target.board != info.board {
                 fail("The board is a \(info.board.label), not a \(target.board.label) — nothing sent.")
-            } else if armed > 0 {
+            } else if armed > 0 || canResume(info) {
+                // A transfer of this image the board still holds (an earlier drop, even from
+                // before the app restarted) carries on without the button.
                 sendBegin()
             }
+        case .reconnecting:
+            carryOn(info, armed: armed)
         case .sending:
             // Asked because the acks stopped: carry on from where the board is.
-            guard info.state == 1 else {
-                fail("The board dropped the update — it keeps its current firmware. Try again.")
+            guard info.state == 1 || info.state == 4 else {
+                enterReconnecting()
                 return
             }
             let held: Int = min(info.offset, bytes.count)
@@ -377,23 +461,34 @@ final class FirmwareUpdater: ObservableObject {
         }
     }
 
-    private func beginReply(_ status: UInt8) {
+    private func beginReply(_ status: UInt8, _ value: Int) {
         guard phase == .starting else { return }
         if status == Status.ok {
             let maxWrite: Int = client?.otaMaxWriteWithoutResponse ?? 20
             chunkSize = max(16, min(maxWrite - 5, Self.maxChunk))
-            nextOffset = 0
-            ackedOffset = 0
+            // Where the board carries on from: 0 for a new transfer (and always on firmware
+            // before 2.9.1), the bytes it kept for a resumed one.
+            let from: Int = min(max(0, value), bytes.count)
+            nextOffset = from
+            ackedOffset = from
             rewindOffset = -1
+            rateBaseOffset = from
+            transferStarted = true
+            startingOver = false
             transferStartedAt = Date()
             lastProgressAt = Date()
             setPhase(.sending)
             publishProgress(force: true)
-            pump()
+            if from >= bytes.count {
+                sendEnd()
+            } else {
+                pump()
+            }
             return
         }
         if status == Status.notArmed {
-            // The window closed between the last QUERY and BEGIN.
+            // The window closed between the last QUERY and BEGIN, or a resume was not this image.
+            resumeRefused = true
             setBusy(false)
             armedSeconds = 0
             setPhase(.waitingForButton)
@@ -430,6 +525,12 @@ final class FirmwareUpdater: ObservableObject {
             resend(from: value)
             return
         }
+        if status == Status.state {
+            // The board is not receiving (it paused after a drop of its own, or lost the part):
+            // ask what it holds and carry on from there.
+            enterReconnecting()
+            return
+        }
         fail("The update stopped: \(Self.statusText(status)). The board keeps its current firmware.")
     }
 
@@ -446,6 +547,12 @@ final class FirmwareUpdater: ObservableObject {
         // Only BEGIN sets the size the board reports, and it is 0 after a boot: a size means the
         // board did not restart (END never took, or the link dropped before it), whatever version
         // it reports, so a reinstall of the same version is not taken for a success.
+        if info.size != 0 && canResume(info) {
+            // END never reached the board, which still holds the image: resume (it answers with
+            // the full size) and send END again.
+            sendBegin()
+            return
+        }
         if info.size != 0 {
             if info.state == 1 {
                 // Still holding the transfer: drop it.
@@ -470,7 +577,7 @@ final class FirmwareUpdater: ObservableObject {
         if otaReady != ready { otaReady = ready }
         if ready {
             switch phase {
-            case .idle, .succeeded, .failed, .querying, .restarting:
+            case .idle, .succeeded, .failed, .querying, .restarting, .reconnecting:
                 sendQuery()
             default:
                 break
@@ -479,10 +586,13 @@ final class FirmwareUpdater: ObservableObject {
         }
         if up { return }
         switch phase {
-        case .querying, .waitingForButton:
+        case .querying:
             fail("The ESP32 link dropped — link it again, then tap UPDATE.")
+        case .waitingForButton:
+            linkLost("The ESP32 link dropped — link it again, then tap UPDATE.")
         case .starting, .sending:
-            fail("The Bluetooth link dropped during the update — the board drops the partial image and keeps its current firmware. Link it again and retry.")
+            // Keep the image and what was sent; link again and carry on.
+            enterReconnecting()
         case .finishing:
             // END may have gone through and the board restarted before its reply came back.
             sawLinkDrop = true
@@ -499,7 +609,7 @@ final class FirmwareUpdater: ObservableObject {
         guard let error else { return }
         switch phase {
         case .starting:
-            fail("Bluetooth write failed: \(error.localizedDescription)")
+            linkLost("Bluetooth write failed: \(error.localizedDescription)")
         case .finishing:
             fail("Bluetooth write failed before the update finished: \(error.localizedDescription)")
         default:
@@ -539,6 +649,12 @@ final class FirmwareUpdater: ObservableObject {
             if quiet > 25 {
                 fail("The board stopped answering during the update — it keeps its current firmware. Try again.")
             } else if quiet > 4 && sinceQuery > 3 {
+                sendQuery()
+            }
+        case .reconnecting:
+            if now.timeIntervalSince(reconnectStartedAt) > Self.reconnectWindow {
+                fail("The board did not link again within 10 minutes. Tap UPDATE to start over.")
+            } else if otaReady && sinceQuery > 2 {
                 sendQuery()
             }
         case .finishing:
@@ -643,7 +759,7 @@ final class FirmwareUpdater: ObservableObject {
         let next: Double = min(1, Double(ackedOffset) / Double(total))
         if progress != next { progress = next }
         let elapsed: TimeInterval = now.timeIntervalSince(transferStartedAt)
-        let rate: Double = elapsed > 0.5 ? Double(ackedOffset) / elapsed : 0
+        let rate: Double = elapsed > 0.5 ? Double(max(0, ackedOffset - rateBaseOffset)) / elapsed : 0
         if bytesPerSecond != rate { bytesPerSecond = rate }
     }
 
@@ -759,11 +875,17 @@ final class FirmwareUpdater: ObservableObject {
                 named = "Press the board's button now"
             }
             instruction = named + (kind == .tpager ? "." : " (PRG on the Heltec, BOOT on a classic ESP32).") + " The update starts by itself."
+            if startingOver {
+                instruction = "The board dropped what it had got, so the update starts over. " + instruction
+            }
             prompt = true
         case .starting:
             instruction = "Starting the update…"
         case .sending:
             instruction = "Sending v\(version) — keep the phone near the board and this screen open. Transmits are paused."
+        case .reconnecting:
+            let percent: Int = Int((progress * 100).rounded(.down))
+            instruction = "The Bluetooth link dropped at \(percent)%. Linking again to carry on from there. Keep the phone near the board."
         case .finishing:
             instruction = "The board is checking the new firmware…"
         case .restarting:
@@ -790,6 +912,10 @@ final class FirmwareUpdater: ObservableObject {
             let percent: Int = Int((progress * 100).rounded(.down))
             let kbs: Double = bytesPerSecond / 1024
             progressText = kbs > 0 ? "\(percent)% · " + String(format: "%.1f KB/s", kbs) : "\(percent)%"
+        case .reconnecting:
+            showsProgress = true
+            shownProgress = progress
+            progressText = "\(Int((progress * 100).rounded(.down)))% · RECONNECTING"
         case .finishing:
             showsProgress = true
             shownProgress = 1

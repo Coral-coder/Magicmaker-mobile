@@ -683,7 +683,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     if (gLinked > 0) gLinked = gLinked - 1;
     gDisconnects = gDisconnects + 1;
     gRadio.pushEvent(HUB_EV_DISCONNECT, desc->conn_handle, 0, nullptr, 0);  // 1.4.3 gives no reason
-    otaOnDisconnect();                    // an interrupted firmware update is dropped
+    otaOnDisconnect();                    // an interrupted firmware update pauses (resumable)
     wakeLoop();
   }
 };

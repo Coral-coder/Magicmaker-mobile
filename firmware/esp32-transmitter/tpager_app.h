@@ -1410,6 +1410,10 @@ static void tpUpdDraw(uint32_t now) {
                         (unsigned long)(total >> 10));
     else tpdLinef(5, TPC_ACCENT, "%lu KB", (unsigned long)(done >> 10));
     tpdLine(8, "KEEP THE PAGER ON", TPC_WARN);
+    if (!gTpUpdSd && !gTpUpdWifi && otaPaused()) {
+      tpdLine(6, "LINK LOST. KEEPING WHAT ARRIVED", TPC_WARN);
+      tpdLinef(7, TPC_DIM, "THE APP RESUMES IT (%lus LEFT)", (unsigned long)otaPausedSecondsLeft(now));
+    }
   }
   tpdFlush();
   tpUpdBar(pct);
