@@ -13,7 +13,10 @@
 //
 // Wire format (all integers little-endian):
 //   app -> board (write with response, except DATA which may be write-without-response)
-//     01 BEGIN  [u32 size][16-byte MD5]
+//     01 BEGIN  [u32 size][16-byte MD5][optional u8 flags]
+//               flags bit 0 (2.9.1+): resume. If the board still holds a paused transfer of the
+//               same size and MD5 (the link dropped mid-update), it carries on from what it already
+//               wrote: the OK's value is the next offset to send. Resuming needs no button window.
 //     02 DATA   [u32 offset][bytes...]          bytes must continue at the expected offset
 //     03 END
 //     04 ABORT
@@ -21,6 +24,8 @@
 //   board -> app (notify): [0x80 | op][status][u32 value][optional ASCII text]
 //     status 0 = OK; errors below. value = next expected offset (BEGIN/DATA/ERR_OFFSET),
 //     image size (END), or armed seconds left (QUERY). QUERY text:
+//     (state 4 = paused: the link dropped mid-update; the board keeps the partial image for
+//     OTA_RESUME_MS and takes a resuming BEGIN, then drops it.)
 //     "MMFW:<fw version>:<board>;s=<state>;o=<offset>;n=<size>" (board = heltec-v3 | tpager | esp32;
 //     state 0 idle, 1 receiving, 2 done, 3 error). The same "MMFW:<version>:<board>" marker
 //     is in every image, so the app can read the version of a bundled/downloaded image.
@@ -37,6 +42,7 @@ static const uint32_t OTA_ARM_MS     = 120000;   // update window after a button
 static const uint8_t  OTA_BUTTON_PIN = 0;        // PRG (Heltec V3) / BOOT (DevKit), LOW = down
 static const uint32_t OTA_ACK_EVERY  = 4096;     // progress ack spacing (bytes)
 static const uint32_t OTA_MAX_SIZE   = 0x300000; // sanity cap; Update checks the real slot
+static const uint32_t OTA_RESUME_MS  = 600000;   // a paused transfer waits this long for the app
 
 // Version marker the app can find inside a downloaded image ("MMFW:<version>:<board>", board =
 // heltec-v3 | tpager | x3 | esp32).
@@ -55,7 +61,8 @@ enum : uint8_t { OTA_OP_BEGIN = 0x01, OTA_OP_DATA = 0x02, OTA_OP_END = 0x03,
 enum : uint8_t { OTA_OK = 0, OTA_ERR_NOT_ARMED = 1, OTA_ERR_SIZE = 2, OTA_ERR_BEGIN = 3,
                  OTA_ERR_OFFSET = 4, OTA_ERR_WRITE = 5, OTA_ERR_VERIFY = 6, OTA_ERR_STATE = 7,
                  OTA_ERR_FORMAT = 8 };
-enum : uint8_t { OTA_ST_IDLE = 0, OTA_ST_RECEIVING = 1, OTA_ST_DONE = 2, OTA_ST_ERROR = 3 };
+enum : uint8_t { OTA_ST_IDLE = 0, OTA_ST_RECEIVING = 1, OTA_ST_DONE = 2, OTA_ST_ERROR = 3,
+                 OTA_ST_PAUSED = 4 };
 
 static NimBLECharacteristic* gOtaChar = nullptr;
 static volatile uint32_t gOtaArmedAt  = 0;      // millis() of the last button press (loop)
@@ -66,6 +73,8 @@ static uint32_t          gOtaOffset   = 0;      // NimBLE task only
 static uint32_t          gOtaLastAck  = 0;      // NimBLE task only
 static volatile uint32_t gOtaRebootAt = 0;      // set by END, acted on in loop()
 static volatile bool     gOtaAbortReq = false;  // set on disconnect, acted on in loop()
+static volatile uint32_t gOtaPausedAt = 0;      // millis() the link dropped mid-update (PAUSED)
+static uint8_t           gOtaMd5[16]  = {0};    // the running transfer's MD5 (BEGIN)
 static volatile uint8_t  gOtaLastErr  = OTA_OK;  // why the last update stopped (OTA_ERR_*, or the two below)
 static const uint8_t     OTA_STOP_ABORT = 0xFD;  // the app sent ABORT
 static const uint8_t     OTA_STOP_LINK  = 0xFE;  // the Bluetooth link dropped mid-update
@@ -143,12 +152,24 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
 
     if (op == OTA_OP_BEGIN) {
       if (!gOtaLayoutOk) { otaNotify(op, OTA_ERR_BEGIN, 0); return; }
-      if (!otaArmedNow(now)) { otaNotify(op, OTA_ERR_NOT_ARMED, 0); return; }
       if (len < 1 + 4 + 16) { otaNotify(op, OTA_ERR_FORMAT, 0); return; }
       const uint32_t size = rdU32(p + 1);
       if (size < 0x1000 || size > OTA_MAX_SIZE) { otaNotify(op, OTA_ERR_SIZE, size); return; }
+      // Resume: the same image the link dropped in the middle of carries on where it stopped.
+      const bool wantResume = len >= 1 + 4 + 16 + 1 && (p[21] & 0x01);
+      if (wantResume && (gOtaState == OTA_ST_PAUSED || gOtaState == OTA_ST_RECEIVING) &&
+          Update.isRunning() && size == gOtaSize && memcmp(gOtaMd5, p + 5, 16) == 0) {
+        gOtaState = OTA_ST_RECEIVING;
+        gOtaPausedAt = 0;
+        gOtaAbortReq = false;
+        gOtaLastAck = gOtaOffset;
+        otaNotify(op, OTA_OK, gOtaOffset);
+        return;
+      }
+      if (!otaArmedNow(now)) { otaNotify(op, OTA_ERR_NOT_ARMED, 0); return; }
       if (Update.isRunning()) Update.abort();
       if (!Update.begin(size, U_FLASH)) { otaFail(op, OTA_ERR_BEGIN, size); return; }
+      memcpy(gOtaMd5, p + 5, 16);
       char md5hex[33];
       for (int i = 0; i < 16; i++) snprintf(md5hex + i * 2, 3, "%02x", p[5 + i]);
       Update.setMD5(md5hex);
@@ -162,6 +183,8 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
     }
 
     if (op == OTA_OP_DATA) {
+      // DATA on a link that came back before loop() saw the drop: the transfer carries on.
+      if (gOtaState == OTA_ST_PAUSED && Update.isRunning()) { gOtaState = OTA_ST_RECEIVING; gOtaPausedAt = 0; }
       if (gOtaState != OTA_ST_RECEIVING) { otaNotify(op, OTA_ERR_STATE, gOtaOffset); return; }
       if (len < 1 + 4) { otaNotify(op, OTA_ERR_FORMAT, gOtaOffset); return; }
       const uint32_t off = rdU32(p + 1);
@@ -195,7 +218,8 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
 
     if (op == OTA_OP_ABORT) {
       if (Update.isRunning()) Update.abort();
-      if (gOtaState == OTA_ST_RECEIVING) gOtaLastErr = OTA_STOP_ABORT;
+      if (gOtaState == OTA_ST_RECEIVING || gOtaState == OTA_ST_PAUSED) gOtaLastErr = OTA_STOP_ABORT;
+      gOtaPausedAt = 0;
       gOtaState = OTA_ST_IDLE;
       gOtaOffset = 0;
       otaNotify(op, OTA_OK, 0);
@@ -219,7 +243,7 @@ static void otaSetup(NimBLEService* svc) {
   gOtaChar->setCallbacks(new OtaCallbacks());
 }
 
-// NimBLE disconnect callback: an interrupted transfer is dropped (in loop()).
+// NimBLE disconnect callback: an interrupted transfer pauses (in loop()); the app resumes it.
 static void otaOnDisconnect() {
   if (gOtaState == OTA_ST_RECEIVING) gOtaAbortReq = true;
   otaWakeLoop();
@@ -231,8 +255,16 @@ static void otaArm(uint32_t now) {
   gOtaArmed = true;
 }
 
-// An update is being received (the POWER page refuses its hold; power_off answers "busy").
-static bool otaBusy() { return gOtaState == OTA_ST_RECEIVING; }
+// An update is being received or waits to resume (the POWER page refuses its hold; power_off
+// answers "busy").
+static bool otaBusy() { return gOtaState == OTA_ST_RECEIVING || gOtaState == OTA_ST_PAUSED; }
+// The link dropped mid-update and the board waits for the app to resume (the update screen).
+static bool otaPaused() { return gOtaState == OTA_ST_PAUSED; }
+static uint32_t otaPausedSecondsLeft(uint32_t now) {
+  if (gOtaState != OTA_ST_PAUSED) return 0;
+  const uint32_t gone = now - gOtaPausedAt;
+  return gone >= OTA_RESUME_MS ? 0 : (OTA_RESUME_MS - gone) / 1000;
+}
 
 // The update screen: bytes written so far and the image's size (0: none running).
 static void otaProgress(uint32_t* done, uint32_t* size) {
@@ -242,7 +274,7 @@ static void otaProgress(uint32_t* done, uint32_t* size) {
 static bool otaFinished() { return gOtaState == OTA_ST_DONE || gOtaRebootAt != 0; }
 static const char* otaStopText() {
   switch (gOtaLastErr) {
-    case OTA_STOP_LINK: return "BLUETOOTH LINK LOST";
+    case OTA_STOP_LINK: return "LINK LOST FOR 10 MIN";
     case OTA_STOP_ABORT: return "STOPPED BY THE APP";
     case OTA_ERR_WRITE: return "FLASH WRITE FAILED";
     case OTA_ERR_VERIFY: return "IMAGE CHECK FAILED";
@@ -262,6 +294,10 @@ static void (*gOtaBeforeRestart)() = nullptr;
 
 // loop()'s sleep: wake for a pending restart.
 static uint32_t otaNextDueMs(uint32_t now) {
+  if (gOtaState == OTA_ST_PAUSED && gOtaPausedAt) {
+    const int32_t left = (int32_t)(gOtaPausedAt + OTA_RESUME_MS - now);
+    if (gOtaRebootAt == 0) return left <= 0 ? 0 : (uint32_t)left;
+  }
   if (gOtaRebootAt == 0) return 0xFFFFFFFFu;
   const int32_t left = (int32_t)(gOtaRebootAt - now);
   return left <= 0 ? 0 : (uint32_t)left;
@@ -280,11 +316,17 @@ static void otaLoop() {
   if (gOtaAbortReq) {
     gOtaAbortReq = false;
     if (gOtaState == OTA_ST_RECEIVING) {
-      if (Update.isRunning()) Update.abort();
-      gOtaLastErr = OTA_STOP_LINK;
-      gOtaState = OTA_ST_IDLE;
-      gOtaOffset = 0;
+      // Keep what was written: the app links again and resumes from gOtaOffset.
+      gOtaPausedAt = now ? now : 1;
+      gOtaState = OTA_ST_PAUSED;
     }
+  }
+  if (gOtaState == OTA_ST_PAUSED && gOtaPausedAt && now - gOtaPausedAt >= OTA_RESUME_MS) {
+    if (Update.isRunning()) Update.abort();
+    gOtaLastErr = OTA_STOP_LINK;
+    gOtaState = OTA_ST_IDLE;
+    gOtaOffset = 0;
+    gOtaPausedAt = 0;
   }
   if (gOtaRebootAt != 0 && (int32_t)(now - gOtaRebootAt) >= 0) {
     if (gOtaBeforeRestart) gOtaBeforeRestart();  // flush the sync hub's state (plan §8.2)
