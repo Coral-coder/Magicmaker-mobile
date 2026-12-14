@@ -1,42 +1,42 @@
 {
-  "version": "2.9",
+  "version": "2.9.1",
   "release": "https://github.com/Coral-coder/Magicmaker-mobile/releases/download/esp32-firmware/",
   "boards": {
     "esp32": {
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
-      "size": 711712,
-      "md5": "a781e836133774c47c9833f54068a2a4",
-      "sha256": "3f2392840a6f3bcacbc436558e9e86c794047e6a21d8683640f1160e794bd0ef",
-      "mergedSize": 777248,
-      "mergedMd5": "3497e963eae01f34f6607c215369dd5b"
+      "size": 711984,
+      "md5": "ea33aeb27ef80953d6acd41561a79888",
+      "sha256": "3b98695ac5dcc9e8681edbcce01af604d4785c77f73f6cdb75b177a19808554a",
+      "mergedSize": 777520,
+      "mergedMd5": "fc451f214a3d3b5bacfbc5bcc49e31c9"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
-      "size": 682256,
-      "md5": "488c9eabe9e32c35431602076fdb4c2f",
-      "sha256": "7c640a87bce05b75a6bf0acbbf501a15f9efb96c72a29ab7e2ef2df1fdaed524",
-      "mergedSize": 747792,
-      "mergedMd5": "39390ece5b97b029dde01c68a03e741d"
+      "size": 682528,
+      "md5": "4580bd46717fbbab4ffcbe49a4af1fc8",
+      "sha256": "4fe894a04588df772a816e7c521b36494d7a73b9e8df2ec902c5e1aa2c7e3331",
+      "mergedSize": 748064,
+      "mergedMd5": "36c607dfe2b3ce4be774ed809b08e651"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 1624560,
-      "md5": "42e91536bd226f109e3038ca58f5d7d4",
-      "sha256": "1ceef31f0276b7dadf0c52289eb058c7b0c52b904e89ca5884dd68e1bb384e6d",
-      "mergedSize": 1690096,
-      "mergedMd5": "c1f7b1fa6c9333bc83a83c1124b20d86"
+      "size": 1625120,
+      "md5": "997bce7ec9984271dd4cf8e4792f3a05",
+      "sha256": "a91c2b79ea5ebe906e8b5877acddc4b85ea4d8173640cb849d75e6fa13d46695",
+      "mergedSize": 1690656,
+      "mergedMd5": "6726a43f2d1e53e9d8f16f114de2c99d"
     },
     "x3": {
       "merged": "magicmaker-x3.bin",
       "app": "magicmaker-x3-app.bin",
-      "size": 741648,
-      "md5": "f74e339d0e76912c98f416f749a2ea75",
-      "sha256": "bd8554b4a279c655c56ed724fdf63ee823a1d9b98a1d088c2833597ee77c0fff",
-      "mergedSize": 807184,
-      "mergedMd5": "5e5c5305968873cb7fb538c1f37e4363"
+      "size": 742096,
+      "md5": "76df441b633481db6c82aec634d12008",
+      "sha256": "528b31149949310ce28201a7092dac948fb224a9368594ced4cbf0e6c190c1b5",
+      "mergedSize": 807632,
+      "mergedMd5": "1fcd9bdac6296e0a8c3a8e804a00ac29"
     }
   }
 }
