@@ -440,6 +440,17 @@ static void tpdRight(uint8_t row, const char* s, uint8_t attr) {
   tpdPut(row, (uint8_t)(TPD_COLS - n), s, attr);
 }
 
+// The band's centre LED: a square in the middle of the screen, under the text. Cells with the
+// theme's own background show it; the title bar and the highlighted line stay on top. Text over
+// it is drawn black or white, whichever reads on that colour. 0 = no box.
+static const uint16_t TPD_BOX = 114;                                  // px, about half the height
+static const uint16_t TPD_BX0 = TPD_TW / 2 - TPD_BOX / 2, TPD_BX1 = TPD_BX0 + TPD_BOX;  // text-window x
+static const uint16_t TPD_BY0 = TPD_TH / 2 - TPD_BOX / 2, TPD_BY1 = TPD_BY0 + TPD_BOX;  // text-window y
+static uint16_t gTpdBox = 0;
+static inline bool tpdBoxRow(uint8_t r) {
+  return (uint16_t)(r + 1) * TPD_CH > TPD_BY0 && (uint16_t)r * TPD_CH < TPD_BY1;
+}
+
 static uint32_t tpdRowHash(uint8_t r) {
   uint32_t h = 2166136261u;
   for (uint8_t c = 0; c < TPD_COLS; c++) {
@@ -451,10 +462,20 @@ static uint32_t tpdRowHash(uint8_t r) {
     const uint8_t* b = (const uint8_t*)gTpdMini[r].c;
     for (size_t i = 0; i < sizeof(gTpdMini[r].c); i++) h = (h ^ b[i]) * 16777619u;
   }
+  if (gTpdBox && tpdBoxRow(r)) h = (h ^ (0x10000u | gTpdBox)) * 16777619u;
   return h ? h : 1;
 }
 
-static void tpdDrawRow(uint8_t r) {
+// boxOnly: send just the columns under the box (the rest of the row is already on the panel).
+static void tpdDrawRow(uint8_t r, bool boxOnly = false) {
+  const bool boxRow = gTpdBox && tpdBoxRow(r);
+  const uint16_t bxb = (uint16_t)((gTpdBox >> 8) | (gTpdBox << 8));
+  uint16_t boxFg = 0xFFFF;
+  if (boxRow) {
+    const uint32_t lum = ((gTpdBox >> 11) & 31) * 2 * 299u + ((gTpdBox >> 5) & 63) * 587u + (gTpdBox & 31) * 2 * 114u;
+    if (lum > 31500u) boxFg = 0x0000;  // light box: black text
+  }
+  const uint16_t boxFgb = (uint16_t)((boxFg >> 8) | (boxFg << 8));
   for (uint8_t c = 0; c < TPD_COLS; c++) {
     const uint8_t a = gTpdAttr[r][c] < TPC_COUNT ? gTpdAttr[r][c] : TPC_NORMAL;
     const uint16_t fg = TPD_FG[a], bg = TPD_BG[a];
@@ -462,15 +483,19 @@ static void tpdDrawRow(uint8_t r) {
     uint8_t ch = (uint8_t)gTpdText[r][c];
     int gi = (ch >= VFD5X7_FIRST && ch <= VFD5X7_LAST) ? ch - VFD5X7_FIRST : VFD5X7_FALLBACK;
     const uint16_t x0 = (uint16_t)c * TPD_CW;
+    const bool cellBox = boxRow && bg == gTpdBg && x0 + TPD_CW > TPD_BX0 && x0 < TPD_BX1;
     for (uint8_t y = 0; y < TPD_CH; y++) {
       uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
       // glyph rows 0..8 at 2x = y 0..17, one blank pixel row below
       uint8_t bits = 0;
       if (y < 18) bits = pgm_read_byte(&VFD5X7_GLYPHS[gi][y >> 1]);
+      const uint16_t py = (uint16_t)r * TPD_CH + y;
+      const bool yIn = cellBox && py >= TPD_BY0 && py < TPD_BY1;
       for (uint8_t x = 0; x < TPD_CW; x++) {
         // glyph columns 0..4 at 2x = x 0..9, one blank pixel column after
         const bool on = x < 10 && (bits >> (x >> 1)) & 1;
-        px[x] = on ? fgb : bgb;
+        const bool in = yIn && x0 + x >= TPD_BX0 && x0 + x < TPD_BX1;
+        px[x] = in ? (on ? boxFgb : bxb) : (on ? fgb : bgb);
       }
     }
   }
@@ -491,7 +516,14 @@ static void tpdDrawRow(uint8_t r) {
       }
     }
   }
-  const uint16_t xs = TPD_TX, xe = (uint16_t)(TPD_TX + TPD_TW - 1);
+  uint16_t xs = TPD_TX, xe = (uint16_t)(TPD_TX + TPD_TW - 1), w = TPD_TW;
+  if (boxOnly) {
+    // Pack the box's columns to the front of the line buffer (each line moves left, never overlaps forward).
+    w = TPD_BOX;
+    for (uint8_t y = 0; y < TPD_CH; y++) memmove(gTpdLine + (uint32_t)y * w, gTpdLine + (uint32_t)y * TPD_TW + TPD_BX0, (size_t)w * 2);
+    xs = (uint16_t)(TPD_TX + TPD_BX0);
+    xe = (uint16_t)(xs + w - 1);
+  }
   const uint16_t y0 = (uint16_t)(TPD_TY + (uint16_t)r * TPD_CH + TPD_YOFF), y1 = (uint16_t)(y0 + TPD_CH - 1);
   const uint8_t ca[4] = {(uint8_t)(xs >> 8), (uint8_t)xs, (uint8_t)(xe >> 8), (uint8_t)xe};
   const uint8_t ra[4] = {(uint8_t)(y0 >> 8), (uint8_t)y0, (uint8_t)(y1 >> 8), (uint8_t)y1};
@@ -502,9 +534,24 @@ static void tpdDrawRow(uint8_t r) {
   digitalWrite(TP_DISP_DC, LOW);
   SPI.write(0x2C);
   digitalWrite(TP_DISP_DC, HIGH);
-  SPI.writeBytes((const uint8_t*)gTpdLine, (uint32_t)TPD_TW * TPD_CH * 2);
+  SPI.writeBytes((const uint8_t*)gTpdLine, (uint32_t)w * TPD_CH * 2);
   digitalWrite(TP_DISP_CS, HIGH);
   SPI.endTransaction();
+}
+
+// Sets the centre box's colour (0 = none). draw: repaint just the box now on rows that are
+// otherwise current; a row that changed anyway is drawn whole by tpdFlush().
+static void tpdBox(uint16_t c, bool draw) {
+  if (c == gTpdBox) return;
+  bool cur[TPD_ROWS];
+  for (uint8_t r = 0; r < TPD_ROWS; r++) cur[r] = tpdBoxRow(r) && gTpdRowSig[r] && gTpdRowSig[r] == tpdRowHash(r);
+  gTpdBox = c;
+  if (!draw || !gTpdOk || !gTpdAwake || gTpdHold) return;
+  for (uint8_t r = 0; r < TPD_ROWS; r++) {
+    if (!cur[r]) continue;
+    tpdDrawRow(r, true);
+    gTpdRowSig[r] = tpdRowHash(r);
+  }
 }
 
 // Sends the rows whose text or colours changed since they were last drawn.
