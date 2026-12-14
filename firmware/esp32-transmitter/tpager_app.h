@@ -831,6 +831,8 @@ static void tpOnTag(const TpTag& t, bool isNew) {
   gTpDirty = true;
 }
 
+static bool     gTpLit = true;  // the screen is on
+
 // ---- patron count (3.0) -----------------------------------------------------------------------------
 // Each time the screen wakes (and once after boot): the wake ping (RELAY_WAKE_PING_HEX, no light or
 // buzz), then the guest MagicBands heard for TP_COUNT_MS (hub_scan.h: only a hash of each sender,
@@ -909,7 +911,6 @@ static char     gTpFilter[17] = "";
 static uint8_t  gTpLibKeyLen = 0;
 static uint8_t  gTpLibKey[29];
 static int16_t  gTpLibKeyOff = 0;
-static bool     gTpLit = true;
 static uint32_t gTpLastInput = 0;
 static bool     gTpEditing = false;     // SETTINGS: the wheel changes the value
 static bool     gTpOffArmed = false;    // SETTINGS: POWER OFF pressed once
