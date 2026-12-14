@@ -2,11 +2,11 @@
 """Check the ESP32 transmitter release images and write their two manifests.
 
 Reads from --dir (default: the current directory):
-  magicmaker-esp32.bin, magicmaker-heltec-v3.bin, magicmaker-tpager.bin
+  magicmaker-esp32.bin, magicmaker-heltec-v3.bin, magicmaker-tpager.bin, magicmaker-x3.bin
                        merged images, flashed at 0x0
   magicmaker-<board>-app.bin
                        app images (what an OTA update sends; also what the M5 Launcher installs
-                       on the T-LoRa Pager)
+                       on the T-LoRa Pager and the Xteink X3)
 
 Checks, per board: the app image is a bootloader-format image for that chip (magic 0xE9 +
 chip id), it carries exactly one "MMFW:<version>:<board>" marker naming that board, and it
@@ -41,6 +41,8 @@ BOARDS = [
     ("esp32", "magicmaker-esp32", "ESP32", 0, "manifest.json"),
     ("heltec-v3", "magicmaker-heltec-v3", "ESP32-S3", 9, "manifest.json"),
     ("tpager", "magicmaker-tpager", "ESP32-S3", 9, "manifest-tpager.json"),
+    # Xteink X3 (ESP32-C3): started from the SD card by the M5 Launcher; no web flasher button.
+    ("x3", "magicmaker-x3", "ESP32-C3", 5, None),
 ]
 
 MANIFEST_NAMES = {
@@ -48,7 +50,7 @@ MANIFEST_NAMES = {
     "manifest-tpager.json": "MagicMaker for the LilyGO T-LoRa Pager",
 }
 
-MARKER = re.compile(rb"MMFW:([0-9][0-9A-Za-z._+-]{0,23}):(heltec-v3|tpager|esp32)(?![0-9A-Za-z_-])")
+MARKER = re.compile(rb"MMFW:([0-9][0-9A-Za-z._+-]{0,23}):(heltec-v3|tpager|esp32|x3)(?![0-9A-Za-z_-])")
 
 
 def fail(msg):
@@ -118,8 +120,9 @@ def main():
             "mergedMd5": merged_md5,
         }
         # ?v= busts browser / Pages caches when an image changes under the same name.
-        builds[manifest].append({"chipFamily": family,
-                       "parts": [{"path": "%s?v=%s" % (merged_name, merged_md5[:12]), "offset": 0}]})
+        if manifest:
+            builds[manifest].append({"chipFamily": family,
+                                    "parts": [{"path": "%s?v=%s" % (merged_name, merged_md5[:12]), "offset": 0}]})
         print("%s: %s v%s, app %d bytes md5 %s, merged %d bytes"
               % (board, family, ver, len(app), md5, len(merged)), file=sys.stderr)
 
