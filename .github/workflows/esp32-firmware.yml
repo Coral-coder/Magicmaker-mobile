@@ -115,8 +115,10 @@ jobs:
 
       - name: Compile (LilyGO T-LoRa Pager)
         run: |
+          # 2.9: the same link wrap as the Heltec V3 turns on BLE modem sleep on the pager (btsleep.h).
           arduino-cli compile --fqbn "$FQBN_TPAGER" --output-dir build-tpager --log-level warn \
-            --build-property "compiler.cpp.extra_flags=-DMM_TPAGER=1" "$SKETCH"
+            --build-property "compiler.cpp.extra_flags=-DMM_TPAGER=1" \
+            --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_bt_controller_init" "$SKETCH"
           echo "--- build outputs ---"
           ls -la build-tpager
 

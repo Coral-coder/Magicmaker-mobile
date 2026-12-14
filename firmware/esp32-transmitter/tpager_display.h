@@ -71,6 +71,7 @@ static void tpdLoadTheme(uint8_t i) {
   if (i >= TPD_THEME_N) i = 0;
   gTpdTheme = i;
   const TpdTheme& t = TPD_THEMES[i];
+  gTpdDots = t.vfd;
   if (i == 0) {
     static const uint16_t FG0[TPC_COUNT] = {0xFE60, 0x8B20, 0x0000, 0x0000, 0x07E8, 0xFD20, 0xF8A2, 0x4DDF};
     static const uint16_t BG0[TPC_COUNT] = {0x0000, 0x0000, 0xFD20, 0xFE60, 0x0000, 0x0000, 0x0000, 0x0000};
@@ -111,6 +112,8 @@ struct TpdMini {
 };
 static TpdMini gTpdMini[TPD_ROWS];
 static uint32_t gTpdRowSig[TPD_ROWS];  // what each row on the panel shows (hash), 0 = unknown
+static uint32_t gTpdRowSigB[TPD_ROWS]; // the same without the mini picture (only the mini changed:
+                                       // just its cells are sent)
 static uint16_t* gTpdLine = nullptr;   // 480 x 20 pixels, big-endian RGB565
 static bool gTpdOk = false;
 static bool gTpdAwake = false;
@@ -135,7 +138,7 @@ static void tpdMadctl() {
 }
 
 static void tpdInvalidate() {
-  for (uint8_t r = 0; r < TPD_ROWS; r++) gTpdRowSig[r] = 0;
+  for (uint8_t r = 0; r < TPD_ROWS; r++) gTpdRowSig[r] = gTpdRowSigB[r] = 0;
 }
 
 static void tpdClear() {
@@ -612,62 +615,134 @@ static void tpdRight(uint8_t row, const char* s, uint8_t attr) {
   tpdPut(row, (uint8_t)(TPD_COLS - n), s, attr);
 }
 
-// The band's centre LED: a square in the middle of the screen, under the text. Cells with the
-// theme's own background show it; the title bar and the highlighted line stay on top. Text over
-// it is drawn black or white, whichever reads on that colour. 0 = no box.
-static const uint16_t TPD_BOX = 114;                                  // px, about half the height
-static const uint16_t TPD_BX0 = TPD_TW / 2 - TPD_BOX / 2, TPD_BX1 = TPD_BX0 + TPD_BOX;  // text-window x
-static const uint16_t TPD_BY0 = TPD_TH / 2 - TPD_BOX / 2, TPD_BY1 = TPD_BY0 + TPD_BOX;  // text-window y
+// The band's centre LED: an oval in the middle of the screen, under the text, its edge fading
+// into the background (a vignette). Size (TPD_OVAL_SIZES) and edge softness are settings. Cells
+// with the theme's own background show it; the title bar and the highlighted line stay on top.
+// Text over it is drawn black or white, whichever reads on that colour. 0 = no oval.
+struct TpdOvalSize { uint16_t w, h; };
+static const TpdOvalSize TPD_OVAL_SIZES[] = {{96, 74}, {124, 100}, {156, 128}, {196, 156}, {240, 190}};
+static const uint8_t TPD_OVAL_SIZE_N = sizeof(TPD_OVAL_SIZES) / sizeof(TPD_OVAL_SIZES[0]);
+static const uint8_t TPD_OVAL_SOFT_N = 5;  // 0 hard edge .. 4 soft glow
+static uint16_t gTpdBW = 124, gTpdBH = 100;     // px
+static uint16_t gTpdBX0 = 0, gTpdBX1 = 0, gTpdBY0 = 0, gTpdBY1 = 0;  // text-window coordinates
+static uint8_t* gTpdBA = nullptr;               // gTpdBW x gTpdBH coverage 0..255 (the oval's alpha)
 static uint16_t gTpdBox = 0;
+
+// Sets the oval's size and edge (0..TPD_OVAL_SIZE_N-1, 0..TPD_OVAL_SOFT_N-1) and builds its alpha.
+static void tpdOvalShape(uint8_t size, uint8_t soft) {
+  if (size >= TPD_OVAL_SIZE_N) size = 1;
+  if (soft >= TPD_OVAL_SOFT_N) soft = 2;
+  gTpdBW = TPD_OVAL_SIZES[size].w;
+  gTpdBH = TPD_OVAL_SIZES[size].h;
+  gTpdBX0 = (uint16_t)(TPD_TW / 2 - gTpdBW / 2);
+  gTpdBX1 = (uint16_t)(gTpdBX0 + gTpdBW);
+  gTpdBY0 = (uint16_t)(TPD_TH / 2 - gTpdBH / 2);
+  gTpdBY1 = (uint16_t)(gTpdBY0 + gTpdBH);
+  if (gTpdBA) free(gTpdBA);
+  const size_t n = (size_t)gTpdBW * gTpdBH;
+  gTpdBA = (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!gTpdBA) gTpdBA = (uint8_t*)malloc(n);
+  if (!gTpdBA) return;
+  // Full colour inside the core, then a smooth fade (smoothstep) to nothing at the oval's rim.
+  const float core = 1.0f - 0.16f * soft;  // radius fraction where the fade starts
+  const float rx = gTpdBW / 2.0f, ry = gTpdBH / 2.0f;
+  for (uint16_t y = 0; y < gTpdBH; y++) {
+    const float dy = (y + 0.5f - ry) / ry;
+    for (uint16_t x = 0; x < gTpdBW; x++) {
+      const float dx = (x + 0.5f - rx) / rx;
+      const float d = sqrtf(dx * dx + dy * dy);
+      float a;
+      if (d >= 1.0f) a = 0.0f;
+      else if (d <= core) a = 1.0f;
+      else {
+        float t = (1.0f - d) / (1.0f - core);
+        a = t * t * (3.0f - 2.0f * t);
+      }
+      gTpdBA[(size_t)y * gTpdBW + x] = (uint8_t)(a * 255.0f + 0.5f);
+    }
+  }
+}
 static inline bool tpdBoxRow(uint8_t r) {
-  return (uint16_t)(r + 1) * TPD_CH > TPD_BY0 && (uint16_t)r * TPD_CH < TPD_BY1;
+  return (uint16_t)(r + 1) * TPD_CH > gTpdBY0 && (uint16_t)r * TPD_CH < gTpdBY1;
+}
+static inline uint16_t tpdBlend(uint16_t a, uint16_t b, uint8_t t) {  // t 0 = a, 255 = b (RGB565)
+  const uint32_t r = ((a >> 11) * (255 - t) + (b >> 11) * t) / 255;
+  const uint32_t g = (((a >> 5) & 63) * (255 - t) + ((b >> 5) & 63) * t) / 255;
+  const uint32_t bl = ((a & 31) * (255 - t) + (b & 31) * t) / 255;
+  return (uint16_t)((r << 11) | (g << 5) | bl);
 }
 
-static uint32_t tpdRowHash(uint8_t r) {
+static uint32_t tpdRowHashBase(uint8_t r) {
   uint32_t h = 2166136261u;
   for (uint8_t c = 0; c < TPD_COLS; c++) {
     h = (h ^ (uint8_t)gTpdText[r][c]) * 16777619u;
     h = (h ^ gTpdAttr[r][c]) * 16777619u;
   }
-  if (gTpdMini[r].on) {
-    h = (h ^ (uint32_t)(0x100 | gTpdMini[r].col)) * 16777619u;
-    const uint8_t* b = (const uint8_t*)gTpdMini[r].c;
-    for (size_t i = 0; i < sizeof(gTpdMini[r].c); i++) h = (h ^ b[i]) * 16777619u;
-  }
+  if (gTpdMini[r].on) h = (h ^ (uint32_t)(0x100 | gTpdMini[r].col)) * 16777619u;
   if (gTpdBox && tpdBoxRow(r)) h = (h ^ (0x10000u | gTpdBox)) * 16777619u;
   return h ? h : 1;
 }
+static uint32_t tpdRowHash(uint8_t r) {
+  uint32_t h = tpdRowHashBase(r);
+  if (gTpdMini[r].on) {
+    const uint8_t* b = (const uint8_t*)gTpdMini[r].c;
+    for (size_t i = 0; i < sizeof(gTpdMini[r].c); i++) h = (h ^ b[i]) * 16777619u;
+  }
+  return h ? h : 1;
+}
 
-// boxOnly: send just the columns under the box (the rest of the row is already on the panel).
-static void tpdDrawRow(uint8_t r, bool boxOnly = false) {
-  const bool boxRow = gTpdBox && tpdBoxRow(r);
-  const uint16_t bxb = (uint16_t)((gTpdBox >> 8) | (gTpdBox << 8));
+// The VFD themes draw like the app's VFD screen: every glyph pixel is one dot of a dot matrix,
+// with a darker seam between dots (the app blacks out the right column and bottom row of each
+// cell; at two panel pixels per dot the seam is shaded instead), and the unlit dots glow faintly
+// on the black glass (#090909, the app's unlit ink).
+static bool gTpdDots = false;
+static const uint16_t TPD_UNLIT = 0x0841;
+
+// Draws one row into the line buffer and sends the columns xa..xb-1 (text-window x).
+static void tpdDrawSpan(uint8_t r, uint16_t xa, uint16_t xb) {
+  const bool boxRow = gTpdBox && gTpdBA && tpdBoxRow(r);
   uint16_t boxFg = 0xFFFF;
   if (boxRow) {
     const uint32_t lum = ((gTpdBox >> 11) & 31) * 2 * 299u + ((gTpdBox >> 5) & 63) * 587u + (gTpdBox & 31) * 2 * 114u;
-    if (lum > 31500u) boxFg = 0x0000;  // light box: black text
+    if (lum > 31500u) boxFg = 0x0000;  // light oval: black text
   }
-  const uint16_t boxFgb = (uint16_t)((boxFg >> 8) | (boxFg << 8));
-  for (uint8_t c = 0; c < TPD_COLS; c++) {
+  const uint8_t c0 = (uint8_t)(xa / TPD_CW), c1 = (uint8_t)((xb + TPD_CW - 1) / TPD_CW);
+  for (uint8_t c = c0; c < c1 && c < TPD_COLS; c++) {
     const uint8_t a = gTpdAttr[r][c] < TPC_COUNT ? gTpdAttr[r][c] : TPC_NORMAL;
     const uint16_t fg = TPD_FG[a], bg = TPD_BG[a];
-    const uint16_t fgb = (uint16_t)((fg >> 8) | (fg << 8)), bgb = (uint16_t)((bg >> 8) | (bg << 8));
-    uint8_t ch = (uint8_t)gTpdText[r][c];
-    int gi = (ch >= VFD5X7_FIRST && ch <= VFD5X7_LAST) ? ch - VFD5X7_FIRST : VFD5X7_FALLBACK;
+    // Dot shading (VFD): [0] the dot, [1] its seam, [2] the seam corner.
+    uint16_t fgS[3] = {fg, fg, fg}, bgS[3] = {bg, bg, bg};
+    if (gTpdDots) {
+      fgS[1] = tpdBlend(fg, 0, 110); fgS[2] = tpdBlend(fg, 0, 175);
+      if (bg == 0) { bgS[0] = TPD_UNLIT; bgS[1] = bgS[2] = 0; }
+      else { bgS[1] = tpdBlend(bg, 0, 110); bgS[2] = tpdBlend(bg, 0, 175); }
+    }
+    const uint8_t ch = (uint8_t)gTpdText[r][c];
+    const int gi = (ch >= VFD5X7_FIRST && ch <= VFD5X7_LAST) ? ch - VFD5X7_FIRST : VFD5X7_FALLBACK;
     const uint16_t x0 = (uint16_t)c * TPD_CW;
-    const bool cellBox = boxRow && bg == gTpdBg && x0 + TPD_CW > TPD_BX0 && x0 < TPD_BX1;
+    const bool cellBox = boxRow && bg == gTpdBg && x0 + TPD_CW > gTpdBX0 && x0 < gTpdBX1;
     for (uint8_t y = 0; y < TPD_CH; y++) {
       uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
       // glyph rows 0..8 at 2x = y 0..17, one blank pixel row below
-      uint8_t bits = 0;
-      if (y < 18) bits = pgm_read_byte(&VFD5X7_GLYPHS[gi][y >> 1]);
+      const uint8_t bits = y < 18 ? pgm_read_byte(&VFD5X7_GLYPHS[gi][y >> 1]) : 0;
       const uint16_t py = (uint16_t)r * TPD_CH + y;
-      const bool yIn = cellBox && py >= TPD_BY0 && py < TPD_BY1;
+      const bool yIn = cellBox && py >= gTpdBY0 && py < gTpdBY1;
       for (uint8_t x = 0; x < TPD_CW; x++) {
         // glyph columns 0..4 at 2x = x 0..9, one blank pixel column after
         const bool on = x < 10 && (bits >> (x >> 1)) & 1;
-        const bool in = yIn && x0 + x >= TPD_BX0 && x0 + x < TPD_BX1;
-        px[x] = in ? (on ? boxFgb : bxb) : (on ? fgb : bgb);
+        const uint8_t seam = gTpdDots ? (uint8_t)((x & 1) + (y & 1)) : 0;
+        uint16_t col = on ? fgS[seam] : bgS[seam];
+        if (yIn) {
+          const uint16_t bx = (uint16_t)(x0 + x);
+          if (bx >= gTpdBX0 && bx < gTpdBX1) {
+            const uint8_t al = gTpdBA[(size_t)(py - gTpdBY0) * gTpdBW + (bx - gTpdBX0)];
+            if (al) {
+              if (on) col = al > 140 ? boxFg : col;
+              else col = tpdBlend(col, gTpdBox, al);
+            }
+          }
+        }
+        px[x] = tpdSwap(col);
       }
     }
   }
@@ -676,26 +751,24 @@ static void tpdDrawRow(uint8_t r, bool boxOnly = false) {
     const TpdMini& m = gTpdMini[r];
     for (uint8_t k = 0; k < TPD_MINI_N; k++) {
       const uint8_t a = gTpdAttr[r][m.col + k] < TPC_COUNT ? gTpdAttr[r][m.col + k] : TPC_NORMAL;
-      const uint16_t bg = TPD_BG[a], bgb = (uint16_t)((bg >> 8) | (bg << 8));
+      const uint16_t bgb = tpdSwap(TPD_BG[a]);
       const uint16_t x0 = (uint16_t)(m.col + k) * TPD_CW;
       for (uint8_t y = 0; y < TPD_CH; y++) {
-        const uint8_t s = y / 4;
-        const bool gap = (y % 4) == 3 || s >= 5;
-        uint16_t c = gap ? 0 : m.c[k][s];
-        const uint16_t cb = c ? (uint16_t)((c >> 8) | (c << 8)) : bgb;
+        const uint8_t st = y / 4;
+        const bool gap = (y % 4) == 3 || st >= 5;
+        const uint16_t c = gap ? 0 : m.c[k][st];
+        const uint16_t cb = c ? tpdSwap(c) : bgb;
         uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
-        for (uint8_t x = 0; x < TPD_CW; x++) px[x] = cb;
+        for (uint8_t x = 0; x < TPD_CW; x++) px[x] = (gTpdDots && c && (x & 1)) ? tpdSwap(tpdBlend(c, 0, 90)) : cb;
       }
     }
   }
-  uint16_t xs = TPD_TX, xe = (uint16_t)(TPD_TX + TPD_TW - 1), w = TPD_TW;
-  if (boxOnly) {
-    // Pack the box's columns to the front of the line buffer (each line moves left, never overlaps forward).
-    w = TPD_BOX;
-    for (uint8_t y = 0; y < TPD_CH; y++) memmove(gTpdLine + (uint32_t)y * w, gTpdLine + (uint32_t)y * TPD_TW + TPD_BX0, (size_t)w * 2);
-    xs = (uint16_t)(TPD_TX + TPD_BX0);
-    xe = (uint16_t)(xs + w - 1);
+  uint16_t w = (uint16_t)(xb - xa);
+  if (xa != 0 || xb != TPD_TW) {
+    // Pack the span's columns to the front of the line buffer (each line moves left, never overlaps forward).
+    for (uint8_t y = 0; y < TPD_CH; y++) memmove(gTpdLine + (uint32_t)y * w, gTpdLine + (uint32_t)y * TPD_TW + xa, (size_t)w * 2);
   }
+  const uint16_t xs = (uint16_t)(TPD_TX + xa), xe = (uint16_t)(xs + w - 1);
   const uint16_t y0 = (uint16_t)(TPD_TY + (uint16_t)r * TPD_CH + TPD_YOFF), y1 = (uint16_t)(y0 + TPD_CH - 1);
   const uint8_t ca[4] = {(uint8_t)(xs >> 8), (uint8_t)xs, (uint8_t)(xe >> 8), (uint8_t)xe};
   const uint8_t ra[4] = {(uint8_t)(y0 >> 8), (uint8_t)y0, (uint8_t)(y1 >> 8), (uint8_t)y1};
@@ -710,8 +783,13 @@ static void tpdDrawRow(uint8_t r, bool boxOnly = false) {
   digitalWrite(TP_DISP_CS, HIGH);
   SPI.endTransaction();
 }
+// boxOnly: send just the columns under the oval (the rest of the row is already on the panel).
+static void tpdDrawRow(uint8_t r, bool boxOnly = false) {
+  if (boxOnly) tpdDrawSpan(r, gTpdBX0 - gTpdBX0 % TPD_CW, gTpdBX1);
+  else tpdDrawSpan(r, 0, TPD_TW);
+}
 
-// Sets the centre box's colour (0 = none). draw: repaint just the box now on rows that are
+// Sets the oval's colour (0 = none). draw: repaint just the oval now on rows that are
 // otherwise current; a row that changed anyway is drawn whole by tpdFlush().
 static void tpdBox(uint16_t c, bool draw) {
   if (c == gTpdBox) return;
@@ -723,6 +801,7 @@ static void tpdBox(uint16_t c, bool draw) {
     if (!cur[r]) continue;
     tpdDrawRow(r, true);
     gTpdRowSig[r] = tpdRowHash(r);
+    gTpdRowSigB[r] = tpdRowHashBase(r);
   }
 }
 
@@ -732,8 +811,16 @@ static void tpdFlush() {
   for (uint8_t r = 0; r < TPD_ROWS; r++) {
     const uint32_t h = tpdRowHash(r);
     if (h == gTpdRowSig[r]) continue;
-    tpdDrawRow(r);
+    const uint32_t hb = tpdRowHashBase(r);
+    if (gTpdRowSig[r] && hb == gTpdRowSigB[r] && gTpdMini[r].on) {
+      // Only the mini picture moved (an animated preview): send its cells alone.
+      const uint16_t x0 = (uint16_t)gTpdMini[r].col * TPD_CW;
+      tpdDrawSpan(r, x0, (uint16_t)(x0 + TPD_MINI_N * TPD_CW));
+    } else {
+      tpdDrawRow(r);
+    }
     gTpdRowSig[r] = h;
+    gTpdRowSigB[r] = hb;
   }
   if (!gTpdCornerOk) tpdCornersRest(true);
 }

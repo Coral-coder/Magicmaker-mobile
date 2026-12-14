@@ -1,4 +1,4 @@
-// BLE modem sleep on the Heltec V3 (ESP32-S3): the BT controller turns its PHY / RF off between
+// BLE modem sleep on the Heltec V3 and (2.9) the T-LoRa Pager (both ESP32-S3): the BT controller turns its PHY / RF off between
 // radio events instead of idling with them on (estimated 3-10 mA of the ~35 mA base; unmeasured).
 //
 // Why a link-time wrap: NimBLE-Arduino 1.4.3's NimBLEDevice::init() builds the controller config
@@ -46,7 +46,7 @@
 #define MM_BT_MODEM_SLEEP 1
 #endif
 
-#if MM_HELTEC_V3 && defined(CONFIG_IDF_TARGET_ESP32S3)
+#if (MM_HELTEC_V3 || MM_TPAGER) && defined(CONFIG_IDF_TARGET_ESP32S3)
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -123,7 +123,14 @@ static void btSleepBegin(esp_reset_reason_t reason) {
   }
   const bool crashed = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT ||
                        reason == ESP_RST_WDT;
-  const BtsBoot b = btsBootRule(cfg, noLink, crashed, true);
+#if MM_TPAGER
+  noLink = 0;  // the pager is used without a phone: boots with no link say nothing about its radio
+#endif
+  BtsBoot b = btsBootRule(cfg, noLink, crashed, true);
+#if MM_TPAGER
+  b.noLink = 0;
+  b.counted = false;
+#endif
   if (b.cfg != cfg || b.noLink != noLink) btsStore(b.cfg, b.noLink);
   gBtSleepCfg = b.cfg;
   gBtsBootCounted = b.counted;
