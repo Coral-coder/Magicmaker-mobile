@@ -53,6 +53,7 @@ struct TpSettings {
   bool     interleave;
   uint32_t loopMs;     // TX / wand loop interval
   uint8_t  theme;      // TPD_THEMES index
+  bool     vibe;       // the pager's own motor plays a pattern's buzz
 };
 static TpSettings gTp;
 static Preferences gTpPrefs;
@@ -63,6 +64,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
   gTpPrefsOk = gTpPrefs.begin("mmpager", false);
   gTp.bl = 10; gTp.tmoS = 30; gTp.kbBl = false; gTp.flip = false; gTp.revWheel = true; gTp.sdLog = true;
   gTp.theme = 0;
+  gTp.vibe = true;
   gTp.wakeMs = d.wakeMs; gTp.cmdMs = d.cmdMs; gTp.starMs = d.starMs; gTp.power = d.powerLevel;
   gTp.interleave = d.interleave; gTp.loopMs = loopMs;
   if (gTpPrefsOk) {
@@ -79,6 +81,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
     gTp.interleave = gTpPrefs.getBool("il", gTp.interleave);
     gTp.loopMs = gTpPrefs.getUInt("loop", gTp.loopMs);
     gTp.theme = gTpPrefs.getUChar("theme", gTp.theme);
+    gTp.vibe = gTpPrefs.getBool("vibe", gTp.vibe);
   }
   if (gTp.theme >= TPD_THEME_N) gTp.theme = 0;
   if (gTp.bl < 1 || gTp.bl > 16) gTp.bl = 10;
@@ -95,6 +98,7 @@ static void tpSaveSettings() {
   gTpPrefs.putBool("kbbl", gTp.kbBl);
   gTpPrefs.putBool("flip", gTp.flip);
   gTpPrefs.putBool("rev", gTp.revWheel);
+  gTpPrefs.putBool("vibe", gTp.vibe);
   gTpPrefs.putBool("sd", gTp.sdLog);
   gTpPrefs.putUShort("wake", gTp.wakeMs);
   gTpPrefs.putUShort("cmd", gTp.cmdMs);
@@ -364,6 +368,125 @@ static void tpGlowQueue(const uint8_t* p, uint8_t n) {
 
 static uint8_t tpHexNib(char c) { return (uint8_t)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10); }
 
+// ---- the pager's vibration motor (TI DRV2605 at 0x5A, powered by the expander's DRV_EN) -----------
+// LilyGoLib's pager setup (LilyGo_LoRa_Pager.cpp initDrv, SensorLib HapticDriver_DRV2605 initImpl):
+// ERM motor, open loop. A pattern's buzz plays as the band's own pulses (BandBlocks.buzzPulses in
+// the app: milliseconds and strength 0..255) in real-time playback, strength straight into RTP_INPUT
+// (unsigned). The chip is powered only while a buzz plays.
+static const uint8_t TP_I2C_DRV = 0x5A;
+struct TpPulse { uint16_t ms; uint8_t strength; };
+static TpPulse  gTpVib[90];
+static uint8_t  gTpVibN = 0, gTpVibI = 0;
+static uint32_t gTpVibAt = 0;      // when pulse gTpVibI started
+static bool     gTpVibOn = false;  // the chip is powered and playing
+
+static uint8_t tpBuzzPulses(uint8_t pattern, TpPulse* out, uint8_t cap) {
+  uint8_t n = 0;
+  auto add = [&](uint16_t ms, uint8_t v) { if (n < cap) out[n++] = {ms, v}; };
+  auto taps = [&](const uint16_t* on, uint8_t k, uint16_t gap) {
+    for (uint8_t i = 0; i < k; i++) { if (i) add(gap, 0); add(on[i], 255); }
+  };
+  switch (pattern & 0x0F) {
+    case 1: { static const uint16_t a[] = {85}; taps(a, 1, 0); break; }
+    case 2: { static const uint16_t a[] = {85, 85}; taps(a, 2, 250); break; }
+    case 3: { static const uint16_t a[] = {85, 85, 85}; taps(a, 3, 250); break; }
+    case 4: { static const uint16_t a[] = {85, 200, 300}; taps(a, 3, 100); break; }
+    case 5: { static const uint16_t a[] = {85, 85, 85, 85, 85, 85}; taps(a, 6, 100); break; }
+    case 6: {
+      static const uint16_t s3[] = {85, 85, 85}, l3[] = {170, 170, 170};
+      taps(s3, 3, 85); add(85, 0); taps(l3, 3, 170); add(170, 0); taps(s3, 3, 85);
+      break;
+    }
+    case 7: {  // strength climbs, falls and climbs again in 20 ms steps
+      uint8_t ramp[28];
+      for (uint8_t k = 0; k < 28; k++) { const int v = 1 + k * 245 / 27; ramp[k] = (uint8_t)(v > 246 ? 246 : v); }
+      for (uint8_t k = 0; k < 28; k++) add(20, ramp[k]);
+      for (int k = 27; k >= 0; k--) add(20, ramp[k]);
+      for (uint8_t k = 0; k < 28; k++) add(20, ramp[k]);
+      break;
+    }
+    case 8: {
+      static const uint8_t v[] = {10, 55, 110, 155, 210, 255, 210, 155, 110, 55};
+      for (uint8_t i = 0; i < 10; i++) { if (i) add(35, 0); add(85, v[i]); }
+      break;
+    }
+    case 9: add(150, 255); break;
+    case 10: add(350, 255); break;
+    case 11: add(700, 255); break;
+    default: break;
+  }
+  return n;
+}
+
+static void tpVibStop() {
+  if (!gTpVibOn) { gTpVibN = 0; return; }
+  tpI2cWrite8(TP_I2C_DRV, 0x02, 0x00);  // RTP_INPUT 0
+  tpI2cWrite8(TP_I2C_DRV, 0x01, 0x40);  // MODE: standby
+  if (gTpXOk) tpxOut(TPX_DRV_EN, false);
+  gTpVibOn = false;
+  gTpVibN = 0;
+}
+
+// Powers the chip and sets it up as LilyGoLib does; false when it does not answer.
+static bool tpVibChipOn() {
+  if (!gTpXOk) return false;
+  tpxOut(TPX_DRV_EN, true);
+  delay(2);  // the DRV2605 takes I2C 250 us after EN goes high
+  const int st = tpI2cRead8(TP_I2C_DRV, 0x00);
+  const int id = st < 0 ? -1 : (st >> 5);
+  if (id != 3 && id != 4 && id != 5 && id != 6 && id != 7) { tpxOut(TPX_DRV_EN, false); return false; }
+  tpI2cWrite8(TP_I2C_DRV, 0x01, 0x00);  // MODE: internal trigger, out of standby
+  tpI2cWrite8(TP_I2C_DRV, 0x02, 0x00);  // RTP_INPUT
+  tpI2cWrite8(TP_I2C_DRV, 0x0D, 0x00);  // overdrive time offset
+  tpI2cWrite8(TP_I2C_DRV, 0x0E, 0x00);  // sustain +
+  tpI2cWrite8(TP_I2C_DRV, 0x0F, 0x00);  // sustain -
+  tpI2cWrite8(TP_I2C_DRV, 0x10, 0x00);  // brake
+  tpI2cWrite8(TP_I2C_DRV, 0x13, 0x64);  // audio max
+  const int fb = tpI2cRead8(TP_I2C_DRV, 0x1A);
+  if (fb >= 0) tpI2cWrite8(TP_I2C_DRV, 0x1A, (uint8_t)(fb & 0x7F));  // FEEDBACK: ERM
+  const int c3 = tpI2cRead8(TP_I2C_DRV, 0x1D);
+  if (c3 >= 0) tpI2cWrite8(TP_I2C_DRV, 0x1D, (uint8_t)(c3 | 0x20 | 0x08));  // CONTROL3: ERM open loop, RTP unsigned
+  tpI2cWrite8(TP_I2C_DRV, 0x03, 0x01);  // LIBRARY 1 (ERM), as LilyGoLib selects
+  tpI2cWrite8(TP_I2C_DRV, 0x01, 0x05);  // MODE: real-time playback
+  return true;
+}
+
+// The buzz at the end of a band pattern's program (B1..BB), if any and if the setting is on.
+static void tpVibStartPacket(const uint8_t* p, uint8_t n, uint32_t now) {
+  if (!gTp.vibe) return;
+  const uint8_t* body = nullptr;
+  uint8_t bodyLen = 0;
+  if (!bandE9Body(p, n, &body, &bodyLen) || bodyLen < 3) return;
+  const uint8_t last = body[bodyLen - 1];
+  if (last < 0xB1 || last > 0xBB) return;
+  const uint8_t k = tpBuzzPulses(last & 0x0F, gTpVib, (uint8_t)(sizeof(gTpVib) / sizeof(gTpVib[0])));
+  if (!k) return;
+  if (!gTpVibOn && !tpVibChipOn()) return;
+  gTpVibOn = true;
+  gTpVibN = k;
+  gTpVibI = 0;
+  gTpVibAt = now;
+  tpI2cWrite8(TP_I2C_DRV, 0x02, gTpVib[0].strength);
+}
+
+static void tpVibService(uint32_t now) {
+  if (!gTpVibOn) return;
+  bool changed = false;
+  while (gTpVibI < gTpVibN && now - gTpVibAt >= gTpVib[gTpVibI].ms) {
+    gTpVibAt += gTpVib[gTpVibI].ms;
+    gTpVibI++;
+    changed = true;
+  }
+  if (gTpVibI >= gTpVibN) { tpVibStop(); return; }
+  if (changed) tpI2cWrite8(TP_I2C_DRV, 0x02, gTpVib[gTpVibI].strength);
+}
+
+static uint32_t tpVibNextMs(uint32_t now) {
+  if (!gTpVibOn || gTpVibI >= gTpVibN) return 0xFFFFFFFFu;
+  const uint32_t since = now - gTpVibAt, d = gTpVib[gTpVibI].ms;
+  return since >= d ? 0 : d - since;
+}
+
 static void tpGlowStart(uint32_t now) {
   const uint8_t n = gTpGlowPendLen;
   gTpGlowPendLen = 0;
@@ -380,6 +503,7 @@ static void tpGlowStart(uint32_t now) {
     gTpGlowWandMs = gEngine.set.starMs ? gEngine.set.starMs : 1000;
   } else if (bandE9Body(p, n, &body, &bodyLen) && bodyLen > 0 && mb::render(body, bodyLen, &gTpGlowTl)) {
     gTpGlowWand = false;
+    tpVibStartPacket(p, n, now);  // the band plays this program: its buzz on the pager's motor
   } else {
     return;
   }
@@ -1115,6 +1239,7 @@ static void tpUpdPause() {
   gTpUpdAt = millis();
   gTpUpdWhy = nullptr;
   if (tpNfcOn()) tpNfcStop();
+  tpVibStop();
   gTpGlowOn = false;
   gTpGlowPendLen = 0;
   gTpdCornerOk = false;  // the frame back to the theme's colour
@@ -1326,7 +1451,7 @@ static void tpDrawDevices() {
 }
 
 // SETTINGS rows
-enum : uint8_t { ST_THEME = 0, ST_BL, ST_TMO, ST_KBBL, ST_FLIP, ST_REV, ST_SCAN, ST_SD, ST_WAKE, ST_CMD, ST_STAR,
+enum : uint8_t { ST_THEME = 0, ST_BL, ST_TMO, ST_KBBL, ST_FLIP, ST_REV, ST_VIBE, ST_SCAN, ST_SD, ST_WAKE, ST_CMD, ST_STAR,
                  ST_PWR, ST_IL, ST_LOOP, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
   static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
@@ -1340,6 +1465,7 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
     case ST_KBBL: snprintf(b, n, "KEY LIGHT       %s", gTp.kbBl ? "ON" : "OFF"); break;
     case ST_FLIP: snprintf(b, n, "FLIP SCREEN     %s", gTp.flip ? "ON" : "OFF"); break;
     case ST_REV: snprintf(b, n, "REVERSE WHEEL   %s", gTp.revWheel ? "ON" : "OFF"); break;
+    case ST_VIBE: snprintf(b, n, "VIBRATION       %s", gTp.vibe ? "ON" : "OFF"); break;
     case ST_SCAN: snprintf(b, n, "HUB SCANNER     %s", hubScanEnabled() ? "ON" : "OFF"); break;
     case ST_SD: snprintf(b, n, "SD LOG          %s", gTp.sdLog ? "ON" : "OFF"); break;
     case ST_WAKE: snprintf(b, n, "WAKE PING       %u MS", gEngine.set.wakeMs); break;
@@ -1564,6 +1690,7 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
     case ST_KBBL: gTp.kbBl = !gTp.kbBl; digitalWrite(TP_KB_BL, gTp.kbBl ? HIGH : LOW); break;
     case ST_FLIP: gTp.flip = !gTp.flip; tpdSetFlip(gTp.flip); break;
     case ST_REV: gTp.revWheel = !gTp.revWheel; break;
+    case ST_VIBE: gTp.vibe = !gTp.vibe; if (!gTp.vibe) tpVibStop(); break;
     case ST_SCAN: tpSetHubScan(!hubScanEnabled()); break;
     case ST_SD: gTp.sdLog = !gTp.sdLog; sdlSetEnabled(gTp.sdLog, now); break;
     case ST_IL:
@@ -1949,6 +2076,7 @@ static bool tpLoop(uint32_t now) {
   tpKeyHoldService(now);
   tpWifiService(now);
   tpGlowService(now, gTpLit);
+  tpVibService(now);
   tpValidService(now);
 
   if (gTpOffArmed && now - gTpOffArmedAt >= 5000) { gTpOffArmed = false; gTpDirty = true; }
@@ -2006,6 +2134,7 @@ static uint32_t tpNextMs(uint32_t now) {
     if (left < d) d = left;
   }
   if ((gTpGlowOn || gTpGlowPendLen) && gTpLit && d > 15) d = 15;
+  { const uint32_t v = tpVibNextMs(now); if (v < d) d = v; }
   if (gTpWifiOn && d > 10) d = 10;
   return d;
 }
@@ -2015,6 +2144,7 @@ static void tpBeforeOff() {
   gTpTrace.stage = TPS_OK;  // turning off or restarting on purpose is not a stopped start
   tpMarkValid();            // a deliberate off or restart keeps a new image (see verifyRollbackLater)
   tpWifiStop();
+  tpVibStop();
   sdlFlush(millis(), true);
   if (gTpSaveAt) { gTpSaveAt = 0; tpSaveSettings(); }
 }
