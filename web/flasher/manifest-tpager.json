@@ -7,7 +7,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "magicmaker-tpager.bin?v=711577536348",
+          "path": "magicmaker-tpager.bin?v=a6c4018d9b71",
           "offset": 0
         }
       ]
