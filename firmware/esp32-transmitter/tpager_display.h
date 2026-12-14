@@ -284,6 +284,7 @@ static void tpdWake() {
 #include "tpager_boot_image.h"
 
 static const char* gTpdBootVer = "";
+static const char* gTpdLoadTitle = "MAGIC MAKER";  // the big words over the picture
 static uint8_t gTpdBootPct = 0;         // the bar, 0..100
 static const uint8_t TPD_BOOT_K = 5;    // title scale (30 px per character)
 static const uint16_t TPD_BOOT_TY = 158, TPD_BOOT_BAR = 5;
@@ -337,8 +338,8 @@ static inline uint16_t tpdSwap(uint16_t c) { return (uint16_t)((c >> 8) | (c << 
 // Rows y0..y1-1 of the boot image, with what sits over them, sent to the panel.
 static void tpdBootRows(uint16_t y0, uint16_t y1) {
   if (!gTpdOk || !gTpdLine || !gTpdAwake) return;
-  static const char kTitle[] = "MAGIC MAKER";
-  const int tn = (int)sizeof(kTitle) - 1;
+  const char* kTitle = gTpdLoadTitle;
+  const int tn = (int)strlen(kTitle);
   const int tx = (TPD_W - (tn * 6 * TPD_BOOT_K - TPD_BOOT_K)) / 2;
   const int vn = (int)strlen(gTpdBootVer), vx = TPD_W - vn * 12 - 8, vy = 6;
   const uint16_t fill = tpdSwap(gTpdAccent), shade = tpdSwap(gTpdAccentDim), ink = tpdSwap(gTpdTextC);
@@ -373,18 +374,119 @@ static void tpdBootRows(uint16_t y0, uint16_t y1) {
   }
 }
 
-// setup(): the boot image up, text flushes held until tpdBootEnd().
-static void tpdBootImage(const char* ver) {
+// Start-up's loading screen (the loader below).
+static void tpdLoadStart(const char* title, const char* corner);
+static void tpdLoadProgress(uint8_t pct);
+static void tpdLoadEnd();
+static void tpdBootImage(const char* ver) { tpdLoadStart("MAGIC MAKER", ver); }
+static void tpdBootBar(uint8_t pct) { tpdLoadProgress(pct); }
+static void tpdBootEnd() { tpdLoadEnd(); }
+
+// ---- loading screen: the boot picture with a wand of stars sweeping across it -------------------
+// tpdLoadStart(title, corner) puts it up (text flushes held), tpdLoadProgress(pct) moves the bar,
+// tpdLoadTick(now) animates (call it often; it draws at most every TPD_LOAD_FRAME_MS) and
+// tpdLoadEnd() takes it down. Start-up uses it through tpdBootImage/Bar/End; anything slow later
+// (loading from SD) can put it up the same way with its own title.
+static const uint8_t TPD_STAR_N = 40, TPD_STAR_R = 4;  // stars in flight; sprite radius (9 x 9 px)
+static const uint32_t TPD_LOAD_FRAME_MS = 30, TPD_SWEEP_MS = 2200;
+struct TpdStar { float x, y, vx, vy; uint32_t born; uint16_t life; uint8_t kind; bool on; };
+static TpdStar gTpdStar[TPD_STAR_N];
+struct TpdSprite { int16_t x, y; uint8_t size; uint16_t c; };
+static TpdSprite gTpdSpr[TPD_STAR_N + 1], gTpdSprOld[TPD_STAR_N + 1];
+static uint8_t gTpdSprN = 0, gTpdSprOldN = 0;
+static uint32_t gTpdLoadAt = 0, gTpdLoadDrawAt = 0, gTpdRand = 0x2545F491u;
+
+static uint32_t tpdRand() { gTpdRand ^= gTpdRand << 13; gTpdRand ^= gTpdRand >> 17; gTpdRand ^= gTpdRand << 5; return gTpdRand; }
+static float tpdRandF(float a, float b) { return a + (b - a) * (float)(tpdRand() & 0xFFFF) / 65535.0f; }
+
+// The loading screen's own pixel (picture, title, corner text, bar) at (x, y), big-endian.
+static uint16_t tpdLoadPixel(int x, int y) {
+  if (x < 0 || y < 0 || x >= TPD_W || y >= TPD_H) return 0;
+  const uint16_t barY = (uint16_t)(TPD_H - TPD_BOOT_BAR);
+  if (y >= barY) {
+    const int barX = (int)((uint32_t)TPD_W * gTpdBootPct / 100);
+    return y == barY ? 0x0000 : (x < barX ? tpdSwap(gTpdAccent) : tpdSwap(0x2104));
+  }
+  uint16_t px = pgm_read_word(&TP_BOOT_IMG[(uint32_t)y * TP_BOOT_IMG_W + x]);
+  const int tn = (int)strlen(gTpdLoadTitle);
+  const int tx = (TPD_W - (tn * 6 * TPD_BOOT_K - TPD_BOOT_K)) / 2;
+  if (y + 4 >= TPD_BOOT_TY && y < TPD_BOOT_TY + VFD5X7_H * TPD_BOOT_K + 6) {
+    const uint8_t h = tpdTextHit(gTpdLoadTitle, tn, tx, TPD_BOOT_TY, TPD_BOOT_K, 3, 2, x, y);
+    if (h) px = h == 3 ? tpdSwap(gTpdAccent) : (h == 2 ? tpdSwap(gTpdAccentDim) : 0x0000);
+  }
+  const int vn = (int)strlen(gTpdBootVer), vx = TPD_W - vn * 12 - 8, vy = 6;
+  if (vn && y + 2 >= vy && y < vy + VFD5X7_H * 2 + 2 && x + 2 >= vx) {
+    const uint8_t h = tpdTextHit(gTpdBootVer, vn, vx, vy, 2, 0, 1, x, y);
+    if (h) px = h == 3 ? tpdSwap(gTpdTextC) : 0x0000;
+  }
+  return px;
+}
+
+// a over b (both normal RGB565), alpha 0..256.
+static uint16_t tpdMix(uint16_t a, uint16_t b, uint16_t al) {
+  const uint16_t ia = (uint16_t)(256 - al);
+  const uint16_t r = (uint16_t)((((a >> 11) & 31) * al + ((b >> 11) & 31) * ia) >> 8);
+  const uint16_t g = (uint16_t)((((a >> 5) & 63) * al + ((b >> 5) & 63) * ia) >> 8);
+  const uint16_t bl = (uint16_t)(((a & 31) * al + (b & 31) * ia) >> 8);
+  return (uint16_t)(r << 11 | g << 5 | bl);
+}
+
+// A star sprite's light at offset (dx, dy) from its centre: 0..256.
+static uint16_t tpdStarAlpha(const TpdSprite& s, int dx, int dy) {
+  const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+  if (ax == 0 && ay == 0) return 256;
+  if (ay == 0 || ax == 0) {  // the four long arms
+    const int k = ax + ay;
+    return k <= s.size ? (uint16_t)(256 - 256 * k / (s.size + 1)) : 0;
+  }
+  if (ax == 1 && ay == 1 && s.size >= 2) return s.size >= 4 ? 200 : 110;  // the short diagonals
+  if (ax == 2 && ay == 2 && s.size >= 4) return 60;
+  return 0;
+}
+
+// One 9 x 9 cell around (cx, cy): the screen under it plus every new star that touches it.
+static void tpdLoadCell(int cx, int cy) {
+  const int R = TPD_STAR_R, W = 2 * R + 1;
+  int x0 = cx - R, y0 = cy - R;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x0 > TPD_W - W) x0 = TPD_W - W;
+  if (y0 > TPD_H - W) y0 = TPD_H - W;
+  uint8_t hit[TPD_STAR_N + 1], hn = 0;
+  for (uint8_t i = 0; i < gTpdSprN; i++) {
+    const TpdSprite& s = gTpdSpr[i];
+    if (s.x + R >= x0 && s.x - R < x0 + W && s.y + R >= y0 && s.y - R < y0 + W) hit[hn++] = i;
+  }
+  for (int y = 0; y < W; y++)
+    for (int x = 0; x < W; x++) {
+      uint16_t px = tpdLoadPixel(x0 + x, y0 + y);
+      for (uint8_t h = 0; h < hn; h++) {
+        const TpdSprite& s = gTpdSpr[hit[h]];
+        const uint16_t al = tpdStarAlpha(s, x0 + x - s.x, y0 + y - s.y);
+        if (al) px = tpdSwap(tpdMix(s.c, tpdSwap(px), al));
+      }
+      gTpdLine[y * W + x] = px;
+    }
+  tpdSendRect((uint16_t)x0, (uint16_t)y0, (uint16_t)W, (uint16_t)W);
+}
+
+static void tpdLoadStart(const char* title, const char* corner) {
   if (!gTpdOk || !gTpdLine) return;
-  gTpdBootVer = ver ? ver : "";
+  gTpdLoadTitle = title && *title ? title : "MAGIC MAKER";
+  gTpdBootVer = corner ? corner : "";
   gTpdBootPct = 0;
   gTpdHold = true;
   gTpdCornerOk = false;
+  memset(gTpdStar, 0, sizeof(gTpdStar));
+  gTpdSprN = gTpdSprOldN = 0;
+  gTpdLoadAt = millis();
+  gTpdLoadDrawAt = 0;
+  gTpdRand ^= gTpdLoadAt * 2654435761u;
+  if (!gTpdRand) gTpdRand = 0x2545F491u;
   tpdBootRows(0, TPD_H);
 }
 
-// The start-up bar (percent of setup done); only the bar's rows are sent.
-static void tpdBootBar(uint8_t pct) {
+static void tpdLoadProgress(uint8_t pct) {
   if (!gTpdHold) return;
   if (pct > 100) pct = 100;
   if (pct == gTpdBootPct) return;
@@ -392,10 +494,80 @@ static void tpdBootBar(uint8_t pct) {
   tpdBootRows((uint16_t)(TPD_H - TPD_BOOT_BAR), TPD_H);
 }
 
-// The boot image goes: the theme's background, every text row drawn again at the next flush.
-static void tpdBootEnd() {
+// The wand: a bright star on a wave left to right every TPD_SWEEP_MS, dropping sparkles that
+// drift down, twinkle and fade.
+static void tpdLoadTick(uint32_t now) {
+  if (!gTpdHold || !gTpdOk || !gTpdAwake || !gTpdLine) return;
+  if (gTpdLoadDrawAt && now - gTpdLoadDrawAt < TPD_LOAD_FRAME_MS) return;
+  const float dt = gTpdLoadDrawAt ? (float)(now - gTpdLoadDrawAt) / TPD_LOAD_FRAME_MS : 1.0f;
+  gTpdLoadDrawAt = now;
+  const uint32_t t = now - gTpdLoadAt;
+  const uint32_t sweep = t / TPD_SWEEP_MS;
+  const float u = (float)(t % TPD_SWEEP_MS) / TPD_SWEEP_MS;  // 0..1 across
+  const float hx = -20.0f + u * (TPD_W + 40);
+  const float wave = (sweep & 1) ? -1.0f : 1.0f;
+  const float hy = 80.0f + wave * 42.0f * sinf(u * 2.0f * 3.14159265f) - 18.0f * sinf(u * 3.14159265f);
+  // sparkles from the wand
+  for (uint8_t n = 0; n < 2; n++) {
+    for (uint8_t i = 0; i < TPD_STAR_N; i++) {
+      TpdStar& s = gTpdStar[i];
+      if (s.on) continue;
+      s.on = true;
+      s.x = hx + tpdRandF(-6, 6);
+      s.y = hy + tpdRandF(-6, 6);
+      s.vx = tpdRandF(-0.6f, 0.2f);
+      s.vy = tpdRandF(0.1f, 0.9f);
+      s.born = now;
+      s.life = (uint16_t)(450 + (tpdRand() % 650));
+      s.kind = (uint8_t)(tpdRand() % 3);
+      break;
+    }
+  }
+  // this frame's sprites
+  memcpy(gTpdSprOld, gTpdSpr, sizeof(gTpdSpr));
+  gTpdSprOldN = gTpdSprN;
+  gTpdSprN = 0;
+  static const uint16_t kTint[3] = {0xFFFF, 0xFF33, 0xC67F};  // white, pale gold, pale blue
+  for (uint8_t i = 0; i < TPD_STAR_N; i++) {
+    TpdStar& s = gTpdStar[i];
+    if (!s.on) continue;
+    const uint32_t age = now - s.born;
+    if (age >= s.life) { s.on = false; continue; }
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 0.02f * dt;
+    const float k = (float)age / s.life;                 // 0..1
+    int size = (int)(3.4f * sinf(k * 3.14159265f));      // grows then shrinks
+    if ((tpdRand() & 7) == 0) size += 1;                 // twinkle
+    if (size < 1) continue;
+    if (size > 3) size = 3;
+    TpdSprite& p = gTpdSpr[gTpdSprN++];
+    p.x = (int16_t)s.x;
+    p.y = (int16_t)s.y;
+    p.size = (uint8_t)size;
+    p.c = kTint[s.kind];
+  }
+  if (hx > -TPD_STAR_R && hx < TPD_W + TPD_STAR_R) {
+    TpdSprite& p = gTpdSpr[gTpdSprN++];
+    p.x = (int16_t)hx;
+    p.y = (int16_t)hy;
+    p.size = (uint8_t)((t / 90) % 3 == 0 ? 4 : 3);
+    p.c = 0xFFFF;
+  }
+  // put back where stars were, then draw where they are
+  for (uint8_t i = 0; i < gTpdSprOldN; i++) {
+    const TpdSprite& o = gTpdSprOld[i];
+    bool same = false;
+    for (uint8_t j = 0; j < gTpdSprN && !same; j++) same = gTpdSpr[j].x == o.x && gTpdSpr[j].y == o.y;
+    if (!same) tpdLoadCell(o.x, o.y);
+  }
+  for (uint8_t i = 0; i < gTpdSprN; i++) tpdLoadCell(gTpdSpr[i].x, gTpdSpr[i].y);
+}
+
+static void tpdLoadEnd() {
   if (!gTpdHold) return;
   gTpdHold = false;
+  gTpdSprN = gTpdSprOldN = 0;
   if (gTpdOk && gTpdAwake) tpdFillBand(0, TPD_H, gTpdBg);
   gTpdCornerOk = false;
   tpdInvalidate();
