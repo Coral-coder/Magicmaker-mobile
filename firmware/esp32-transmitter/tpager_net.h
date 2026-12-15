@@ -25,6 +25,7 @@
 #include <HTTPClient.h>
 #include <MD5Builder.h>
 #include <time.h>
+#include <sys/time.h>
 #include "tpager_roots.h"
 
 static void tpGo(uint8_t page);  // below
@@ -279,7 +280,9 @@ static bool netParse(const String& js, NetUpd* u, char* app, size_t appCap) {
   return u->size > 0x10000 && strstr(app, "..") == nullptr;
 }
 
-static bool netHttpGet(const char* url) {
+// >0: the HTTP status. 0: begin() failed. <0: an HTTPClient connect/TLS error (for example the
+// clock is not set, so the certificate reads as not yet valid: the read needs a synced clock).
+static int netHttpGet(const char* url) {
   if (!gNetCli) {
     gNetCli = new WiFiClientSecure();
     gNetCli->setCACert(TP_NET_ROOTS);
@@ -288,13 +291,81 @@ static bool netHttpGet(const char* url) {
   if (!gNetHttp) gNetHttp = new HTTPClient();
   gNetHttp->setTimeout(10000);
   gNetHttp->setReuse(false);
-  if (!gNetHttp->begin(*gNetCli, url)) return false;
-  return gNetHttp->GET() == 200;
+  gNetHttp->setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // a direct 200 today; follow if that changes
+  if (!gNetHttp->begin(*gNetCli, url)) return 0;
+  return gNetHttp->GET();
+}
+
+// Some Wi-Fi networks block NTP (UDP 123), so SNTP never answers and the clock stays near 1970. The
+// TLS check then rejects GitHub's certificate as not yet valid and the release never reads. As a
+// fallback, take the wall clock from GitHub's HTTP Date header (port 80: the redirect to HTTPS
+// still carries Date), which gets through where NTP does not. The header is only read, never
+// followed.
+static time_t netTimegm(const struct tm* t) {
+  static const int md[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+  const int y = t->tm_year + 1900;
+  long days = (long)(y - 1970) * 365 + (y - 1969) / 4 - (y - 1901) / 100 + (y - 1601) / 400;
+  days += md[t->tm_mon] + (t->tm_mday - 1);
+  if (t->tm_mon >= 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) days++;
+  return (time_t)days * 86400 + (time_t)t->tm_hour * 3600 + t->tm_min * 60 + t->tm_sec;
+}
+
+// Parses an RFC 7231 IMF-fixdate: "Tue, 15 Dec 2026 00:35:43 GMT".
+static bool netHttpDate(const char* s, struct tm* out) {
+  const char* c = strchr(s, ' ');  // skip the weekday and its comma
+  if (!c) return false;
+  c++;
+  char mon[4] = {0};
+  int d = 0, y = 0, hh = 0, mm = 0, ss = 0;
+  if (sscanf(c, "%d %3s %d %d:%d:%d", &d, mon, &y, &hh, &mm, &ss) != 6) return false;
+  const char* M = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const char* p = strstr(M, mon);
+  if (!p) return false;
+  memset(out, 0, sizeof(*out));
+  out->tm_mday = d;
+  out->tm_mon = (int)((p - M) / 3);
+  out->tm_year = y - 1900;
+  out->tm_hour = hh;
+  out->tm_min = mm;
+  out->tm_sec = ss;
+  return y >= 2024 && d >= 1 && d <= 31;
+}
+
+static bool netClockFromHttp() {
+  WiFiClient cli;  // plain HTTP; only the Date header is used, so no certificate
+  HTTPClient http;
+  http.setTimeout(6000);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);  // keep the 301; its Date header is what we want
+  if (!http.begin(cli, "http://raw.githubusercontent.com/")) return false;
+  const char* want[] = {"Date"};
+  http.collectHeaders(want, 1);
+  const int code = http.GET();
+  if (code <= 0) { http.end(); return false; }
+  const String date = http.header("Date");
+  http.end();
+  struct tm tmv;
+  if (date.length() < 20 || !netHttpDate(date.c_str(), &tmv)) return false;
+  const time_t t = netTimegm(&tmv);
+  if (t < 1700000000) return false;
+  struct timeval tv;
+  tv.tv_sec = t;
+  tv.tv_usec = 0;
+  settimeofday(&tv, nullptr);
+  return true;
 }
 
 static void netCheck(uint32_t now) {
   netNote("READING THE RELEASE");
-  if (!netHttpGet(NET_JSON_URL)) { netNote("RELEASE NOT READ"); netStop(now, false); return; }
+  const int code = netHttpGet(NET_JSON_URL);
+  if (code != 200) {
+    char b[24];
+    if (code > 0) snprintf(b, sizeof(b), "RELEASE HTTP %d", code);
+    else snprintf(b, sizeof(b), "RELEASE NOT READ");
+    netNote(b);
+    netStop(now, false);
+    return;
+  }
   const String js = gNetHttp->getString();
   gNetHttp->end();
   char app[48];
@@ -321,7 +392,7 @@ static void netCheck(uint32_t now) {
   char url[160], tmp[48];
   snprintf(url, sizeof(url), "%s%s", NET_BIN_BASE, app);
   netPaths(u.ver, nullptr, nullptr, tmp);
-  if (!netHttpGet(url)) { netNote("DOWNLOAD REFUSED"); netStop(now, false); return; }
+  if (netHttpGet(url) != 200) { netNote("DOWNLOAD REFUSED"); netStop(now, false); return; }
   gNetFile = SD.open(tmp, FILE_WRITE);
   if (!gNetFile) { netNote("SD WRITE FAILED"); netStop(now, false); return; }
   gNetGet = u;
@@ -430,7 +501,14 @@ static void netService(uint32_t now) {
       }
       break;
     case NET_TIME:
-      if (time(nullptr) > 1700000000 || now - gNetAt >= NET_TIME_MS) netCheck(now);
+      if (time(nullptr) > 1700000000) {
+        netCheck(now);
+      } else if (now - gNetAt >= NET_TIME_MS) {
+        // SNTP did not answer (some networks block UDP 123): set the clock from an HTTP Date header
+        // so the certificate check has a time. Without a clock the read fails as RELEASE NOT READ.
+        if (netClockFromHttp()) netCheck(now);
+        else { netNote("CLOCK NOT SET"); netStop(now, false); }
+      }
       break;
     case NET_DL: netDownloadStep(now); break;
     default: netStop(now, false); break;

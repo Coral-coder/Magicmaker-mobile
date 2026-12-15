@@ -625,12 +625,31 @@ static uint32_t ledNextMs(uint32_t now, int linked) {
 // keeps it stopped while updateBusy()), and the sync hub's flash work already waits on the gate.
 // The pager also stops its NFC reader, edge glow and SD log, and shows the update screen.
 // Commands from the app that would start a job are dropped until the update ends.
+// Connection parameters. An idle link is relaxed to save battery (30-50 ms, latency 2, 4 s
+// supervision). A firmware update needs the opposite: the tightest interval and no latency so the
+// stream runs fast, and a longer supervision window so the link rides out a flash write instead of
+// dropping. iOS clamps these to its own limits (>= 15 ms, <= 6 s), so they are a request.
+static const uint16_t CONN_IDLE_MIN = 24, CONN_IDLE_MAX = 40, CONN_IDLE_LAT = 2, CONN_IDLE_SUP = 400;
+static const uint16_t CONN_OTA_MIN  = 12, CONN_OTA_MAX  = 24, CONN_OTA_LAT  = 0, CONN_OTA_SUP  = 600;
+
+static void connParamsAll(uint16_t minI, uint16_t maxI, uint16_t lat, uint16_t sup) {
+  if (!gServer) return;
+  uint16_t handles[MAX_LINKS];
+  uint8_t n;
+  portENTER_CRITICAL(&gSnapMux);
+  n = gLinkCount;
+  memcpy(handles, gLinkHandles, sizeof(handles));
+  portEXIT_CRITICAL(&gSnapMux);
+  for (uint8_t i = 0; i < n; i++) gServer->updateConnParams(handles[i], minI, maxI, lat, sup);
+}
+
 static bool gUpdPaused = false;
 static void updatePause() {
   gUpdPaused = true;
   gEngine.halt();
   advManage(millis(), gLinked);
   hsRadioStop();
+  connParamsAll(CONN_OTA_MIN, CONN_OTA_MAX, CONN_OTA_LAT, CONN_OTA_SUP);  // a fast link for the transfer
 #if MM_TPAGER
   tpUpdPause();
 #endif
@@ -692,7 +711,12 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     // Ask for a relaxed connection interval to cut idle wakeups (battery). Unchanged in 1.5 on
     // purpose (docs/POWER_V3.md C2): iOS may run its own parameters, and a request it accepts
     // could add latency to the first tap after idle. STATUS "conn" shows what was negotiated.
-    s->updateConnParams(desc->conn_handle, 24, 40, 2, 400);  // 30–50 ms, latency 2, 4 s sup.
+    // A fresh link during an update gets the fast update parameters; otherwise the relaxed idle
+    // ones. This keeps a link that drops and comes back mid-update from falling back to slow.
+    if (updateBusy())
+      s->updateConnParams(desc->conn_handle, CONN_OTA_MIN, CONN_OTA_MAX, CONN_OTA_LAT, CONN_OTA_SUP);
+    else
+      s->updateConnParams(desc->conn_handle, CONN_IDLE_MIN, CONN_IDLE_MAX, CONN_IDLE_LAT, CONN_IDLE_SUP);
     gRadio.pushEvent(HUB_EV_CONNECT, desc->conn_handle, 23, nullptr, 0);  // MTU 23 until exchanged
     wakeLoop();
   }
@@ -1133,8 +1157,9 @@ void loop() {
   }
   if (updateBusy()) {  // a firmware update: everything else stops once, as it starts
     if (!gUpdPaused) updatePause();
-  } else {
+  } else if (gUpdPaused) {  // the update ended (aborted/failed): relax the link again
     gUpdPaused = false;
+    connParamsAll(CONN_IDLE_MIN, CONN_IDLE_MAX, CONN_IDLE_LAT, CONN_IDLE_SUP);
   }
   // A phone left: advertise fast again for a while so it (or another) relinks quickly.
   const uint32_t disconnects = gDisconnects;
