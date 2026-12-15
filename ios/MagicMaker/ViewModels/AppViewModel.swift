@@ -208,10 +208,13 @@ final class AppViewModel: ObservableObject {
         scan.onWandColorHeard = { [weak self] index in
             self?.noteWandColor(index)
         }
-        // A firmware transfer has the radio to itself (the local scan pauses) and keeps the
-        // screen on through the TX engine's idle-timer hold.
-        firmware.onBusyChanged = { [weak self] _ in
-            self?.syncBleListenModes()
+        // A firmware transfer has the radio to itself (the local scan pauses, the other link is
+        // held down, and relay discovery stops) and keeps the screen on through the TX engine's
+        // idle-timer hold.
+        firmware.onBusyChanged = { [weak self] busy in
+            guard let self else { return }
+            self.ble.bleCentral.setFirmwareExclusive(busy)
+            self.syncBleListenModes()
         }
         tx.screenHoldWanted = { [weak self] in
             self?.firmware.holdsScreen ?? false

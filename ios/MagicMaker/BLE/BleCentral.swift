@@ -57,6 +57,11 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     /// running, keeps delivering every advert for as long as the app stays alive.
     var keepFullScanInBackground = false
 
+    /// While a firmware update runs, the update link (espGatt) has the radio to itself: the
+    /// Disney scan and relay discovery stay off, the heal timer leaves the other link alone, and
+    /// only the update link is re-established after a drop, without a broad scan.
+    private(set) var firmwareBusy = false
+
     override init() {
         super.init()
         espGatt.scanCoordinator = self
@@ -86,6 +91,11 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.onRelayLinkDown?(kind)
+            if self.firmwareBusy {
+                // During an update only the update link comes back, and without a broad scan.
+                if kind == .esp32, let central = self.central { self.healOtaLinkExclusively(central) }
+                return
+            }
             self.startRelayDiscovery()
         }
     }
@@ -95,6 +105,50 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         espGatt.isLinkInProgress || androidGatt.isLinkInProgress
     }
 
+    /// Called when a firmware update starts (true) or ends (false). While it runs, the radio is
+    /// the update link's alone: the Disney scan and relay discovery stop, the other link is held
+    /// down, and only the update link is re-established after a drop (no broad scan). When it
+    /// ends, the other link and normal discovery come back.
+    func setFirmwareExclusive(_ busy: Bool) {
+        guard busy != firmwareBusy else { return }
+        firmwareBusy = busy
+        guard let central, central.state == .poweredOn else { return }
+        if busy {
+            // Hold the non-update link down and free the radio. firmwareBusy is already true, so
+            // stopScan's own startRelayDiscovery tail is a no-op here.
+            androidGatt.pauseForFirmware(central: central)
+            stopScan()
+            stopRelayDiscovery()
+            // Bring the update link back at once if the pause dropped it.
+            healOtaLinkExclusively(central)
+        } else {
+            androidGatt.resumeAfterFirmware()
+            espBackoff.reset()
+            androidBackoff.reset()
+            startRelayDiscovery()
+            healRelayLinks()
+        }
+    }
+
+    /// Re-establish only the update link (espGatt) after a drop, without a broad scan: reuse the
+    /// held or system connection if it is still there, else a brief service-filtered scan (no
+    /// duplicates). The other link stays down (pausedForFirmware), so an advert for it is ignored.
+    private func healOtaLinkExclusively(_ central: CBCentralManager) {
+        guard RelayMode.load().usesBleLinks else { return }
+        if espGatt.isCommandReady || espGatt.isReady { return }
+        if espGatt.isLinkInProgress && !espGatt.isLinkStuck { return }
+        if espGatt.isLinkStuck { espGatt.resetForRetry(central: central) }
+        if espGatt.ensureLink(central: central) { return }
+        // The peripheral handle was cleared on the drop: find the pager again with a narrow,
+        // duplicates-off scan. handleDiscovery links it and stops the scan.
+        guard !isScanning, !isRelayScanning, !espGatt.isLinkInProgress else { return }
+        central.scanForPeripherals(
+            withServices: [AndroidRelayGattClient.serviceUUID],
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+        )
+        isRelayScanning = true
+    }
+
     /// Runs every 3 s from the moment Bluetooth is first used: a link that is down is looked for
     /// again without anyone tapping Retry. Discovery itself runs all the time (the relay scan, or
     /// the Disney scan, which also sees relay adverts), so a relay that comes back links at once;
@@ -102,6 +156,7 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     private func healRelayLinks() {
         guard let central, central.state == .poweredOn else { return }
         guard RelayMode.load().usesBleLinks else { return }
+        if firmwareBusy { healOtaLinkExclusively(central); return }
         let now: Int64 = RecentTx.nowMs()
         var missing: Bool = false
         var retry: Bool = false
@@ -188,6 +243,13 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     }
 
     func resumeScanAfterRelayConnect(restartDisneyScan: Bool) {
+        // During an update the radio is the update link's alone: no scan is resumed; the update
+        // link is re-established on its own (healOtaLinkExclusively).
+        if firmwareBusy {
+            if restartDisneyScan { pausedDisneyScanForRelay = true }
+            if let central, !espGatt.isCommandReady { healOtaLinkExclusively(central) }
+            return
+        }
         // The other link is still being set up: the scan comes back when that one ends.
         if isAnyRelayLinkInProgress {
             if restartDisneyScan { pausedDisneyScanForRelay = true }
@@ -261,6 +323,8 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     }
 
     func startScan() {
+        // An update owns the radio: the Disney scan stays off until it ends.
+        if firmwareBusy { return }
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
         stopRelayDiscovery()
         guard !isScanning else { return }
@@ -300,6 +364,7 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     func reconnectRelay() {
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
         guard RelayMode.load().usesBleLinks else { return }
+        if firmwareBusy { healOtaLinkExclusively(central); return }
         var missing: Bool = false
         for client in gattClients {
             if client.isCommandReady { continue }
@@ -331,6 +396,8 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
     func startRelayDiscovery() {
         guard let central = activateIfNeeded(), central.state == .poweredOn else { return }
         guard RelayMode.load().usesBleLinks else { return }
+        // During an update the update link is re-established on its own, without a broad scan.
+        if firmwareBusy { healOtaLinkExclusively(central); return }
         var missing: [RelayLinkKind] = []
         for client in gattClients {
             if client.isCommandReady || client.isReady { continue }

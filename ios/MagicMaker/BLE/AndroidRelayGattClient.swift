@@ -141,10 +141,15 @@ final class AndroidRelayGattClient: NSObject {
         }
     }
 
-    /// Both Bluetooth links are kept up in every mode but the WiFi hotspot.
+    /// Both Bluetooth links are kept up in every mode but the WiFi hotspot. While a firmware
+    /// update runs, the link that is not carrying it is held down so the update has the radio.
     private var linkWanted: Bool {
-        RelayMode.load().usesBleLinks
+        RelayMode.load().usesBleLinks && !pausedForFirmware
     }
+
+    /// Set while a firmware update runs on the other link: this link is not scanned for, linked
+    /// or discovered meanwhile. The update client itself is never paused.
+    private(set) var pausedForFirmware = false
 
     /// True for a peripheral the other client holds or is linking to: never taken over here.
     var isClaimedElsewhere: ((UUID) -> Bool)?
@@ -342,6 +347,18 @@ final class AndroidRelayGattClient: NSObject {
         case 8: return hex + baseUUIDTail
         default: return hex
         }
+    }
+
+    /// A firmware update started on the other link: drop this one and keep it down (linkWanted
+    /// turns false) so nothing scans for it or links it while the update streams.
+    func pauseForFirmware(central: CBCentralManager) {
+        pausedForFirmware = true
+        resetForRetry(central: central)
+    }
+
+    /// The update ended: this link may come back (the central looks for it again).
+    func resumeAfterFirmware() {
+        pausedForFirmware = false
     }
 
     func resetForRetry(central: CBCentralManager) {
@@ -544,6 +561,9 @@ final class AndroidRelayGattClient: NSObject {
 
     func handleDiscovery(_ peripheral: CBPeripheral, advertisementData: [String: Any], central: CBCentralManager) -> Bool {
         guard isRelayAdvertisement(advertisementData, peripheralName: peripheral.name) else { return false }
+        // Held down while a firmware update runs on the other link: a relay advert, consumed so
+        // it is never read as a packet, but never linked.
+        guard linkWanted else { return true }
         // The other client's relay, or one this client found to be the other kind: a relay
         // advert (never a heard packet), but not this client's to link.
         guard mayClaim(peripheral) else { return true }
