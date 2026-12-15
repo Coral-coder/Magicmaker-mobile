@@ -150,6 +150,8 @@ static volatile bool gMusEnded = false;     // the list played out: musService()
 static volatile uint32_t gMusDrainAt = 0;   // millis() of the last track's end (0 = none)
 static volatile uint32_t gMusFrames = 0;    // frames given to I2S for this track
 static volatile uint32_t gMusRate = 44100;  // this track's sample rate
+static volatile uint8_t  gMusLevel = 0;     // 3.0.5: live audio envelope 0..255 (pre-volume), for music-to-band sync
+static int32_t           gMusEnv = 0;       // envelope state (decoder task only); fast attack, slow decay
 static uint8_t gMusVol = 6;                 // 0..10
 static bool gMusPowered = false;            // I2S + codec + amp on (loop() only)
 static uint32_t gMusPrevMhz = 0;            // CPU speed before playback
@@ -224,6 +226,14 @@ class MusI2sOut : public AudioOutputI2S {
     if (mono) {  // one speaker: (L + R) / 2 on both channels
       const int32_t t = (int32_t)ms[LEFTCHANNEL] + ms[RIGHTCHANNEL];
       ms[LEFTCHANNEL] = ms[RIGHTCHANNEL] = (int16_t)(t >> 1);
+    }
+    {  // live envelope off the decoded signal (before Amplify, so the volume knob doesn't move it)
+      int32_t a = ms[LEFTCHANNEL]; if (a < 0) a = -a;
+      int32_t b = ms[RIGHTCHANNEL]; if (b < 0) b = -b;
+      const int32_t mag = a > b ? a : b;              // 0..32767
+      if (mag > gMusEnv) gMusEnv = mag;               // snap up on a transient (beat attack)
+      else gMusEnv -= gMusEnv >> 7;                   // ~ exponential decay between beats
+      gMusLevel = (uint8_t)(gMusEnv >> 7);            // 0..255
     }
     blk_[n_++] = ((uint32_t)(uint16_t)Amplify(ms[RIGHTCHANNEL]) << 16) | (uint16_t)Amplify(ms[LEFTCHANNEL]);
     gMusFrames = gMusFrames + 1;
@@ -913,6 +923,9 @@ static int16_t musCurrent() { return gMusCur; }
 static bool musPlaying() { return gMusCur >= 0; }
 static bool musPaused() { return gMusLoaded && gMusPausedF; }
 static uint8_t musVolume() { return gMusVol; }
+// 3.0.5: live audio envelope 0..255 while a track plays (0 when stopped or paused). Groundwork for
+// music-to-band sync: next build maps this to show-control sends so the bands pulse with the beat.
+static uint8_t musLevel() { return (gMusCur >= 0 && !gMusPausedF) ? gMusLevel : 0; }
 
 static uint32_t musPosS() {
   const uint32_t rate = gMusRate;

@@ -759,16 +759,17 @@ static void tpdDrawSpan(uint8_t r, uint16_t xa, uint16_t xb) {
     }
   }
   if (gTpdMini[r].on && gTpdMini[r].mode == 1) {
-    // Band face: the five LEDs in their real positions across the mini area, animated in place.
-    // Slots: 0 top-left, 1 top-right, 2 centre, 3 bottom-right, 4 bottom-left. Off LEDs show a dim
-    // dot so the band's shape stays readable; a lit LED shows its colour.
+    // Band face: the five LEDs as one compact cluster hugging the far right of the mini area,
+    // animated in place. Slots: 0 top-left, 1 top-right, 2 centre, 3 bottom-right, 4 bottom-left.
+    // Off LEDs show a dim dot so the band's shape stays readable; a lit LED shows its colour.
     const TpdMini& m = gTpdMini[r];
     const uint8_t a = gTpdAttr[r][m.col] < TPC_COUNT ? gTpdAttr[r][m.col] : TPC_NORMAL;
     const uint16_t bg = TPD_BG[a], bgb = tpdSwap(bg), dim = tpdBlend(bg, 0x8410, 40);  // bg nudged toward grey
     const int16_t aw = (int16_t)(TPD_MINI_N * TPD_CW);
-    const int16_t cx = aw / 2, cy = TPD_CH / 2, lx = aw / 4, rx = aw - aw / 4, ty = TPD_CH / 4, by = TPD_CH - TPD_CH / 4;
-    const int16_t px5[5] = {lx, rx, cx, rx, lx}, py5[5] = {ty, ty, cy, by, by};
-    const int16_t rad = 5, r2 = rad * rad;
+    const int16_t rad = 3, r2 = rad * rad;
+    const int16_t sp = 4, cy = TPD_CH / 2, cx = aw - 1 - (sp + rad);  // tight diamond at the right edge
+    const int16_t px5[5] = {(int16_t)(cx - sp), (int16_t)(cx + sp), cx, (int16_t)(cx + sp), (int16_t)(cx - sp)};
+    const int16_t py5[5] = {(int16_t)(cy - sp), (int16_t)(cy - sp), cy, (int16_t)(cy + sp), (int16_t)(cy + sp)};
     const uint16_t x0 = (uint16_t)m.col * TPD_CW;
     for (uint8_t y = 0; y < TPD_CH; y++) {
       uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
