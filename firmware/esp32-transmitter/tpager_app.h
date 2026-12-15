@@ -33,6 +33,7 @@
 #include "tpager_sd.h"
 #include "tpager_gps.h"    // 3.0: position for the patron count
 #include "tpager_music.h"  // music player: MP3, FLAC, WAV (SD card /music and its subfolders)
+#include "tpager_jpeg.h"   // 3.0.6: album art (cover.jpg) for the now-playing screen
 #include "tpager_sdbak.h"  // 2.8: library, settings and Imagine patterns on the SD card
 #include "tpager_nfc.h"
 #include <WiFi.h>
@@ -2232,33 +2233,111 @@ static void tpImagineGapStep(int d) {
 
 // MUSIC: MP3, FLAC and WAV in /music and its subfolders (or the whole card). Press plays the line (the
 // playing line: pause / play); SPACE pauses; N / P next and previous track.
-static void tpDrawMusic() {
-  char t[TPD_COLS + 1];
-  if (musPlaying()) snprintf(t, sizeof(t), musPaused() ? "MUSIC (PAUSED)" : "MUSIC");
-  else snprintf(t, sizeof(t), "MUSIC");
-  tpTitle(t);
+// A text bar of `fill` of `cells` cells, e.g. "[####------]".
+static void tpBarStr(char* out, size_t cap, int fill, int cells) {
+  if (cap < 3) { if (cap) out[0] = '\0'; return; }
+  if (fill < 0) fill = 0;
+  if (fill > cells) fill = cells;
+  size_t k = 0;
+  out[k++] = '[';
+  for (int i = 0; i < cells && k + 2 < cap; i++) out[k++] = i < fill ? '#' : '-';
+  out[k++] = ']';
+  out[k] = '\0';
+}
+
+// The album-art box sits at the right of rows 1..6 (static rows, so it is never cleared by the
+// per-second redraws of the lines below it). These are its panel coordinates.
+static const uint16_t TP_ART_X = (uint16_t)(TPD_TX + TPD_TW - TPJ_ART);  // 20 + 440 - 114 = 346
+static const uint16_t TP_ART_Y = (uint16_t)(TPD_TY + TPD_CH);            // top of row 1
+static const uint8_t  TP_ART_LCOL = 28;  // left text keeps clear of the art box on the art rows
+
+// The now-playing screen (something is loaded): title, album and cover art, then the live state,
+// time, volume and shuffle/repeat below, with the controls on the footer. The track list is the
+// browse view (musStopped), shown when nothing is playing.
+static void tpDrawMusicPlaying() {
+  tpdClear();
+  tpTitle("NOW PLAYING");
+  const int16_t cur = musCurrent();
+  char b[TPD_COLS + 1];
+
+  // Track and album, kept left of the art box.
+  const char* nm = musName((uint16_t)cur);          // "Album/Track"
+  const char* track = nm;
+  const char* slash = strrchr(nm, '/');
+  char album[TP_ART_LCOL + 1];
+  album[0] = '\0';
+  if (slash) {
+    track = slash + 1;
+    size_t al = (size_t)(slash - nm);
+    if (al > TP_ART_LCOL) al = TP_ART_LCOL;
+    memcpy(album, nm, al);
+    album[al] = '\0';
+  }
+  snprintf(b, sizeof(b), "%.*s", (int)TP_ART_LCOL, track);
+  tpdLine(1, b, TPC_TITLE);
+  if (album[0]) { snprintf(b, sizeof(b), "%.*s", (int)TP_ART_LCOL, album); tpdLine(2, b, TPC_DIM); }
+
+  // State + elapsed time (rows 7..9 are clear of the art box, so they resend freely).
+  const uint32_t p = musPosS();
+  snprintf(b, sizeof(b), "%s %-8s %lu:%02lu", musPaused() ? "||" : ">", musPaused() ? "PAUSED" : "PLAYING",
+           (unsigned long)(p / 60), (unsigned long)(p % 60));
+  tpdLine(7, b, musPaused() ? TPC_WARN : TPC_ACCENT);
+
+  char bar[16];
+  tpBarStr(bar, sizeof(bar), gTp.musVol, 10);
+  snprintf(b, sizeof(b), "VOL %s %u", bar, gTp.musVol);
+  tpdLine(8, b, TPC_NORMAL);
+
+  snprintf(b, sizeof(b), "SHUFFLE %-3s   REPEAT %s", musShuffle() ? "ON" : "OFF",
+           musRepeat() == 2 ? "ONE" : (musRepeat() == 1 ? "ALL" : "OFF"));
+  tpdLine(9, b, TPC_DIM);
+
+  tpdLine(10, "WHEEL VOL  OK PAUSE  N/P SKIP  S STOP", TPC_DIM);
+}
+
+// The browse view (nothing playing): the track list, the wheel scrolls it, OK plays the highlight.
+static void tpDrawMusicList() {
   const int n = musCount();
   char b[TPD_COLS + 1];
-  if (musPlaying()) {
-    const uint32_t p = musPosS();
-    snprintf(b, sizeof(b), "%s %lu:%02lu  %s", musPaused() ? "||" : ">", (unsigned long)(p / 60), (unsigned long)(p % 60),
-             musName((uint16_t)musCurrent()));
-    tpdLine(1, b, TPC_ACCENT);
-  } else if (n == 0) {
+  if (n == 0) {
+    tpTitle("MUSIC");
     tpdLine(1, musError() && musError()[0] ? musError() : "NO MUSIC FILES", TPC_DIM);
-  } else {
-    snprintf(b, sizeof(b), "%d TRACKS  VOLUME %u", n, gTp.musVol);
-    tpdLine(1, b, TPC_DIM);
+    for (uint8_t r = 2; r < 10; r++) tpdLine(r, "");
+    tpdLine(10, "ADD FILES TO /MUSIC ON THE SD CARD", TPC_DIM);
+    return;
   }
-  if (gTpSel >= n) gTpSel = n > 0 ? (int16_t)(n - 1) : 0;
-  tpScrollTo(gTpSel, 8);
-  for (uint8_t r = 0; r < 8; r++) {
+  snprintf(b, sizeof(b), "MUSIC  %d TRACKS", n);
+  tpTitle(b);
+  if (gTpSel >= n) gTpSel = (int16_t)(n - 1);
+  tpScrollTo(gTpSel, 9);
+  for (uint8_t r = 0; r < 9; r++) {
     const int16_t i = (int16_t)(gTpTop + r);
-    if (i >= n) { tpdLine((uint8_t)(2 + r), ""); continue; }
-    snprintf(b, sizeof(b), "%s%s", i == musCurrent() ? "> " : "  ", musName((uint16_t)i));
-    tpListRow((uint8_t)(2 + r), i == gTpSel, b);
+    if (i >= n) { tpdLine((uint8_t)(1 + r), ""); continue; }
+    snprintf(b, sizeof(b), "  %s", musName((uint16_t)i));
+    tpListRow((uint8_t)(1 + r), i == gTpSel, b);
   }
-  tpFooter();
+  snprintf(b, sizeof(b), "OK PLAY  H SHUF %-3s  R RPT %s", musShuffle() ? "ON" : "OFF",
+           musRepeat() == 2 ? "ONE" : (musRepeat() == 1 ? "ALL" : "OFF"));
+  tpdLine(10, b, TPC_DIM);
+}
+
+static void tpDrawMusic() {
+  if (musPlaying()) tpDrawMusicPlaying();
+  else tpDrawMusicList();
+}
+
+// After tpDraw's flush, paint the album art (or a framed placeholder) over the static art rows of
+// the now-playing screen. Done here, not in tpDrawMusic, because it blits straight to the panel.
+static void tpMusicPostFlush() {
+  if (gTpPage != TP_MUSIC || !musPlaying() || gTpSafe) return;
+  const int16_t cur = musCurrent();
+  if (cur != gTpArtTrack) tpArtLoad(cur);   // decode once per track
+  if (tpArtHave()) { tpArtBlit(TP_ART_X, TP_ART_Y); return; }
+  // No cover: a framed placeholder box in the same spot, so the layout still reads as now-playing.
+  tpdFillRect(TP_ART_X, TP_ART_Y, TPJ_ART, TPJ_ART, TPD_FG[TPC_ACCENT]);
+  const uint16_t in = 3;
+  tpdFillRect((uint16_t)(TP_ART_X + in), (uint16_t)(TP_ART_Y + in), (uint16_t)(TPJ_ART - 2 * in),
+              (uint16_t)(TPJ_ART - 2 * in), gTpdBg);
 }
 
 // ---- interrogate-before-transmit: the running state machine and its pop-up -----------------------
@@ -2328,6 +2407,7 @@ static void tpDraw() {
     default: tpDrawHome(); break;
   }
   tpdFlush();
+  if (gTpPage == TP_MUSIC) tpMusicPostFlush();  // album art is blitted after the text flush
 }
 
 // ---- actions ------------------------------------------------------------------------------------
@@ -2553,7 +2633,7 @@ static void tpSelect(uint32_t now) {
     case TP_HOME: tpGo(TP_MENU_PAGE[gTpHomeSel < TP_MENU_N ? gTpHomeSel : 0]); break;
     case TP_MUSIC:
       if (musCount() == 0) break;
-      if (gTpSel == musCurrent()) musPause(!musPaused());
+      if (musPlaying()) musPause(!musPaused());                 // now-playing: OK pauses/resumes
       else if (!musPlay((uint16_t)gTpSel)) tpToast(musError() && musError()[0] ? musError() : "DID NOT PLAY");
       gTpDirty = true;
       break;
@@ -2684,6 +2764,12 @@ static void tpWheel(int steps, uint32_t now) {
     gTpDirty = true;
     return;
   }
+  if (gTpPage == TP_MUSIC && musPlaying()) {  // now-playing: the wheel is the volume
+    gTp.musVol = (uint8_t)tpClamp((int)gTp.musVol + steps, 0, 10);
+    musSetVolume(gTp.musVol);
+    gTpDirty = true;
+    return;
+  }
   const int n = tpItemCount();
   if (n <= 0) return;
   int16_t& sel = gTpPage == TP_HOME ? gTpHomeSel : gTpSel;
@@ -2734,6 +2820,9 @@ static void tpKey(uint8_t k, uint32_t now) {
     if (c == ' ' && musPlaying()) musPause(!musPaused());
     else if (c == 'n' && musPlaying()) { musNext(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
     else if (c == 'p' && musPlaying()) { musPrev(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
+    else if (c == 's' && musPlaying()) { const int16_t was = musCurrent(); musStop(); if (was >= 0) gTpSel = was; }  // stop -> browse
+    else if (c == 'h') musSetShuffle(!musShuffle());   // shown live on the SHUFFLE line
+    else if (c == 'r') musCycleRepeat();                // shown live on the REPEAT line
     gTpDirty = true;
     return;
   }
