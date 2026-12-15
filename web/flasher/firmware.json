@@ -1,42 +1,42 @@
 {
-  "version": "3.0.5",
+  "version": "3.0.6",
   "release": "https://github.com/Coral-coder/Magicmaker-mobile/releases/download/esp32-firmware/",
   "boards": {
     "esp32": {
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
       "size": 713152,
-      "md5": "f0c581322b8f09076c1bdc61339ee774",
-      "sha256": "4390cc05da9d5d5e4a57c1b95d0c2d1335b5d89be6ed6f9a3a30132aed00b8fa",
+      "md5": "cfa397564936f080339441bd23db746a",
+      "sha256": "aa323897b606aaf8cfc08d5f7f2f59ed1d4a71751c03c87ecce6d903640f7a5d",
       "mergedSize": 778688,
-      "mergedMd5": "0f65fb9a3bf6345d2e1e585e2c86140a"
+      "mergedMd5": "cd2fec83fca66304e4249f59a718fb40"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
       "size": 683696,
-      "md5": "728a14e4e883e4359b75c64cd4b44792",
-      "sha256": "712caea7cdeac3a904555b4c0ea73067196ae109ed5a52ee2e8aa7cd549cc670",
+      "md5": "cf7d33e7eaddcb6430283100a07a9957",
+      "sha256": "3dae4e1d81b62041cdbffdc9dffa320ca70e98a4f702aa538a635d7fadb5da5c",
       "mergedSize": 749232,
-      "mergedMd5": "bf0a52df3dc56284b741905d69799afc"
+      "mergedMd5": "db044e15529b2c5a60e5c62b921480ad"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 1825200,
-      "md5": "e8e23be02a0fb25be5ddbc10742d4cdd",
-      "sha256": "a2b9883876070969cce875d320e4af9cf76284630a6e4a0d17aa89c7722a241b",
-      "mergedSize": 1890736,
-      "mergedMd5": "7dd6eb5911cc78b2fa788d3f2fc4aeb0"
+      "size": 1832848,
+      "md5": "dc42f15c62f81849153e095a097eb28d",
+      "sha256": "fc7885bd0b6aab6ca91ccd754661e761c7dca1436b40ef9f0a3deb95d591c0b8",
+      "mergedSize": 1898384,
+      "mergedMd5": "9207fdc7097671ee12b192077ea58982"
     },
     "x3": {
       "merged": "magicmaker-x3.bin",
       "app": "magicmaker-x3-app.bin",
       "size": 743488,
-      "md5": "f75ea77364f5c442c1acf9281a5600e2",
-      "sha256": "915fa239a1e03c224b2b8ff752fb078a22abcbe5d5d0f897ad51c8d6e0b10969",
+      "md5": "530985529b948fe9d6dbf7e234e60c4e",
+      "sha256": "5bb5d1083bd8f8274056f2e79834fc7474e57e01d04676f5e6e5e1d9edbf452a",
       "mergedSize": 809024,
-      "mergedMd5": "4210524298f5ec290fbead07586a9a63"
+      "mergedMd5": "a5d38e74194d095f6e7aff598259c929"
     }
   }
 }
