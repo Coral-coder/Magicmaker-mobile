@@ -49,13 +49,13 @@ static const int32_t  RELAY_CUT_MAX_MV      = 3600;   //   snapped to the board'
 // carries no hex: the relay knows the packet). Vibrate is the apps' "Vibrate band": white with the
 // burst vibration (E9 05 002E0E FB B5, PacketBuilder.vibrateBand), after the same wake. It used to
 // be the rainbow finale ("Vibrate (rainbow FX)"), so VIBRATE lit the band rainbow.
-// CC04 000100 80, not CC03 000100: a CC record's 4th byte is the band's minimum signal for the
-// effects that follow; 0x80 (out of range) makes the band use -90 dBm, its most permissive, so
-// every band that hears the wake reacts regardless of distance.
-static const char* const RELAY_WAKE_PING_HEX = "8301CC0400010080";
-static const char* const RELAY_VIBRATE_HEX   = "8301CC0400010080E905002E0EFBB5";
+// CC03 000100, the original wake record. The CC04 ...80 widening (a 4th "minimum signal" byte of
+// 0x80 to force -90 dBm so every band in range reacts) stopped waking the bands reliably in the
+// field, so the wake record is back to the plain CC03 000100 that woke them 100%.
+static const char* const RELAY_WAKE_PING_HEX = "8301CC03000100";
+static const char* const RELAY_VIBRATE_HEX   = "8301CC03000100E905002E0EFBB5";
 // 3.0: the rainbow finale keeps its own command ("rainbow"; the pager's hold R when R holds nothing).
-static const char* const RELAY_RAINBOW_HEX   = "8301CC0400010080E100E90C000F0F5D465BF005323748B0";
+static const char* const RELAY_RAINBOW_HEX   = "8301CC03000100E100E90C000F0F5D465BF005323748B0";
 
 // ---- Packets -------------------------------------------------------------------------------
 // Values shared with the OLED's packet kinds (oled_pages.h PACKET_*).

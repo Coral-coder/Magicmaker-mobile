@@ -764,12 +764,39 @@ static int tpLibFind(const uint8_t* p, uint8_t n) {
   return -1;
 }
 
+// Undo the CC04 "wake all" widening: a wake record broadened from CC 03 00 01 00 to
+// CC 04 00 01 00 80 is put back to CC 03 00 01 00. Two effects: the stored packet transmits the
+// original wake ping that woke the bands 100%, and a re-heard widened copy normalises to the same
+// bytes as its CC03 original, so the library shows one entry, not two. 'out' needs room for n bytes
+// (the result is never longer than the input). Returns the normalised length.
+static uint8_t tpDewiden(const uint8_t* p, uint8_t n, uint8_t* out) {
+  uint8_t j = 0;
+  for (uint8_t i = 0; i < n; ) {
+    if (i + 6 <= n && p[i] == 0xCC && p[i + 1] == 0x04 &&
+        p[i + 2] == 0x00 && p[i + 3] == 0x01 && p[i + 4] == 0x00 && p[i + 5] == 0x80) {
+      out[j++] = 0xCC; out[j++] = 0x03; out[j++] = 0x00; out[j++] = 0x01; out[j++] = 0x00;
+      i += 6;
+    } else {
+      out[j++] = p[i++];
+    }
+  }
+  return j;
+}
+
 static void tpLibTake(const DbEntry& e) {
   Body b;
   RecordClass cls;
   if (!decodeBody(e.body, e.bodyLen, &b, &cls).ok()) return;
   if (b.key.ns != NS_LIB) return;
-  int at = gTpLibFull ? -1 : tpLibFind(b.key.packet, b.key.len);
+  // Normalise the CC04 "wake all" widening back to the original CC03 wake ping before storing or
+  // matching, so re-heard widened copies collapse onto their CC03 original (one row, not two) and
+  // the stored packet transmits the wake that worked. Find always runs, on a full rebuild too, so
+  // duplicates collapse there as well.
+  uint8_t pkt[sizeof(gTpLib[0].pkt)];
+  uint8_t plen = b.key.len;
+  if (plen > sizeof(pkt)) plen = sizeof(pkt);
+  plen = tpDewiden(b.key.packet, plen, pkt);
+  int at = tpLibFind(pkt, plen);
   if (cls == CLS_TOMBSTONE) {
     if (at >= 0) {
       memmove(&gTpLib[at], &gTpLib[at + 1], (size_t)(gTpLibN - at - 1) * sizeof(TpLib));
@@ -780,11 +807,13 @@ static void tpLibTake(const DbEntry& e) {
   if (at < 0) {
     if (gTpLibN >= gTpLibCap) return;
     at = gTpLibN++;
+  } else if (e.seq < gTpLib[at].seq) {
+    return;  // a duplicate copy that is older than the one already shown; keep the newer
   }
   TpLib& t = gTpLib[at];
   t.seq = e.seq;
-  t.len = b.key.len;
-  memcpy(t.pkt, b.key.packet, b.key.len);
+  t.len = plen;
+  memcpy(t.pkt, pkt, plen);
   t.kind = relayPacketKind(t.pkt, t.len);
   uint8_t j = 0;
   for (uint8_t i = 0; i < b.labelLen && j < sizeof(t.label) - 1; i++) {
