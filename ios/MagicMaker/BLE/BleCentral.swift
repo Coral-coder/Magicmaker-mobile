@@ -105,24 +105,22 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         espGatt.isLinkInProgress || androidGatt.isLinkInProgress
     }
 
-    /// Called when a firmware update starts (true) or ends (false). While it runs, the radio is
-    /// the update link's alone: the Disney scan and relay discovery stop, the other link is held
-    /// down, and only the update link is re-established after a drop (no broad scan). When it
-    /// ends, the other link and normal discovery come back.
+    /// Called when a firmware update starts (true) or ends (false). While it runs, the update
+    /// link (espGatt) is protected and left alone: the Disney scan and relay discovery stop, and
+    /// only the update link is re-established after a drop (no broad scan). The other link is
+    /// NOT dropped: an idle second connection is left up exactly as it was before the update, so
+    /// iOS keeps the radio in the same state it used on the previous build, which transferred at
+    /// full speed. Dropping it (the earlier approach) was what slowed the transfer.
     func setFirmwareExclusive(_ busy: Bool) {
         guard busy != firmwareBusy else { return }
         firmwareBusy = busy
         guard let central, central.state == .poweredOn else { return }
         if busy {
-            // Hold the non-update link down and free the radio. firmwareBusy is already true, so
-            // stopScan's own startRelayDiscovery tail is a no-op here.
-            androidGatt.pauseForFirmware(central: central)
+            // Free the radio of the Disney scan and relay discovery, but leave the other link up.
             stopScan()
             stopRelayDiscovery()
-            // Bring the update link back at once if the pause dropped it.
             healOtaLinkExclusively(central)
         } else {
-            androidGatt.resumeAfterFirmware()
             espBackoff.reset()
             androidBackoff.reset()
             startRelayDiscovery()
@@ -132,7 +130,7 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
 
     /// Re-establish only the update link (espGatt) after a drop, without a broad scan: reuse the
     /// held or system connection if it is still there, else a brief service-filtered scan (no
-    /// duplicates). The other link stays down (pausedForFirmware), so an advert for it is ignored.
+    /// duplicates). Only the update link is touched; the other link is left as it is.
     private func healOtaLinkExclusively(_ central: CBCentralManager) {
         guard RelayMode.load().usesBleLinks else { return }
         if espGatt.isCommandReady || espGatt.isReady { return }
