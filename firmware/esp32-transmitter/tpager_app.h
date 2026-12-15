@@ -68,6 +68,9 @@ struct TpSettings {
   uint8_t  scanRest;   // hub scanner rest: TP_SCAN_RESTS index (0 = always listening)
   bool     wakeCount;  // 3.0: patron count (wake ping + count) each time the screen wakes
   uint8_t  musVol;     // 3.0: music volume 0..10
+  bool     txCount;    // 3.0.5: interrogate before transmit (pop up the band count, count down, then send)
+  uint8_t  txCountSec; // 3.0.5: that countdown, 0..5 s (0 = send at once, pop-up still shown)
+  bool     autoOta;    // 3.0.5: install an app-initiated BT update by itself (no pager button) at a safe moment
 };
 static TpSettings gTp;
 static Preferences gTpPrefs;
@@ -82,6 +85,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
   gTp.centre = true; gTp.ovalSize = 1; gTp.ovalSoft = 2;
   gTp.preview = true; gTp.previewSlide = false; gTp.fx = true; gTp.autoUpd = true; gTp.scanRest = 0;
   gTp.wakeCount = true; gTp.musVol = 6;
+  gTp.txCount = false; gTp.txCountSec = 5; gTp.autoOta = true;
   gTp.wakeMs = d.wakeMs; gTp.cmdMs = d.cmdMs; gTp.starMs = d.starMs; gTp.power = d.powerLevel;
   gTp.interleave = d.interleave; gTp.loopMs = loopMs;
   if (gTpPrefsOk) {
@@ -109,7 +113,11 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
     gTp.scanRest = gTpPrefs.getUChar("srs", gTp.scanRest);
     gTp.wakeCount = gTpPrefs.getBool("wct", gTp.wakeCount);
     gTp.musVol = gTpPrefs.getUChar("mvol", gTp.musVol);
+    gTp.txCount = gTpPrefs.getBool("txc", gTp.txCount);
+    gTp.txCountSec = gTpPrefs.getUChar("txcs", gTp.txCountSec);
+    gTp.autoOta = gTpPrefs.getBool("aota", gTp.autoOta);
   }
+  if (gTp.txCountSec > 5) gTp.txCountSec = 5;
   if (gTp.musVol > 10) gTp.musVol = 6;
   if (gTp.ovalSize >= TPD_OVAL_SIZE_N) gTp.ovalSize = 1;
   if (gTp.ovalSoft >= TPD_OVAL_SOFT_N) gTp.ovalSoft = 2;
@@ -149,6 +157,9 @@ static void tpSaveSettings() {
   gTpPrefs.putUChar("srs", gTp.scanRest);
   gTpPrefs.putBool("wct", gTp.wakeCount);
   gTpPrefs.putUChar("mvol", gTp.musVol);
+  gTpPrefs.putBool("txc", gTp.txCount);
+  gTpPrefs.putUChar("txcs", gTp.txCountSec);
+  gTpPrefs.putBool("aota", gTp.autoOta);
 }
 // The saved theme, read before the screen starts (the rest of the settings load later).
 static uint8_t tpEarlyTheme(bool* flip) {
@@ -655,18 +666,52 @@ static void tpHex(char* out, const uint8_t* p, uint8_t n) {
   out[2 * n] = '\0';
 }
 
-// Sends / loops a packet. label may be "".
-static void tpSendPacket(const uint8_t* p, uint8_t n) {
+// Transmits a packet now, with no gate. The interrogate-before-transmit countdown and (later) the
+// music sync call this directly so they never pop up a countdown on themselves.
+static void tpTransmitNow(const uint8_t* p, uint8_t n) {
   char hex[2 * 31 + 1], json[120];
   tpHex(hex, p, n);
   snprintf(json, sizeof(json), "{\"action\":\"transmit\",\"hex\":\"%s\"}", hex);
   if (tpCommand(json)) tpGlowQueue(p, n);
 }
+
+// ---- interrogate before transmit (3.0.5) -------------------------------------------------------
+// With gTp.txCount on, a user send first wakes the bands and counts how many are near (hub_scan's
+// telemetry scan after the same wake ping interrogate sends: no separate packet exists), shows the
+// number in a pop-up with a countdown the user can cancel, then transmits. The pop-up stays up
+// through the send and lingers a moment so the count can be read. txCountSec 0: send at once, still
+// showing the pop-up. The state machine runs in tpTxCountService() (defined lower, where the draw
+// helpers and gTpDirty are in scope).
+static const uint32_t TP_TXC_COUNT_MS  = 1500;  // listen window for the band count
+static const uint32_t TP_TXC_LINGER_MS = 1500;  // pop-up stays this long after the send
+static uint8_t  gTxcPkt[29];
+static uint8_t  gTxcLen = 0;
+static uint8_t  gTxcPhase = 0;    // 0 off, 1 counting, 2 counting down, 3 sent (lingering)
+static uint32_t gTxcUntil = 0;
+static int32_t  gTxcCount = -1;
+static bool tpTxCountActive() { return gTxcPhase != 0; }
+static void tpTxCountBegin(const uint8_t* p, uint8_t n) {
+  if (n == 0 || n > sizeof(gTxcPkt)) return;
+  memcpy(gTxcPkt, p, n);
+  gTxcLen = n;
+  gTxcCount = -1;
+  gTxcPhase = 1;
+  const uint32_t now = millis();
+  gTxcUntil = now + TP_TXC_COUNT_MS;
+  tpCommand("{\"action\":\"interrogate\"}");   // the wake ping the count listens after
+  hubScanCountStart(now, TP_TXC_COUNT_MS);     // false if a count already runs: phase 1 waits for it
+  gTpLastErr = nullptr;
+}
+// The gate every user send goes through.
+static void tpSendPacket(const uint8_t* p, uint8_t n) {
+  if (gTp.txCount) { tpTxCountBegin(p, n); return; }
+  tpTransmitNow(p, n);
+}
 static void tpToast(const char* s);
-// Space / SEND on a page: the packet goes out and the footer says so.
+// Space / SEND on a page: the packet goes out and the footer says so (silent when the pop-up runs).
 static void tpSendShow(const uint8_t* p, uint8_t n) {
   tpSendPacket(p, n);
-  tpToast(gTpLastErr ? gTpLastErr : "SENDING");
+  if (!gTp.txCount) tpToast(gTpLastErr ? gTpLastErr : "SENDING");
 }
 static void tpLoopPacket(const uint8_t* p, uint8_t n, const char* label) {
   char hex[2 * 31 + 1], safe[40], json[200];
@@ -880,6 +925,9 @@ static void tpCountWrite(uint32_t now) {
 }
 static void tpCountService(uint32_t now) {
   gpsService(now);
+  // The transmit pop-up owns the band count while it runs: don't start a wake count
+  // or take a finished one out from under it (both share the one-shot hubScanCount).
+  if (gTxcPhase == 1) return;
   if (gTpCountWant && now > 3000) tpCountFire(now);
   int32_t n;
   if (hubScanCountTake(&n)) {
@@ -1732,8 +1780,8 @@ static void tpDrawDevices() {
 
 // SETTINGS rows
 enum : uint8_t { ST_THEME = 0, ST_FX, ST_CENTRE, ST_OVSIZE, ST_OVSOFT, ST_PREV, ST_PANIM, ST_BL, ST_TMO, ST_KBBL, ST_FLIP,
-                 ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_WCOUNT, ST_MUSVOL, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
-                 ST_LIBSAVE, ST_LIBLOAD, ST_NETS, ST_AUTOUPD, ST_UPDNOW, ST_OTA, ST_WIFI, ST_OFF, ST_N };
+                 ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_WCOUNT, ST_TXCOUNT, ST_TXCOUNTSEC, ST_MUSVOL, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
+                 ST_LIBSAVE, ST_LIBLOAD, ST_NETS, ST_AUTOUPD, ST_AUTOOTA, ST_UPDNOW, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
   static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
   switch (i) {
@@ -1766,6 +1814,11 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
                     (gBtSleepCfg == BTS_CFG_ON) != (bool)mmBtModemSleep() ? " RESTART" : "");
       break;
     case ST_WCOUNT: snprintf(b, n, "PATRON COUNT    %s", gTp.wakeCount ? "ON WAKE" : "OFF"); break;
+    case ST_TXCOUNT: snprintf(b, n, "COUNT B4 SEND   %s", gTp.txCount ? "ON" : "OFF"); break;
+    case ST_TXCOUNTSEC:
+      if (gTp.txCountSec) snprintf(b, n, "SEND COUNTDOWN  %u S", gTp.txCountSec);
+      else snprintf(b, n, "SEND COUNTDOWN  NONE");
+      break;
     case ST_MUSVOL: snprintf(b, n, "MUSIC VOLUME    %u", gTp.musVol); break;
     case ST_SD: snprintf(b, n, "SD LOG          %s", gTp.sdLog ? "ON" : "OFF"); break;
     case ST_WAKE: snprintf(b, n, "WAKE PING       %u MS", gEngine.set.wakeMs); break;
@@ -1784,6 +1837,7 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
       break;
     case ST_NETS: snprintf(b, n, "WIFI NETWORKS   %u SAVED", (unsigned)gNetN); break;
     case ST_AUTOUPD: snprintf(b, n, "AUTO UPDATES    %s", gTp.autoUpd ? "ON" : "OFF"); break;
+    case ST_AUTOOTA: snprintf(b, n, "APP UPDATES     %s", gTp.autoOta ? "AUTO INSTALL" : "ASK BUTTON"); break;
     case ST_UPDNOW: snprintf(b, n, "CHECK FOR UPDATE %s", gNetNote); break;
     case ST_OTA:
       if (!gTpBoot.otaOk) snprintf(b, n, "BT UPDATE       OFF (LAUNCHER)");
@@ -1800,7 +1854,7 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
   }
 }
 static bool tpSettingEditable(uint8_t i) {
-  return i == ST_MUSVOL || i == ST_THEME || i == ST_OVSIZE || i == ST_OVSOFT || i == ST_SREST || i == ST_BL || i == ST_TMO || i == ST_WAKE || i == ST_CMD || i == ST_STAR || i == ST_PWR || i == ST_LOOP;
+  return i == ST_MUSVOL || i == ST_THEME || i == ST_OVSIZE || i == ST_OVSOFT || i == ST_SREST || i == ST_BL || i == ST_TMO || i == ST_WAKE || i == ST_CMD || i == ST_STAR || i == ST_PWR || i == ST_LOOP || i == ST_TXCOUNTSEC;
 }
 static void tpDrawSettings() {
   tpTitle(gTpEditing ? "SETTINGS (TURN TO CHANGE)" : "SETTINGS");
@@ -2066,7 +2120,7 @@ static void tpShowStep(uint32_t now) {
   sdbImagineNote(now, tpWall(now), gTpShowCur.label, gTpShowCur.pkt, gTpShowCur.len, gTpShowCur.ms);
   uint32_t busy = 0;
   if (gTpShowSend) {
-    tpSendPacket(gTpShowCur.pkt, gTpShowCur.len);
+    tpTransmitNow(gTpShowCur.pkt, gTpShowCur.len);  // an auto-show is a continuous stream she already started: no per-step count pop-up
     if (gTpLastErr) tpToast(gTpLastErr);
     busy = gEngine.set.cmdMs;  // the send's own burst comes before the pause
   } else {
@@ -2207,7 +2261,53 @@ static void tpDrawMusic() {
   tpFooter();
 }
 
+// ---- interrogate-before-transmit: the running state machine and its pop-up -----------------------
+static void tpTxCountToSend(uint32_t now) {
+  if (gTp.txCountSec == 0) { tpTransmitNow(gTxcPkt, gTxcLen); gTxcPhase = 3; gTxcUntil = now + TP_TXC_LINGER_MS; }
+  else { gTxcPhase = 2; gTxcUntil = now + (uint32_t)gTp.txCountSec * 1000u; }
+}
+static void tpTxCountService(uint32_t now) {
+  if (gTxcPhase == 0) return;
+  gTpDirty = true;  // keep the count-down ticking on screen
+  if (gTxcPhase == 1) {  // waiting for the count to finish
+    int32_t c;
+    if (hubScanCountTake(&c)) { gTxcCount = c; tpTxCountToSend(now); }
+    else if ((int32_t)(now - gTxcUntil) >= 0 && !hubScanCounting()) { gTxcCount = hubScanCountLast(); tpTxCountToSend(now); }
+    return;
+  }
+  if (gTxcPhase == 2) {  // counting down, then send
+    if ((int32_t)(now - gTxcUntil) >= 0) { tpTransmitNow(gTxcPkt, gTxcLen); gTxcPhase = 3; gTxcUntil = now + TP_TXC_LINGER_MS; }
+    return;
+  }
+  if ((int32_t)(now - gTxcUntil) >= 0) gTxcPhase = 0;  // phase 3: linger done, close
+}
+static void tpTxCountCancel() {
+  if (gTxcPhase == 1 || gTxcPhase == 2) { gTxcPhase = 0; gTxcLen = 0; gTpDirty = true; }
+}
+static void tpTxCountDraw() {
+  tpdClear();
+  tpTitle("TRANSMIT");
+  char b[TPD_COLS + 1];
+  if (gTxcPhase == 1) {
+    tpdLine(3, "   COUNTING BANDS NEARBY...", TPC_ACCENT);
+  } else {
+    if (gTxcCount < 0) snprintf(b, sizeof(b), "   BANDS NEAR: --");
+    else snprintf(b, sizeof(b), "   BANDS NEAR: %ld", (long)gTxcCount);
+    tpdLine(3, b, TPC_ACCENT);
+    if (gTxcPhase == 2) {
+      const uint32_t now = millis();
+      const uint32_t left = (int32_t)(gTxcUntil - now) > 0 ? (gTxcUntil - now + 999) / 1000 : 0;
+      snprintf(b, sizeof(b), "   SENDING IN %lus", (unsigned long)left);
+      tpdLine(5, b, TPC_TITLE);
+    } else {
+      tpdLine(5, "   SENT", TPC_TITLE);
+    }
+  }
+  if (gTxcPhase == 1 || gTxcPhase == 2) tpdLine(8, "   BOOT OR BACKSPACE = CANCEL", TPC_DIM);
+}
+
 static void tpDraw() {
+  if (tpTxCountActive()) { tpTxCountDraw(); tpdFlush(); return; }
   switch (gTpPage) {
     case TP_MUSIC: tpDrawMusic(); break;
     case TP_LIBRARY: tpDrawLibrary(); break;
@@ -2348,6 +2448,9 @@ static void tpSettingStep(uint8_t i, int d, uint32_t now) {
       gTp.musVol = (uint8_t)tpClamp((int)gTp.musVol + d, 0, 10);
       musSetVolume(gTp.musVol);
       break;
+    case ST_TXCOUNTSEC:
+      gTp.txCountSec = (uint8_t)tpClamp((int)gTp.txCountSec + d, 0, 5);
+      break;
     case ST_LOOP: {
       long v = (long)gTp.loopMs + d * 250;
       v = v < (long)RELAY_LOOP_MIN_MS ? RELAY_LOOP_MIN_MS : (v > (long)RELAY_LOOP_MAX_MS ? RELAY_LOOP_MAX_MS : v);
@@ -2381,6 +2484,8 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
     case ST_VIBE: gTp.vibe = !gTp.vibe; if (!gTp.vibe) tpVibStop(); break;
     case ST_SCAN: tpSetHubScan(!hubScanEnabled()); break;
     case ST_WCOUNT: gTp.wakeCount = !gTp.wakeCount; break;
+    case ST_TXCOUNT: gTp.txCount = !gTp.txCount; break;
+    case ST_AUTOOTA: gTp.autoOta = !gTp.autoOta; break;
     case ST_SD: gTp.sdLog = !gTp.sdLog; sdlSetEnabled(gTp.sdLog, now); break;
     case ST_IL:
       gTp.interleave = !gEngine.set.interleave;
@@ -2503,7 +2608,7 @@ static void tpSelect(uint32_t now) {
     case TP_LAB: tpLabPress(); break;
     case TP_IMAGINE: tpImaginePress(now); break;
     case TP_ACTION:
-      if (gTpSel == AC_SEND) { tpSendPacket(gTpActPkt, gTpActLen); if (!gTpLastErr) tpToast("SENDING"); }
+      if (gTpSel == AC_SEND) { tpSendPacket(gTpActPkt, gTpActLen); if (!gTp.txCount && !gTpLastErr) tpToast("SENDING"); }
       else if (gTpSel == AC_LOOP) { tpLoopPacket(gTpActPkt, gTpActLen, gTpActLabel); if (!gTpLastErr) tpToast("LOOP ON"); }
       else if (gTpSel == AC_FAV) { gTpFavAssign = !gTpFavAssign; gTpLastErr = nullptr; }
       else if (gTpSel == AC_SAVE) { tpSaveToLibrary(gTpActPkt, gTpActLen); gTpLastErr = nullptr; }
@@ -2837,6 +2942,13 @@ static bool tpLoop(uint32_t now) {
       steps = 0; pressEdge = false; bootEdge = false; nk = 0;
     }
   }
+  if (tpTxCountActive()) {  // the interrogate pop-up owns the screen: BOOT or Backspace cancels, nothing else acts
+    bool cancel = bootEdge;
+    for (uint8_t i = 0; i < nk; i++) if (keyDown[i] && keys[i] == TP_KEY_BACKSPACE) cancel = true;
+    if (cancel) tpTxCountCancel();
+    steps = 0; pressEdge = false; bootEdge = false; nk = 0;
+    gTpDirty = true;
+  }
   if (steps) tpWheel(steps, now);
   if (pressEdge) tpSelect(now);
   if (bootEdge) tpBackKey();
@@ -2859,8 +2971,17 @@ static bool tpLoop(uint32_t now) {
   tpNfcService(now);
   sdlService(now, gEngine.timedJob());
   tpCountService(now);
+  tpTxCountService(now);
   musService(now);
   sdbService(now, gEngine.timedJob(), gTpSafe);
+
+  // 3.0.5: let the Magic Maker app install an update with no pager button, but only at a safe moment
+  // so a mid-flight band transmit or a near-flat battery can't be cut off by the reboot the update ends with.
+  {
+    const bool txBusy = gEngine.timedJob() || gEngine.program == RELAY_PROG_TX_LOOP || gEngine.program == RELAY_PROG_WAND_LOOP;
+    const bool battOk = gTpPower.pct < 0 || gTpPower.pct >= 15;  // unknown is allowed through
+    gOtaAutoArm = gTp.autoOta && gTpBoot.otaOk && !txBusy && battOk && !tpTxCountActive();
+  }
 
   if (gTpLit && (gTpDirty || now - gTpDrawAt >= 1000)) {
     gTpDirty = false;
@@ -2899,6 +3020,7 @@ static uint32_t tpNextMs(uint32_t now) {
   if (!gTpSafe) { const uint32_t sb = sdbNextMs(now); if (sb < d) d = sb; }
   if (tpNfcOn() && d > 50) d = 50;
   if ((gGpsOn || gTpCountWant || hubScanCounting()) && d > 200) d = 200;  // 3.0: GPS bytes, the count
+  if (tpTxCountActive() && d > 200) d = 200;  // the interrogate-before-transmit pop-up ticks and counts
   if (musPlaying() && gTpLit && gTpPage == TP_MUSIC && d > 1000) d = 1000;
   { const uint32_t sh = tpShowNextMs(now); if (sh < d) d = sh; }
   if (gTpPressDown || gTpBootDown) { if (d > 50) d = 50; }  // debounce the release

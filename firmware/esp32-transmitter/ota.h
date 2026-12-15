@@ -67,6 +67,7 @@ enum : uint8_t { OTA_ST_IDLE = 0, OTA_ST_RECEIVING = 1, OTA_ST_DONE = 2, OTA_ST_
 static NimBLECharacteristic* gOtaChar = nullptr;
 static volatile uint32_t gOtaArmedAt  = 0;      // millis() of the last button press (loop)
 static volatile bool     gOtaArmed    = false;  // a press happened since boot (loop)
+static volatile bool     gOtaAutoArm  = false;  // 3.0.5: the app may install with no pager button; the loop sets this true only at a safe moment (no band transmit on air, battery not critically low)
 static volatile uint8_t  gOtaState    = OTA_ST_IDLE;
 static uint32_t          gOtaSize     = 0;      // NimBLE task only
 static uint32_t          gOtaOffset   = 0;      // NimBLE task only
@@ -98,6 +99,7 @@ static void IRAM_ATTR otaButtonIsr() {
 #endif
 
 static bool otaArmedNow(uint32_t now) {
+  if (gOtaAutoArm) return true;  // app-initiated auto-install: armed as long as the loop says it's safe
   return gOtaArmed && (now - gOtaArmedAt) < OTA_ARM_MS;
 }
 
@@ -145,7 +147,9 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
       char text[88];
       snprintf(text, sizeof(text), "%s;s=%u;o=%lu;n=%lu", MM_FW_TAG,
                (unsigned)gOtaState, (unsigned long)gOtaOffset, (unsigned long)gOtaSize);
-      const uint32_t left = otaArmedNow(now) ? (OTA_ARM_MS - (now - gOtaArmedAt)) / 1000 : 0;
+      uint32_t left = 0;
+      if (gOtaAutoArm) left = OTA_ARM_MS / 1000;  // auto-install stays open while safe; report the full window
+      else if (otaArmedNow(now)) left = (OTA_ARM_MS - (now - gOtaArmedAt)) / 1000;
       otaNotify(op, OTA_OK, left, text);
       return;
     }

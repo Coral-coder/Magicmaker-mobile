@@ -37,7 +37,8 @@ static const SdbKey SDB_KEYS[] = {
     {"vibe", SDB_U8},  {"sd", SDB_U8},   {"wake", SDB_U16}, {"cmd", SDB_U16}, {"star", SDB_U16},
     {"pwr", SDB_U8},   {"il", SDB_U8},   {"loop", SDB_U32}, {"theme", SDB_U8},
     {"ctr", SDB_U8},   {"ovs", SDB_U8},  {"ovf", SDB_U8},  {"prv", SDB_U8},   {"psld", SDB_U8},
-    {"fx", SDB_U8},    {"aup", SDB_U8},  {"srs", SDB_U8}};
+    {"fx", SDB_U8},    {"aup", SDB_U8},  {"srs", SDB_U8},
+    {"txc", SDB_U8},   {"txcs", SDB_U8}, {"aota", SDB_U8}};
 static const uint8_t SDB_KEY_N = sizeof(SDB_KEYS) / sizeof(SDB_KEYS[0]);
 
 static bool     gSdbSetDirty = false;
