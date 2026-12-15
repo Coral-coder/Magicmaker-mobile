@@ -62,7 +62,7 @@ struct TpSettings {
   uint8_t  ovalSize;   // 0..TPD_OVAL_SIZE_N-1
   uint8_t  ovalSoft;   // 0..TPD_OVAL_SOFT_N-1
   bool     preview;    // the mini pictures on library / imagine lines
-  bool     previewAnim;// they play
+  bool     previewSlide;// off (default): the band face, five LEDs in place; on: colours slide across
   bool     fx;         // sparkles and other animation
   bool     autoUpd;    // look for updates over saved Wi-Fi
   uint8_t  scanRest;   // hub scanner rest: TP_SCAN_RESTS index (0 = always listening)
@@ -80,7 +80,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
   gTp.theme = 0;
   gTp.vibe = true;
   gTp.centre = true; gTp.ovalSize = 1; gTp.ovalSoft = 2;
-  gTp.preview = true; gTp.previewAnim = true; gTp.fx = true; gTp.autoUpd = true; gTp.scanRest = 0;
+  gTp.preview = true; gTp.previewSlide = false; gTp.fx = true; gTp.autoUpd = true; gTp.scanRest = 0;
   gTp.wakeCount = true; gTp.musVol = 6;
   gTp.wakeMs = d.wakeMs; gTp.cmdMs = d.cmdMs; gTp.starMs = d.starMs; gTp.power = d.powerLevel;
   gTp.interleave = d.interleave; gTp.loopMs = loopMs;
@@ -103,7 +103,7 @@ static void tpLoadSettings(RelaySettings& d, uint32_t& loopMs) {
     gTp.ovalSize = gTpPrefs.getUChar("ovs", gTp.ovalSize);
     gTp.ovalSoft = gTpPrefs.getUChar("ovf", gTp.ovalSoft);
     gTp.preview = gTpPrefs.getBool("prv", gTp.preview);
-    gTp.previewAnim = gTpPrefs.getBool("pan", gTp.previewAnim);
+    gTp.previewSlide = gTpPrefs.getBool("psld", gTp.previewSlide);
     gTp.fx = gTpPrefs.getBool("fx", gTp.fx);
     gTp.autoUpd = gTpPrefs.getBool("aup", gTp.autoUpd);
     gTp.scanRest = gTpPrefs.getUChar("srs", gTp.scanRest);
@@ -143,7 +143,7 @@ static void tpSaveSettings() {
   gTpPrefs.putUChar("ovs", gTp.ovalSize);
   gTpPrefs.putUChar("ovf", gTp.ovalSoft);
   gTpPrefs.putBool("prv", gTp.preview);
-  gTpPrefs.putBool("pan", gTp.previewAnim);
+  gTpPrefs.putBool("psld", gTp.previewSlide);
   gTpPrefs.putBool("fx", gTp.fx);
   gTpPrefs.putBool("aup", gTp.autoUpd);
   gTpPrefs.putUChar("srs", gTp.scanRest);
@@ -1092,10 +1092,15 @@ static const uint8_t TP_SCAN_REST_N = sizeof(TP_SCAN_RESTS) / sizeof(TP_SCAN_RES
 static void tpMiniShow(uint8_t row, const TpMiniCache& m) {
   if (!gTp.preview || m.dark) return;
   const uint8_t col = (uint8_t)(TPD_COLS - TPD_MINI_N);
-  if (!gTp.previewAnim) { tpdMini(row, col, m.c); return; }
-  static uint16_t buf[TPD_MINI_N][5];
-  for (uint8_t k = 0; k < TPD_MINI_N; k++) memcpy(buf[k], m.f[(gTpFxTick + k * 3u) % 30u], sizeof(buf[k]));
-  tpdMini(row, col, buf);
+  if (gTp.previewSlide) {  // the old look: the pattern's frames slide across the cells
+    static uint16_t buf[TPD_MINI_N][5];
+    for (uint8_t k = 0; k < TPD_MINI_N; k++) memcpy(buf[k], m.f[(gTpFxTick + k * 3u) % 30u], sizeof(buf[k]));
+    tpdMini(row, col, buf);
+    return;
+  }
+  // Default: the band's five LEDs in their real positions, the pattern playing in place as on the band.
+  // m.f[f] stores the frame's LEDs in band-face order (0 top-left, 1 top-right, 2 centre, 3 bot-right, 4 bot-left).
+  tpdMiniBand(row, col, m.f[gTpFxTick % 30u]);
 }
 
 // ---- sparkle (2.9): twinkling stars, a wand-tip cursor, a comet on each send ------------------
@@ -1182,7 +1187,7 @@ static void tpFooter() {
 static bool tpFxWanted() {
   if (gTp.fx) return true;
   if (gTpPage == TP_TEXT) return true;  // the cursor blinks
-  return gTp.preview && gTp.previewAnim && (gTpPage == TP_LIBRARY || gTpPage == TP_IMAGINE);
+  return gTp.preview && (gTpPage == TP_LIBRARY || gTpPage == TP_IMAGINE);
 }
 static void tpFxService(uint32_t now) {
   if (gEngine.sent != gTpFxSent) {
@@ -1738,7 +1743,7 @@ static void tpSettingText(uint8_t i, char* b, size_t n) {
     case ST_OVSIZE: snprintf(b, n, "OVAL SIZE       %u OF %u", gTp.ovalSize + 1, (unsigned)TPD_OVAL_SIZE_N); break;
     case ST_OVSOFT: snprintf(b, n, "OVAL SOFTNESS   %u OF %u", gTp.ovalSoft + 1, (unsigned)TPD_OVAL_SOFT_N); break;
     case ST_PREV: snprintf(b, n, "PREVIEWS        %s", gTp.preview ? "ON" : "OFF"); break;
-    case ST_PANIM: snprintf(b, n, "ANIMATED PREVIEW %s", gTp.previewAnim ? "ON" : "OFF"); break;
+    case ST_PANIM: snprintf(b, n, "SLIDING PREVIEW %s", gTp.previewSlide ? "ON" : "OFF"); break;
     case ST_BL: snprintf(b, n, "BRIGHTNESS      %u", gTp.bl); break;
     case ST_TMO:
       if (gTp.tmoS) snprintf(b, n, "SCREEN TIMEOUT  %u S", gTp.tmoS);
@@ -2361,7 +2366,7 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
     case ST_FX: gTp.fx = !gTp.fx; tpdInvalidate(); break;
     case ST_CENTRE: gTp.centre = !gTp.centre; if (!gTp.centre) tpdBox(0, true); break;
     case ST_PREV: gTp.preview = !gTp.preview; break;
-    case ST_PANIM: gTp.previewAnim = !gTp.previewAnim; break;
+    case ST_PANIM: gTp.previewSlide = !gTp.previewSlide; break;
     case ST_BTSLEEP:
       if (!mmBtSleepAvailable()) { tpToast("NOT IN THIS IMAGE"); return; }
       btSleepSet(gBtSleepCfg != BTS_CFG_ON);
