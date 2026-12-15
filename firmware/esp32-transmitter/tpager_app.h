@@ -3144,7 +3144,7 @@ static bool tpLoop(uint32_t now) {
   // so a mid-flight band transmit or a near-flat battery can't be cut off by the reboot the update ends with.
   {
     const bool txBusy = gEngine.timedJob() || gEngine.program == RELAY_PROG_TX_LOOP || gEngine.program == RELAY_PROG_WAND_LOOP;
-    const bool battOk = gTpPower.pct < 0 || gTpPower.pct >= 15;  // unknown is allowed through
+    const bool battOk = gTpPower.pct < 0 || gTpPower.pct >= 15 || tpOnUsb();  // unknown, >=15%, or on USB
     gOtaAutoArm = gTp.autoOta && gTpBoot.otaOk && !txBusy && battOk && !tpTxCountActive();
   }
 
