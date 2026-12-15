@@ -68,6 +68,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <dirent.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -153,7 +154,19 @@ static volatile uint32_t gMusRate = 44100;  // this track's sample rate
 static volatile uint8_t  gMusLevel = 0;     // 3.0.5: live audio envelope 0..255 (pre-volume), for music-to-band sync
 static int32_t           gMusEnv = 0;       // envelope state (decoder task only); fast attack, slow decay
 static uint8_t gMusVol = 6;                 // 0..10
+static volatile uint8_t gMusRepeat = 0;     // 3.0.6: 0 off, 1 all, 2 one (auto-advance mode)
+static volatile bool gMusShuffle = false;   // 3.0.6: pick the next track at random
+static uint32_t gMusRng = 0;                // xorshift seed for shuffle
 static bool gMusPowered = false;            // I2S + codec + amp on (loop() only)
+
+// A small xorshift, seeded from millis() the first time, for shuffle picks.
+static uint32_t musRand() {
+  uint32_t x = gMusRng;
+  if (!x) x = (millis() ^ 0x9E3779B9u) | 1u;
+  x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+  gMusRng = x;
+  return x;
+}
 static uint32_t gMusPrevMhz = 0;            // CPU speed before playback
 static uint8_t gMusR31 = 0;                 // codec reg 0x31 without the mute bits
 
@@ -787,13 +800,33 @@ static bool musOpenLocked(uint16_t i) {
 }
 
 // The audio task, at the end of a track: the next one that opens, or drain and finish.
+// Honours repeat (off / all / one) and shuffle. gMusCur still holds the just-finished track here
+// (musUnloadLocked leaves it), so capture it before unloading.
 static void musTrackEndLocked() {
   const char* why = musGenWhy();
   if (why) gMusErr = why;  // the track stopped on an error: keep the reason
+  const int32_t finished = gMusCur;
   musUnloadLocked();
   const uint16_t n = gMusList ? gMusList->n : 0;
-  for (int32_t next = gMusCur + 1; next < (int32_t)n; next++)
-    if (musOpenLocked((uint16_t)next)) return;
+  if (n) {
+    // Repeat one: play the same track again.
+    if (gMusRepeat == 2 && finished >= 0 && finished < (int32_t)n && musOpenLocked((uint16_t)finished)) return;
+    // Shuffle: a random track (not the one that just finished, when there is a choice).
+    if (gMusShuffle) {
+      for (uint8_t t = 0; t < 12; t++) {
+        const uint16_t pick = (uint16_t)(musRand() % n);
+        if (n > 1 && (int32_t)pick == finished) continue;
+        if (musOpenLocked(pick)) return;
+      }
+    }
+    // In order from the next track.
+    for (int32_t next = finished + 1; next < (int32_t)n; next++)
+      if (musOpenLocked((uint16_t)next)) return;
+    // Repeat all: wrap round to the start.
+    if (gMusRepeat == 1)
+      for (int32_t next = 0; next <= finished && next < (int32_t)n; next++)
+        if (musOpenLocked((uint16_t)next)) return;
+  }
   gMusCur = -1;
   const uint32_t now = millis();
   gMusDrainAt = now ? now : 1;
@@ -1000,6 +1033,14 @@ static void musNext() {
   const uint16_t n = musCount();
   if (!n) return;
   const int16_t cur = gMusCur;
+  if (gMusShuffle && n > 1) {
+    for (uint8_t t = 0; t < 12; t++) {
+      const uint16_t pick = (uint16_t)(musRand() % n);
+      if ((int16_t)pick == cur) continue;
+      musGo(pick, +1, true);
+      return;
+    }
+  }
   musGo(cur < 0 ? 0 : (uint16_t)((cur + 1) % n), +1, true);
 }
 
@@ -1016,6 +1057,33 @@ static void musSetVolume(uint8_t v) {
   if (v > 10) v = 10;
   gMusVol = v;
   if (gMusPowered) musCodecVolume();
+}
+
+// 3.0.6: shuffle and repeat, read and set by the pager's music screen.
+static uint8_t musRepeat() { return gMusRepeat; }               // 0 off, 1 all, 2 one
+static void musSetRepeat(uint8_t m) { gMusRepeat = (m > 2) ? 0 : m; }
+static void musCycleRepeat() { gMusRepeat = (uint8_t)((gMusRepeat + 1) % 3); }
+static bool musShuffle() { return gMusShuffle; }
+static void musSetShuffle(bool on) { gMusShuffle = on; }
+
+// 3.0.6: the album-art file for track i, as a VFS path ("/sd/music/Album/cover.jpg"), or false if
+// the folder holds none. The track list keeps SD-library paths ("/music/..."); album art is read
+// through the VFS mount (MUS_MOUNT), so this adds the mount prefix. Tries the usual cover names.
+static bool musCoverPath(uint16_t i, char* out, size_t cap) {
+  if (!gMusList || i >= gMusList->n || !out || cap < 16) return false;
+  const char* path = musPathOf(gMusList, i);      // "/music/Album/01 Song.flac" (no mount prefix)
+  const char* slash = strrchr(path, '/');
+  if (!slash) return false;
+  const int dirLen = (int)(slash - path);         // "/music/Album"
+  static const char* const names[] = {"cover.jpg", "cover.jpeg", "folder.jpg", "front.jpg",
+                                       "album.jpg", "albumart.jpg"};
+  for (uint8_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+    const int wrote = snprintf(out, cap, "%s%.*s/%s", MUS_MOUNT, dirLen, path, names[k]);
+    if (wrote <= 0 || (size_t)wrote >= cap) continue;
+    struct stat st;
+    if (stat(out, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) return true;
+  }
+  return false;
 }
 
 // Lists the tracks. A track that is playing keeps playing (and keeps its place in the new list);
