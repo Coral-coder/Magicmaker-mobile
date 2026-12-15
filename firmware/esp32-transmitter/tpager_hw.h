@@ -229,6 +229,16 @@ static void tpPowerRead() {
     if (tpGaugeWord(0x0C, &w)) gTpPower.ma = (int16_t)w;
     if (tpGaugeWord(0x2C, &w)) gTpPower.pct = (int16_t)(w > 100 ? 100 : w);
     if (tpGaugeWord(0x16, &w)) gTpPower.toEmptyMin = w == 0xFFFF ? -1 : (int32_t)w;
+    // 3.0.9: a BQ27220 that has not learned the cell (the firmware writes it no design capacity)
+    // can report 0% State-of-Charge while its own voltage shows a healthy charge. When the gauge's
+    // SoC is contradicted by its voltage, fall back to the single-cell LiPo curve so the pager, the
+    // app and the BT-update auto-arm gate don't act on a false 0; the runtime estimate is then
+    // unknown rather than a misleading 0. A genuinely near-flat cell (mv < 3300) is left at its low
+    // reading, so the low-battery protection still holds.
+    if (gTpPower.pct <= 0 && gTpPower.mv >= 3300) {
+      gTpPower.pct = (int16_t)(batteryPercentFromMv((float)gTpPower.mv) + 0.5f);
+      gTpPower.toEmptyMin = -1;
+    }
   }
   if (gTpPower.pmuOk) {
     const int st = tpI2cRead8(TP_I2C_PMU, 0x0B);
