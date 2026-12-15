@@ -757,13 +757,6 @@ static void tpLibAlloc() {
   if (!gTpLib) gTpLibCap = 0;
 }
 
-static int tpLibFind(const uint8_t* p, uint8_t n) {
-  for (uint16_t i = 0; i < gTpLibN; i++) {
-    if (gTpLib[i].len == n && memcmp(gTpLib[i].pkt, p, n) == 0) return i;
-  }
-  return -1;
-}
-
 // Undo the CC04 "wake all" widening: a wake record broadened from CC 03 00 01 00 to
 // CC 04 00 01 00 80 is put back to CC 03 00 01 00. Two effects: the stored packet transmits the
 // original wake ping that woke the bands 100%, and a re-heard widened copy normalises to the same
@@ -781,6 +774,53 @@ static uint8_t tpDewiden(const uint8_t* p, uint8_t n, uint8_t* out) {
     }
   }
   return j;
+}
+
+// The canonical form by which two library entries are "the same packet": de-widened (above), then
+// with the zero-length E0..E3 repeat/channel markers dropped. Those markers never change the light
+// the band plays (docs/PACKET_REFERENCE.md sections 2-3): they are a 5 s repeat guard, and RE-FIRE
+// EVERY SEND rotates the marker on each send, so one pattern is heard as E1 00 ..., E2 00 ...,
+// E3 00 ..., byte-different copies of the same look. Matching on the canonical form collapses those
+// to one entry while leaving genuinely different effects (different E9 body, colour or params)
+// distinct. 'out' needs room for n bytes (never longer than the input). Returns the canonical length.
+static uint8_t tpCanon(const uint8_t* p, uint8_t n, uint8_t* out) {
+  uint8_t tmp[sizeof(gTpLib[0].pkt)];
+  const uint8_t m = tpDewiden(p, n, tmp);
+  if (m < 2 || tmp[0] != 0x83 || tmp[1] != 0x01) { memcpy(out, tmp, m); return m; }
+  uint8_t j = 0;
+  out[j++] = tmp[0];
+  out[j++] = tmp[1];
+  uint8_t i = 2;
+  while (i < m) {
+    const uint8_t type = tmp[i];
+    if (i + 1 >= m) { out[j++] = tmp[i++]; break; }   // trailing byte with no length: keep it
+    const uint8_t lenb = tmp[i + 1];
+    if (type == 0xCF && lenb == 0x9B) {               // legacy Starlight record takes the rest
+      while (i < m) out[j++] = tmp[i++];
+      break;
+    }
+    const uint8_t vlen = (uint8_t)(lenb & 0x1F);
+    uint8_t rec = (uint8_t)(2 + vlen);
+    if ((uint16_t)i + rec > m) rec = (uint8_t)(m - i);                       // truncated: keep rest
+    if (type >= 0xE0 && type <= 0xE3 && vlen == 0) { i = (uint8_t)(i + rec); continue; }  // drop marker
+    for (uint8_t k = 0; k < rec; k++) out[j++] = tmp[i + k];
+    i = (uint8_t)(i + rec);
+  }
+  return j;
+}
+
+// Finds a stored entry that is the same packet as p (length n), comparing the canonical form so a
+// re-heard copy that differs only by the CC04 widening or a rotated E0..E3 marker matches the one
+// already shown. p is the de-widened packet from tpLibTake; tpCanon's de-widening is idempotent.
+static int tpLibFind(const uint8_t* p, uint8_t n) {
+  uint8_t qc[sizeof(gTpLib[0].pkt)];
+  const uint8_t qn = tpCanon(p, n, qc);
+  for (uint16_t i = 0; i < gTpLibN; i++) {
+    uint8_t ec[sizeof(gTpLib[0].pkt)];
+    const uint8_t en = tpCanon(gTpLib[i].pkt, gTpLib[i].len, ec);
+    if (en == qn && memcmp(ec, qc, qn) == 0) return (int)i;
+  }
+  return -1;
 }
 
 static void tpLibTake(const DbEntry& e) {
@@ -1193,11 +1233,17 @@ static void tpStar(uint8_t row, uint8_t col, uint8_t phase) {
   if (c[0] != ' ') tpdPut(row, col, c, TPC_ACCENT);
 }
 
-static void tpListRow(uint8_t row, bool sel, const char* text) {
+static void tpListRow(uint8_t row, bool sel, const char* text, bool miniGap = false) {
   char buf[TPD_COLS + 1];
   const char cur = !sel ? ' ' : (gTp.fx ? ((gTpFxTick >> 1) & 1 ? '+' : '*') : '>');  // the wand's tip
   snprintf(buf, sizeof(buf), "%c%s", cur, text);
   tpdLine(row, buf, sel ? TPC_SEL : TPC_NORMAL);
+  // Library rows carry a mini pattern picture in the last TPD_MINI_N cells. Stop the selection bar
+  // one cell short of it so the highlight never sits behind the band animation and a blank gap cell
+  // keeps the two apart; the mini's own dark cells then show the plain row background, not the
+  // highlight colour.
+  if (miniGap && sel && row < TPD_ROWS)
+    for (uint8_t c = (uint8_t)(TPD_COLS - TPD_MINI_N - 1); c < TPD_COLS; c++) gTpdAttr[row][c] = TPC_NORMAL;
 }
 
 static void tpScrollTo(int16_t sel, int16_t rows) {
@@ -1696,7 +1742,7 @@ static void tpDrawLibrary() {
     // ">K V LABEL" in 29 columns, one blank, then the mini picture in the last TPD_MINI_N.
     snprintf(text, sizeof(text), "%s %c %-.25s", tpKindName(e.kind), vOnly ? 'V' : ' ',
              e.label[0] ? e.label : (e.desc[0] ? e.desc : hex));
-    tpListRow((uint8_t)(1 + r), sel, text);
+    tpListRow((uint8_t)(1 + r), sel, text, true);  // keep the selection bar clear of the mini picture
     if (vOnly && !sel) tpdPut((uint8_t)(1 + r), 3, "V", TPC_WARN);
     tpMiniShow((uint8_t)(1 + r), m);
   }
@@ -1813,7 +1859,8 @@ enum : uint8_t { ST_THEME = 0, ST_FX, ST_CENTRE, ST_OVSIZE, ST_OVSOFT, ST_PREV, 
                  ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_WCOUNT, ST_TXCOUNT, ST_TXCOUNTSEC, ST_MUSVOL, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
                  ST_LIBSAVE, ST_LIBLOAD, ST_NETS, ST_AUTOUPD, ST_AUTOOTA, ST_UPDNOW, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
-  static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
+  // Named levels, weakest to strongest. The radio's BEACON_POWER[4] maps these to -12, -6, 0, +9 dBm.
+  static const char* const PWR[4] = {"LOW", "MEDIUM", "HIGH", "EXTREME"};
   switch (i) {
     case ST_THEME: snprintf(b, n, "THEME           %s", TPD_THEMES[gTp.theme].name); break;
     case ST_FX: snprintf(b, n, "SPARKLE & MAGIC %s", gTp.fx ? "ON" : "OFF"); break;
