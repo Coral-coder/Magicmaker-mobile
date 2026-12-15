@@ -48,7 +48,8 @@ static uint8_t  gNetTry = 0;           // the saved network being joined
 static uint32_t gNetAt = 0;            // the current step's start / last data
 static uint32_t gNetNextAt = NET_FIRST_MS;
 static bool     gNetManual = false;    // CHECK FOR UPDATE asked
-static char     gNetNote[24] = "";     // the last result, for SETTINGS and WIFI NETWORKS
+static char     gNetNote[48] = "";     // the last result, for SETTINGS and WIFI NETWORKS
+static char     gNetTlsErr[40] = "";   // mbedTLS reason from the last failed handshake, if any
 
 // The newest version on offer (from the list) and the one cached on the card.
 struct NetUpd { char ver[12]; char md5[33]; uint32_t size; char path[48]; };
@@ -282,18 +283,41 @@ static bool netParse(const String& js, NetUpd* u, char* app, size_t appCap) {
 
 // >0: the HTTP status. 0: begin() failed. <0: an HTTPClient connect/TLS error (for example the
 // clock is not set, so the certificate reads as not yet valid: the read needs a synced clock).
+// A short, human reason for an HTTPClient error code (<=0), for the on-screen note.
+static const char* netErrText(int code) {
+  switch (code) {
+    case 0:   return "cannot start";      // begin() failed
+    case -1:  return "cannot connect";    // connect/TLS handshake refused
+    case -4:  return "not connected";
+    case -5:  return "connection lost";
+    case -7:  return "no server";
+    case -8:  return "low memory";
+    case -11: return "read timeout";
+    default:  return "connect error";
+  }
+}
+
 static int netHttpGet(const char* url) {
   if (!gNetCli) {
     gNetCli = new WiFiClientSecure();
     gNetCli->setCACert(TP_NET_ROOTS);
-    gNetCli->setTimeout(10);
+    gNetCli->setTimeout(20);  // a cold TLS handshake on a weak/hotspot link can take longer than 10s
   }
   if (!gNetHttp) gNetHttp = new HTTPClient();
-  gNetHttp->setTimeout(10000);
+  gNetHttp->setTimeout(20000);
   gNetHttp->setReuse(false);
   gNetHttp->setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // a direct 200 today; follow if that changes
   if (!gNetHttp->begin(*gNetCli, url)) return 0;
-  return gNetHttp->GET();
+  const int code = gNetHttp->GET();
+  if (code <= 0) {
+    // Capture the real TLS reason (e.g. "certificate is not valid yet" = unset clock, or a CA
+    // mismatch) before tearing the client down, then rebuild fresh so a retry gets a clean handshake.
+    gNetTlsErr[0] = '\0';
+    if (gNetCli) gNetCli->lastError(gNetTlsErr, sizeof(gNetTlsErr));
+    gNetHttp->end(); delete gNetHttp; gNetHttp = nullptr;
+    delete gNetCli; gNetCli = nullptr;
+  }
+  return code;
 }
 
 // Some Wi-Fi networks block NTP (UDP 123), so SNTP never answers and the clock stays near 1970. The
@@ -357,11 +381,19 @@ static bool netClockFromHttp() {
 
 static void netCheck(uint32_t now) {
   netNote("READING THE RELEASE");
-  const int code = netHttpGet(NET_JSON_URL);
+  // The certificate's validity dates are checked against the clock, so make sure it is set first
+  // (SNTP may have been blocked). Without a clock the handshake fails and the release never reads.
+  if (time(nullptr) <= 1700000000) netClockFromHttp();
+  int code = netHttpGet(NET_JSON_URL);
+  if (code <= 0) {  // one clean retry: a cold handshake often fails the first time on a weak link
+    delay(400);
+    code = netHttpGet(NET_JSON_URL);
+  }
   if (code != 200) {
-    char b[24];
+    char b[48];
     if (code > 0) snprintf(b, sizeof(b), "RELEASE HTTP %d", code);
-    else snprintf(b, sizeof(b), "RELEASE NOT READ");
+    else if (gNetTlsErr[0]) snprintf(b, sizeof(b), "READ FAIL: %s", gNetTlsErr);
+    else snprintf(b, sizeof(b), "READ FAIL: %s", netErrText(code));
     netNote(b);
     netStop(now, false);
     return;
@@ -392,7 +424,17 @@ static void netCheck(uint32_t now) {
   char url[160], tmp[48];
   snprintf(url, sizeof(url), "%s%s", NET_BIN_BASE, app);
   netPaths(u.ver, nullptr, nullptr, tmp);
-  if (netHttpGet(url) != 200) { netNote("DOWNLOAD REFUSED"); netStop(now, false); return; }
+  int dcode = netHttpGet(url);
+  if (dcode <= 0) { delay(400); dcode = netHttpGet(url); }  // same one clean retry as the release read
+  if (dcode != 200) {
+    char b[48];
+    if (dcode > 0) snprintf(b, sizeof(b), "DOWNLOAD HTTP %d", dcode);
+    else if (gNetTlsErr[0]) snprintf(b, sizeof(b), "DOWNLOAD FAIL: %s", gNetTlsErr);
+    else snprintf(b, sizeof(b), "DOWNLOAD FAIL: %s", netErrText(dcode));
+    netNote(b);
+    netStop(now, false);
+    return;
+  }
   gNetFile = SD.open(tmp, FILE_WRITE);
   if (!gNetFile) { netNote("SD WRITE FAILED"); netStop(now, false); return; }
   gNetGet = u;

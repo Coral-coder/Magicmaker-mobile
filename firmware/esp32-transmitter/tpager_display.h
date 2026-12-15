@@ -108,6 +108,7 @@ static uint8_t gTpdAttr[TPD_ROWS][TPD_COLS];
 static const uint8_t TPD_MINI_N = 10;
 struct TpdMini {
   bool     on;
+  uint8_t  mode;                     // 0 = filmstrip (cells x stripes); 1 = band face (5 LEDs in c[0])
   uint8_t  col;                      // first text column
   uint16_t c[TPD_MINI_N][5];         // RGB565 per cell and stripe; 0 = the row's background
 };
@@ -598,8 +599,19 @@ static void tpdLine(uint8_t row, const char* s, uint8_t attr = TPC_NORMAL) {
 static void tpdMini(uint8_t row, uint8_t col, const uint16_t c[TPD_MINI_N][5]) {
   if (row >= TPD_ROWS || col + TPD_MINI_N > TPD_COLS) return;
   gTpdMini[row].on = true;
+  gTpdMini[row].mode = 0;
   gTpdMini[row].col = col;
   memcpy(gTpdMini[row].c, c, sizeof(gTpdMini[row].c));
+}
+// A band-face mini over a row's end: the five LEDs in their real band positions (one frame), for the
+// animated preview. leds[]: 0=top-left, 1=top-right, 2=centre, 3=bottom-right, 4=bottom-left; 0 = off.
+static void tpdMiniBand(uint8_t row, uint8_t col, const uint16_t leds[5]) {
+  if (row >= TPD_ROWS || col + TPD_MINI_N > TPD_COLS) return;
+  gTpdMini[row].on = true;
+  gTpdMini[row].mode = 1;
+  gTpdMini[row].col = col;
+  memset(gTpdMini[row].c, 0, sizeof(gTpdMini[row].c));
+  for (uint8_t s = 0; s < 5; s++) gTpdMini[row].c[0][s] = leds[s];
 }
 static void tpdLinef(uint8_t row, uint8_t attr, const char* fmt, ...) {
   char buf[TPD_COLS + 1];
@@ -679,7 +691,7 @@ static uint32_t tpdRowHashBase(uint8_t r) {
     h = (h ^ (uint8_t)gTpdText[r][c]) * 16777619u;
     h = (h ^ gTpdAttr[r][c]) * 16777619u;
   }
-  if (gTpdMini[r].on) h = (h ^ (uint32_t)(0x100 | gTpdMini[r].col)) * 16777619u;
+  if (gTpdMini[r].on) h = (h ^ (uint32_t)(0x100 | gTpdMini[r].col | (gTpdMini[r].mode << 9))) * 16777619u;
   if (gTpdBox && tpdBoxRow(r)) h = (h ^ (0x10000u | gTpdBox)) * 16777619u;
   return h ? h : 1;
 }
@@ -746,7 +758,30 @@ static void tpdDrawSpan(uint8_t r, uint16_t xa, uint16_t xb) {
       }
     }
   }
-  if (gTpdMini[r].on) {
+  if (gTpdMini[r].on && gTpdMini[r].mode == 1) {
+    // Band face: the five LEDs in their real positions across the mini area, animated in place.
+    // Slots: 0 top-left, 1 top-right, 2 centre, 3 bottom-right, 4 bottom-left. Off LEDs show a dim
+    // dot so the band's shape stays readable; a lit LED shows its colour.
+    const TpdMini& m = gTpdMini[r];
+    const uint8_t a = gTpdAttr[r][m.col] < TPC_COUNT ? gTpdAttr[r][m.col] : TPC_NORMAL;
+    const uint16_t bg = TPD_BG[a], bgb = tpdSwap(bg), dim = tpdBlend(bg, 0x8410, 40);  // bg nudged toward grey
+    const int16_t aw = (int16_t)(TPD_MINI_N * TPD_CW);
+    const int16_t cx = aw / 2, cy = TPD_CH / 2, lx = aw / 4, rx = aw - aw / 4, ty = TPD_CH / 4, by = TPD_CH - TPD_CH / 4;
+    const int16_t px5[5] = {lx, rx, cx, rx, lx}, py5[5] = {ty, ty, cy, by, by};
+    const int16_t rad = 5, r2 = rad * rad;
+    const uint16_t x0 = (uint16_t)m.col * TPD_CW;
+    for (uint8_t y = 0; y < TPD_CH; y++) {
+      uint16_t* px = gTpdLine + (uint32_t)y * TPD_TW + x0;
+      for (int16_t x = 0; x < aw; x++) {
+        uint16_t out = bgb;
+        for (uint8_t s = 0; s < 5; s++) {
+          const int16_t dx = x - px5[s], dy = (int16_t)y - py5[s];
+          if (dx * dx + dy * dy <= r2) { out = tpdSwap(m.c[0][s] ? m.c[0][s] : dim); break; }
+        }
+        px[x] = out;
+      }
+    }
+  } else if (gTpdMini[r].on) {
     // Stripes 3 px high with a 1 px gap (5 x 3 + 4 = TPD_CH); a dark LED shows the cell's background.
     const TpdMini& m = gTpdMini[r];
     for (uint8_t k = 0; k < TPD_MINI_N; k++) {
