@@ -489,7 +489,8 @@ static void x3DrawDevices() {
 
 enum : uint8_t { ST_SCAN = 0, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP, ST_OTA, ST_FULL, ST_OFF, ST_N };
 static void x3SettingText(uint8_t i, char* b, size_t n) {
-  static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
+  // Named levels, weakest to strongest. The radio's BEACON_POWER[4] maps these to -12, -6, 0, +9 dBm.
+  static const char* const PWR[4] = {"LOW", "MEDIUM", "HIGH", "EXTREME"};
   switch (i) {
     case ST_SCAN: snprintf(b, n, "HUB SCANNER    %s", hubScanEnabled() ? "ON" : "OFF"); break;
     case ST_WAKE: snprintf(b, n, "WAKE PING     <%u MS>", gEngine.set.wakeMs); break;
