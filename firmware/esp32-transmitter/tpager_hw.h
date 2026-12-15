@@ -16,6 +16,7 @@
 #include <Wire.h>
 #include <SPI.h>
 #include "board.h"
+#include "battery_model.h"  // batteryPercentFromMv(): LiPo voltage curve, for the fuel-gauge fallback below
 
 #if MM_TPAGER
 
