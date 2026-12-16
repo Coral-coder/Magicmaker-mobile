@@ -56,6 +56,12 @@ struct ContentView: View {
     @ObservedObject private var vfdSettings: VFDSettings = VFDSettings.shared
     /// Opens like Android, on SCAN. Both themes show and change this tab.
     @State private var tab: MainTab = .scan
+    /// Compact on every iPhone (portrait only), regular on the iPhone Duo's inner display and on
+    /// iPad. The standard theme lays the tabs out along the bottom when compact and down a side rail
+    /// when regular, so the wider inner display gives the screen its full width. Apple's HIG,
+    /// "Designing for iPhone Duo": a compact layout for the outer display and a regular one for the
+    /// inner display cover every pose, propped included.
+    @Environment(\.horizontalSizeClass) private var hSize
 
     /// The relay link and status poll. Kept here, not built in `body`, so a redraw does not
     /// start the 2 s wait again.
@@ -97,14 +103,30 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private var standardContent: some View {
+        Group {
+            if hSize == .regular {
+                wideContent
+            } else {
+                compactContent
+            }
+        }
+        .background(MMTheme.navy)
+        // A story skin changes every colour: rebuild the screens so all of them re-read it.
+        .id(vfdSettings.skin)
+        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
+    }
+
+    /// iPhone (portrait) and the Duo's outer display: one screen with the 5-across tab grid along the
+    /// bottom. Unchanged from before the Duo work.
+    private var compactContent: some View {
         VStack(spacing: 0) {
             TelemetryBar()
             MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MMGridTabBar(
                 selection: $tab,
@@ -114,9 +136,37 @@ struct ContentView: View {
                 icon: { (item: MainTab) -> String in item.icon }
             )
         }
-        // A story skin changes every colour: rebuild the screens so all of them re-read it.
-        .id(vfdSettings.skin)
-        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
+    }
+
+    /// The Duo's inner display (and iPad): the same telemetry bar and header across the top, then the
+    /// tabs as a single-column rail down the leading edge with the active screen taking the rest of
+    /// the width. The rail sits on the leading side so it stays clear of the centre folding region.
+    private var wideContent: some View {
+        VStack(spacing: 0) {
+            TelemetryBar()
+            MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    MMGridTabBar(
+                        selection: $tab,
+                        tabs: MainTab.allCases,
+                        columns: 1,
+                        title: { (item: MainTab) -> String in item.title },
+                        icon: { (item: MainTab) -> String in item.icon }
+                    )
+                    Spacer(minLength: 0)  // fill the rest of the rail height with the panel colour
+                }
+                .frame(width: 96, alignment: .top)
+                .frame(maxHeight: .infinity)
+                .background(MMTheme.panel)
+                Rectangle()
+                    .fill(MMTheme.panelLine)
+                    .frame(width: 0.5)
+                tabContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxHeight: .infinity)
+        }
     }
 
     @ViewBuilder
