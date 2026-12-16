@@ -125,7 +125,7 @@ enum VFDTxScreen: VFDScreen {
         if ui.has("sel") && storedLoop == loopId {
             wanted = Int64(ui.int("sel"))
         }
-        return library.validSelection(wanted)
+        return library.validSelection(ctx.store.transmitShownId(wanted))
     }
 
     /// TxScreen.intervalSec: follows tx.txLoopIntervalMs, or the last committed slider value
@@ -555,53 +555,71 @@ enum VFDTxScreen: VFDScreen {
         return y + VFDW.ctrlH + 2
     }
 
+    /// GRID's NO ANIMATION section: its fold key (a "*" key, kept with the FAVOURITES and folder
+    /// folds) and its header.
+    static let gridStillKey: String = "*NO ANIMATION"
+    static let gridStillTitle: String = "NO ANIMATION"
+
     /// What GRID shows: the whole library (the folders, then the sections the CLASS filter keeps,
-    /// or what the search found), in the list's order, each packet once. The FAVOURITES group is
-    /// left out, so a favourite stays in the section or folder it is in rather than being pulled
-    /// to the top; GRID only changes the layout. Folding does not apply: the grid has no headers.
-    fileprivate static func gridRows(_ st: VFDTxState) -> [VFDTxRow] {
-        var out: [VFDTxRow] = []
+    /// or what the search found), in the list's order, each packet once, under the list's headers.
+    /// A group keeps only its packets whose band face plays; the ones with nothing to play are
+    /// gathered, in the same order, in one NO ANIMATION group after all the others. The FAVOURITES
+    /// group is left out, so a favourite stays in the section or folder it is in rather than being
+    /// pulled to the top; GRID only changes the layout.
+    fileprivate static func gridGroups(_ st: VFDTxState) -> [VFDTxGridGroup] {
+        var out: [VFDTxGridGroup] = []
+        var still: [VFDTxRow] = []
         var seen = Set<String>()
         for group in st.shown.groups {
             if group.key == VFDTxGroupKeys.favourites { continue }
             if group.builtIn && st.query.isEmpty && !st.visible.contains(group.key) { continue }
+            var animated: [VFDTxRow] = []
             for row in group.rows {
                 let key: String = "\(row.packet.id)-\(row.packet.hex)"
-                if seen.insert(key).inserted {
-                    out.append(row)
+                if !seen.insert(key).inserted { continue }
+                if BandTimelineCache.plays(row.packet.hex) {
+                    animated.append(row)
+                } else {
+                    still.append(row)
                 }
             }
+            if !animated.isEmpty {
+                out.append(VFDTxGridGroup(key: group.key, title: group.title, rows: animated))
+            }
+        }
+        if !still.isEmpty {
+            out.append(VFDTxGridGroup(key: VFDTxScreen.gridStillKey, title: VFDTxScreen.gridStillTitle, rows: still))
         }
         return out
     }
 
-    /// GRID: the whole library as small tiles packed as many across as fit, in their own scroll
-    /// region. A tile is only the packet's live band face; a packet with no effect the face can
-    /// play shows its name instead (running as a ticker when it is wider than the tile). A tap
-    /// sends, a hold opens the row's menu. Only whole rows of tiles are drawn. Taps "tile:<index>".
+    /// GRID: the library as small tiles packed as many across as fit, under foldable section
+    /// headers, in their own scroll region. A tile is only the packet's live band face; the
+    /// packets with no effect the face can play sit in the NO ANIMATION section at the bottom and
+    /// show their name instead (running as a ticker when it is wider than the tile). A tap sends,
+    /// a hold opens the row's menu. Only whole rows of tiles are drawn. Taps "tile:<index>",
+    /// headers "section:<key>".
     fileprivate static func drawGrid(_ ctx: VFDContext, _ ui: VFDUIState, _ st: VFDTxState, listTop: Int) {
         let fb: VFDFrameBuffer = ctx.fb
         let L: VFDLayout = ctx.L
         let bottom: Int = L.contentBottom
         let viewH: Int = bottom - listTop
         if viewH <= 0 { return }
-        let rows: [VFDTxRow] = VFDTxScreen.gridRows(st)
-        if rows.isEmpty {
+        let gap: Int = VFDTxScreen.tileGap
+        let face: Int = VFDTxScreen.tileFace
+        let cols: Int = max(3, (L.width + gap) / (face + 4 + gap))
+        let layout: VFDTxGridLayout = VFDTxGridLayoutCache.current(st, cols: cols)
+        if layout.groups.isEmpty {
             let text: String = st.query.isEmpty
                 ? VFDTxScreen.emptyText
                 : "NOTHING FOUND — × CLEARS THE SEARCH"
             VFDTxScreen.drawEmpty(fb, L, listTop: listTop, viewH: viewH, text: text)
             return
         }
-        let gap: Int = VFDTxScreen.tileGap
-        let face: Int = VFDTxScreen.tileFace
-        let cols: Int = max(3, (L.width + gap) / (face + 4 + gap))
         let tileW: Int = (L.width - (cols - 1) * gap) / cols
-        let tileH: Int = 2 + face + 2
-        let pitch: Int = tileH + gap
-        let lineCount: Int = (rows.count + cols - 1) / cols
-        let top: Int = listTop + 2
-        let total: Int = 2 + lineCount * pitch
+        let tileH: Int = VFDTxGridLayout.tileH
+        let pitch: Int = VFDTxGridLayout.pitch
+        let total: Int = layout.height
         let s: Int = ctx.scroll(VFDTxScreen.gridRegion, limit: total - viewH)
         let shownRows: Int = VFDTxScreen.clippedRows(fb, listTop, viewH)
         fb.scrollRegion(id: VFDTxScreen.gridRegion, 0, listTop, fb.cols, viewH,
@@ -609,16 +627,38 @@ enum VFDTxScreen: VFDScreen {
         fb.pushClip(0, listTop, fb.cols, viewH, dy: -s)
         let faces: VFDTxHistoryFaces = VFDTxHistoryFaces.shared
         var index: Int = 0
-        for row in rows {
-            let col: Int = index % cols
-            let line: Int = index / cols
-            let x: Int = L.left + col * (tileW + gap)
-            let ty: Int = top + line * pitch
-            let screenTop: Int = ty - s
-            // Whole tiles only (a view shorter than one tile shows what fits).
-            let whole: Bool = screenTop >= listTop && screenTop + tileH <= bottom
-            let cut: Bool = viewH < tileH + 2 && screenTop < bottom && screenTop + tileH > listTop
-            if whole || cut {
+        for (g, group) in layout.groups.enumerated() {
+            let headY: Int = listTop + layout.heads[g]
+            let headScreen: Int = headY - s
+            let folded: Bool = st.collapsed.contains(group.key)
+            if headScreen + VFDTxScreen.headH + VFDW.gap > listTop && headScreen < bottom {
+                let groupKey: String = group.key
+                VFDW.section(fb, L, L.left, headY, L.width, group.title, count: group.rows.count,
+                             collapsed: folded, name: "section:" + VFDW.upper(groupKey),
+                             action: {
+                                 VFDTxScreen.toggleCollapsed(ui, groupKey)
+                             })
+            }
+            if folded {
+                index += group.rows.count
+                continue
+            }
+            let tilesTop: Int = listTop + layout.tiles[g]
+            // Tiles are numbered through the whole grid, so later groups keep their numbers
+            // whether or not this one is drawn to its end.
+            let base: Int = index
+            index += group.rows.count
+            for (i, row) in group.rows.enumerated() {
+                let col: Int = i % cols
+                let line: Int = i / cols
+                let x: Int = L.left + col * (tileW + gap)
+                let ty: Int = tilesTop + line * pitch
+                let screenTop: Int = ty - s
+                if screenTop > bottom { break }
+                // Whole tiles only (a view shorter than one tile shows what fits).
+                let whole: Bool = screenTop >= listTop && screenTop + tileH <= bottom
+                let cut: Bool = viewH < tileH + 2 && screenTop < bottom && screenTop + tileH > listTop
+                if !(whole || cut) { continue }
                 let packet: MagicPacket = row.packet
                 let selected: Bool = packet.id == st.selectedId
                 fb.box(x, ty, tileW, tileH, selected ? VFDInk.highlight : VFDInk.dim)
@@ -640,13 +680,12 @@ enum VFDTxScreen: VFDScreen {
                         VFDTxScreen.drawRunningLabel(ctx, x + 2, ly, label, room: room, ink)
                     }
                 }
-                VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(index)", action: {
+                VFDW.tap(fb, x, ty, tileW, tileH, "tile:\(base + i)", action: {
                     VFDTxScreen.selectPacket(ctx, ui, packet)
                 }, long: {
                     VFDTxScreen.showActions(ctx, ui, packet)
                 })
             }
-            index += 1
         }
         fb.popClip()
         VFDW.listScrollbar(fb, listTop, viewH, total, s)
@@ -1033,7 +1072,7 @@ private struct VFDTxLibrary {
     let ids: Set<Int64>
     /// Each packet's label by id (the first packet with that id).
     let labels: [Int64: String]
-    /// The first packet of allTransmitPackets(), or -1 for an empty library.
+    /// The first packet of transmitLibrary(), or -1 for an empty library.
     let firstId: Int64
 
     /// The canonical hex of a library row. Stored rows are canonical already (upper-case hex
@@ -1135,7 +1174,7 @@ private enum VFDTxLibraryCache {
     static var generation: Int = 0
 
     static func current(_ store: MagicStore) -> VFDTxLibrary {
-        let all: [MagicPacket] = store.allTransmitPackets()
+        let all: [MagicPacket] = store.transmitLibrary()
         if let hit = cached, revision == store.revision, count == all.count {
             return hit
         }
@@ -1164,7 +1203,7 @@ private enum VFDTxLibraryCache {
     /// or the library changes.
     static func shown(_ store: MagicStore, _ query: String) -> (library: VFDTxLibrary, found: Int) {
         let whole: VFDTxLibrary = current(store)
-        let all: [MagicPacket] = store.allTransmitPackets()
+        let all: [MagicPacket] = store.transmitLibrary()
         if query.isEmpty {
             return (library: whole, found: all.count)
         }
@@ -1210,6 +1249,77 @@ private enum VFDTxLayoutCache {
         query = st.query
         visible = st.visible
         collapsed = st.collapsed
+        return built
+    }
+}
+
+/// One group of GRID: a folder or section's packets that animate, or the NO ANIMATION group.
+private struct VFDTxGridGroup {
+    /// What folding goes by (VFDTxGroup.key, or VFDTxScreen.gridStillKey).
+    let key: String
+    let title: String
+    let rows: [VFDTxRow]
+}
+
+/// Where GRID's headers and tiles sit, in rows from the grid's first row.
+@MainActor
+private struct VFDTxGridLayout {
+    static var tileH: Int { 2 + VFDTxScreen.tileFace + 2 }
+    static var pitch: Int { tileH + VFDTxScreen.tileGap }
+
+    var groups: [VFDTxGridGroup] = []
+    /// Row of each group's header (what VFDW.section is given).
+    var heads: [Int] = []
+    /// Row of each group's first line of tiles.
+    var tiles: [Int] = []
+    var height: Int = 0
+
+    static func build(_ groups: [VFDTxGridGroup], collapsed: Set<String>, cols: Int) -> VFDTxGridLayout {
+        var out = VFDTxGridLayout()
+        out.groups = groups
+        // VFDW.section draws sectionGap - gap rows down from its row and returns the row under its
+        // rule, as the list's header blocks are stacked.
+        let headerBlock: Int = VFDW.sectionGap - VFDW.gap + VFDW.sectionH + VFDW.gap
+        var y: Int = 0
+        for group in groups {
+            out.heads.append(y)
+            y += headerBlock
+            out.tiles.append(y)
+            if !collapsed.contains(group.key) {
+                let lines: Int = (group.rows.count + max(1, cols) - 1) / max(1, cols)
+                y += lines * pitch
+            }
+        }
+        out.height = y + 2
+        return out
+    }
+}
+
+/// GRID's groups and layout, built again only when the library, the search, the CLASS filter, the
+/// folds or the tiles across change: sorting the packets by whether they animate walks the whole
+/// library, and the draw runs twice a frame.
+@MainActor
+private enum VFDTxGridLayoutCache {
+    static var generation: Int = -1
+    static var query: String = ""
+    static var visible: Set<String> = []
+    static var collapsed: Set<String> = []
+    static var cols: Int = -1
+    static var cached: VFDTxGridLayout? = nil
+
+    static func current(_ st: VFDTxState, cols: Int) -> VFDTxGridLayout {
+        let gen: Int = VFDTxLibraryCache.generation
+        if let hit = cached, generation == gen, query == st.query, visible == st.visible,
+           collapsed == st.collapsed, self.cols == cols {
+            return hit
+        }
+        let built: VFDTxGridLayout = VFDTxGridLayout.build(VFDTxScreen.gridGroups(st), collapsed: st.collapsed, cols: cols)
+        cached = built
+        generation = gen
+        query = st.query
+        visible = st.visible
+        collapsed = st.collapsed
+        self.cols = cols
         return built
     }
 }

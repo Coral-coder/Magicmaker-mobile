@@ -191,6 +191,11 @@ private struct TxRowItem: Identifiable {
 private struct TxSectionGroup: Identifiable {
     let section: LivePacketSection
     let rows: [TxRowItem]
+    /// What GRID shows under this section's header: the rows whose band face plays.
+    let animatedRows: [TxRowItem]
+    /// The rows with nothing for the face to play: GRID puts them in its NO ANIMATION section at
+    /// the bottom instead.
+    let stillRows: [TxRowItem]
 
     var id: String { section.id }
 }
@@ -201,7 +206,7 @@ private struct TxLibrarySnapshot {
     let ids: Set<Int64>
     /// Each packet's label by id (the first packet with that id, as Android's `firstOrNull`).
     let labels: [Int64: String]
-    /// The first packet of `allTransmitPackets()`, or -1 for an empty library.
+    /// The first packet of `transmitLibrary()`, or -1 for an empty library.
     let firstId: Int64
 
     static let empty = TxLibrarySnapshot(groups: [], ids: [], labels: [:], firstId: -1)
@@ -225,10 +230,19 @@ private func txBuildSnapshot(_ all: [MagicPacket]) -> TxLibrarySnapshot {
         if packets.isEmpty { continue }
         var rows: [TxRowItem] = []
         rows.reserveCapacity(packets.count)
+        var animated: [TxRowItem] = []
+        var still: [TxRowItem] = []
         for packet in packets {
-            rows.append(TxRowItem(packet: packet))
+            let row = TxRowItem(packet: packet)
+            rows.append(row)
+            // Sorted here, off the main thread: the check can build the packet's band timeline.
+            if BandTimelineCache.plays(packet.hex) {
+                animated.append(row)
+            } else {
+                still.append(row)
+            }
         }
-        groups.append(TxSectionGroup(section: entry.0, rows: rows))
+        groups.append(TxSectionGroup(section: entry.0, rows: rows, animatedRows: animated, stillRows: still))
     }
     var ids = Set<Int64>()
     ids.reserveCapacity(all.count)
@@ -250,6 +264,8 @@ private enum TxScreenPrefs {
     /// The library as a grid of band-face tiles. The same key as VFDTxScreen.libraryGridKey and
     /// Android's MagicStore.KEY_TX_GRID, so the VFD theme follows the same choice.
     static let libraryGridKey = "tx_library_grid"
+    /// Whether GRID's NO ANIMATION section is folded (it has no LivePacketSection of its own).
+    static let gridStillCollapsedKey = "tx_grid_still_collapsed"
 
     /// Stored the way Android stores it: the section names ("WAND", "COLORS", ...).
     static func loadCollapsedSections() -> Set<LivePacketSection> {
@@ -311,6 +327,7 @@ struct TxScreen: View {
     @State private var favoritesFull: Bool = false
     /// GRID / LIST, remembered between launches.
     @AppStorage(TxScreenPrefs.libraryGridKey) private var grid: Bool = false
+    @AppStorage(TxScreenPrefs.gridStillCollapsedKey) private var stillCollapsed: Bool = false
 
     init() {}
 
@@ -548,8 +565,18 @@ struct TxScreen: View {
         .mmListStyle()
     }
 
-    /// GRID: the same sections and folding as the list, each packet a tile of just its band face,
-    /// as many across as fit.
+    /// The rows of the visible sections with nothing for the band face to play, in section order.
+    private var stillGridRows: [TxRowItem] {
+        var out: [TxRowItem] = []
+        for group in visibleGroups {
+            out.append(contentsOf: group.stillRows)
+        }
+        return out
+    }
+
+    /// GRID: the list's sections and folding (the CLASS filter applies), each packet a tile of just
+    /// its band face, as many across as fit. A section shows only its packets that animate; the
+    /// ones that do not are gathered in one NO ANIMATION section after all the others.
     private var packetGrid: some View {
         ScrollView {
             LazyVGrid(
@@ -558,15 +585,35 @@ struct TxScreen: View {
                 spacing: TxGridTile.gap,
                 pinnedViews: [.sectionHeaders]
             ) {
-                ForEach(visibleGroups) { group in
+                ForEach(visibleGroups.filter { !$0.animatedRows.isEmpty }) { group in
                     Section {
                         if !collapsed.contains(group.section) {
-                            ForEach(group.rows) { row in
+                            ForEach(group.animatedRows) { row in
                                 gridTile(row)
                             }
                         }
                     } header: {
-                        sectionHeader(group)
+                        MMListSectionHeader(
+                            title: group.section.title,
+                            count: group.animatedRows.count,
+                            collapsed: collapsed.contains(group.section)
+                        ) {
+                            toggleCollapsed(group.section)
+                        }
+                    }
+                }
+                let still: [TxRowItem] = stillGridRows
+                if !still.isEmpty {
+                    Section {
+                        if !stillCollapsed {
+                            ForEach(still) { row in
+                                gridTile(row)
+                            }
+                        }
+                    } header: {
+                        MMListSectionHeader(title: "NO ANIMATION", count: still.count, collapsed: stillCollapsed) {
+                            stillCollapsed.toggle()
+                        }
                     }
                 }
             }
@@ -632,7 +679,8 @@ struct TxScreen: View {
     /// Reads the library again and keeps the selection on a packet that exists: the selected
     /// one, or else the first packet.
     private func reloadLibrary() {
-        let all: [MagicPacket] = store.allTransmitPackets()
+        // Packets that do the same thing on a band are listed once (MagicStore.transmitLibrary).
+        let all: [MagicPacket] = store.transmitLibrary()
         readGeneration += 1
         let generation: Int = readGeneration
         Task { @MainActor in
@@ -648,7 +696,7 @@ struct TxScreen: View {
         if generation != readGeneration { return }
         library = snapshot
         loaded = true
-        let valid: Int64 = snapshot.validSelection(selectedTxId)
+        let valid: Int64 = snapshot.validSelection(store.transmitShownId(selectedTxId))
         if selectedTxId != valid {
             selectedTxId = valid
         }
@@ -657,7 +705,7 @@ struct TxScreen: View {
     /// The loop's packet is the selected one, whoever set it.
     private func adoptLoopPacket(_ loopId: Int64) {
         if !loaded { return }
-        let valid: Int64 = library.validSelection(loopId)
+        let valid: Int64 = library.validSelection(store.transmitShownId(loopId))
         if selectedTxId != valid {
             selectedTxId = valid
         }

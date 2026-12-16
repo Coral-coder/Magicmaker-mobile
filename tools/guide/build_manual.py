@@ -2863,9 +2863,10 @@ def story_tx(S):
                "that is solid is the view you are in; the app remembers which one you left on."))
     S += bullets([
         "<b>GRID</b> shows the <b>whole library</b>, the same effects as LIST, as small tiles packed as many "
-        "across as fit: each tile is the effect's live band face (an effect the face can't play shows its name, "
-        "running as a ticker when it is too long). A favourite stays where it is, in its own section or "
-        "folder. <b>Tap</b> a tile "
+        "across as fit, under the same section headers (tap a header to fold it): each tile is the effect's "
+        "live band face. Effects the face can't play are gathered at the bottom in their own <b>NO ANIMATION</b> "
+        "section, where each tile shows the effect's name (running as a ticker when it is too long). A favourite "
+        "stays where it is, in its own section or folder. <b>Tap</b> a tile "
         "and the effect is sent, exactly as a tap on its row does; while LOOP is on it becomes the effect the "
         "loop repeats. <b>Press and hold</b> a tile for the row's menu (section 11.1). Tiles do not take a "
         "swipe: delete or recategorize from the menu.",

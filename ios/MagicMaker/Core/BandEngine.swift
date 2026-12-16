@@ -93,6 +93,20 @@ enum BandEngine {
 
     /// The frames the band plays for an E9 body, or nil when the band ignores it.
     static func render(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame])? {
+        guard let r = renderTracked(body: body) else { return nil }
+        return (r.main, r.fade)
+    }
+
+    /// True when the frames for `body` come out the same on every band and every run: the
+    /// program never used a random number from an unseeded generator, the seed byte, the random
+    /// byte or distance position it didn't set itself, the band's own colour, its identity word,
+    /// tap tempo, or an effect stored on the band. Nil when the band ignores the body.
+    static func sameOnEveryBand(body: [UInt8]) -> Bool? {
+        guard let r = renderTracked(body: body) else { return nil }
+        return !r.varies
+    }
+
+    private static func renderTracked(body: [UInt8]) -> (main: [BandFrame], fade: [BandFrame], varies: Bool)? {
         guard body.count >= 2 else { return nil }
         let b0 = Int(body[0]), b1 = Int(body[1])
         let program = Array(body[2...])
@@ -135,7 +149,7 @@ enum BandEngine {
             fade.append(BandFrame(durationMs: dur, leds: leds))
             t += dur
         }
-        return (main, fade)
+        return (main, fade, m.varies)
     }
 
     private static let stepUnitsMs = [50, 100, 250, 500]
@@ -391,6 +405,15 @@ private final class BandMachine {
     private var osc: [Float] = [0, 0, 0]      // last oscillator outputs (random-walk memory)
     private var rng: UInt64 = 1               // newlib rand() state
 
+    /// Set once the frames depend on something that differs between bands or runs (see
+    /// BandEngine.sameOnEveryBand). Tracking only; it never changes what the machine does.
+    private(set) var varies = false
+    private var rngKnown = true               // generator state follows from the program alone
+    private var seedKnown = true              // P3 (seed byte)
+    private var randKnown = true              // P4 (random byte, redrawn every step)
+    private var distKnown = true              // P32 (distance position)
+    private var quietRand = false
+
     /// Guards that keep pathological programs (self-recursive user macros, tail-call cycles) from
     /// exhausting the stack or looping forever; the reference model never terminates on those.
     private var runDepth = 0
@@ -400,6 +423,7 @@ private final class BandMachine {
 
     init() {
         engineInit()
+        rngKnown = false; seedKnown = false; randKnown = false; distKnown = false
         // Effects the app has stored on the band (opcode 14) are there for a call to find.
         for (n, e) in BandEngine.storedEffects().prefix(15).enumerated() {
             let slot: UInt32 = L.userMacros &+ UInt32(20 * n)
@@ -431,7 +455,10 @@ private final class BandMachine {
     private func rdf(_ a: UInt32) -> Float { Float(bitPattern: rd32(a)) }
     private func wrf(_ a: UInt32, _ v: Float) { wr32(a, v.bitPattern) }
 
-    @inline(__always) private func p(_ i: Int) -> Int { rd(addr(L.p, i)) }
+    @inline(__always) private func p(_ i: Int) -> Int {
+        if (i == 3 && !seedKnown) || (i == 4 && !randKnown) || (i == 0x32 && !distKnown) { varies = true }
+        return rd(addr(L.p, i))
+    }
     @inline(__always) private func setp(_ i: Int, _ v: Int) { wr(addr(L.p, i), v) }
     private var now: UInt32 { rd32(L.now) }
     private var flags: Int {
@@ -442,6 +469,7 @@ private final class BandMachine {
     // MARK: PRNG (newlib rand: 64-bit LCG, 31-bit output)
 
     private func rand() -> UInt32 {
+        if !rngKnown && !quietRand { varies = true }
         rng = rng &* 0x5851_F42D_4C95_7F2D &+ 1
         return UInt32(truncatingIfNeeded: rng >> 32) & 0x7FFF_FFFF
     }
@@ -457,6 +485,9 @@ private final class BandMachine {
     // MARK: Boot / reset
 
     private func engineInit() {
+        let wasQuiet = quietRand
+        quietRand = true
+        defer { quietRand = wasQuiet; seedKnown = rngKnown }   // P3 is drawn from the generator below
         for i in 0..<300 { wr(L.userMacros &+ UInt32(i), 0xFF) }
         for i in 0..<0x67 { setp(i, 0) }
         setp(1, 100)
@@ -492,6 +523,7 @@ private final class BandMachine {
         for i in 0..<8 { wr(L.args &+ UInt32(i), 0x0C) }
         setp(0x36, 0x20); setp(0x4E, 0); setp(0x50, 0); setp(0x66, 3)
         setp(0x65, 0); setp(0x32, 0); setp(0x4C, 0)
+        distKnown = false
         loadDefaults()
     }
 
@@ -519,7 +551,7 @@ private final class BandMachine {
     private func setSlotFull(_ idx: Int, _ r: Int, _ g: Int, _ b: Int) { setSlot(idx, r >> 1, g >> 1, b >> 1) }
     private func setSlotPalette(_ idx: Int, _ colour: Int) {
         var c = colour
-        if c == 0x1E { return }                             // per-device colour: unavailable → unchanged
+        if c == 0x1E { varies = true; return }              // per-device colour: unavailable → unchanged
         if c == 0x1F { c = rmod(0x1C) & 0xFF }
         if c > 0x1D { return }
         let pal = Tables.palette
@@ -542,6 +574,7 @@ private final class BandMachine {
 
     private func setParam(_ i: Int, _ value: Int) {
         let v = value & 0xFF
+        if i == 3 { seedKnown = true } else if i == 4 { randKnown = true } else if i == 0x32 { distKnown = true }
         if i <= 0x30 { setp(i, v) } else if i <= 0x66 { setp(i, v == 1 ? 0xFB : (v == 0xFF ? 0xFC : v >> 1)) }
     }
 
@@ -666,6 +699,7 @@ private final class BandMachine {
         case 8:                                             // smooth noise (reseeds the PRNG)
             let lo = cycles & 0xFF
             srand(p(3) + lo)
+            rngKnown = seedKnown
             let a = Num.sx16(rmod(1000))
             srand(p(3) + ((lo + 1) & 0xFF))
             let c = Num.sx16(rmod(1000))
@@ -915,7 +949,10 @@ private final class BandMachine {
         let c = (rd(L.subStep) + 1) & 0xFF
         if c > 9 { wr(L.subStep, 0); setp(2, p(2) + 1) } else { wr(L.subStep, c) }
         setp(0, p(0) + 1)
+        quietRand = true
         setp(4, rmod(256))
+        quietRand = false
+        randKnown = rngKnown
         serviceWait()
     }
 
@@ -1064,7 +1101,7 @@ private final class BandMachine {
         if mid == 0xFF { return 0 }
         for k in 0..<15 {
             let a = L.userMacros &+ UInt32(20 * k + 1)
-            if rd(a) == mid { return a }
+            if rd(a) == mid { varies = true; return a }     // stored on the band: differs per band
         }
         var a = L.romMacros
         for _ in 0..<L.romMacroCount {
@@ -1120,8 +1157,8 @@ private final class BandMachine {
             return opMisc(op, at)
         case 0x01:                                          // seed the PRNG, P3 = rand() % 255
             let x = A(1)
-            if x == 0 { srand(rand()) } else if x == 0xFF { srand(deviceWord) } else { srand(operand(x)) }
-            setp(3, rmod(0xFF)); return 2
+            if x == 0 { srand(rand()) } else if x == 0xFF { varies = true; srand(deviceWord) } else { srand(operand(x)); rngKnown = true }
+            setp(3, rmod(0xFF)); seedKnown = rngKnown; return 2
         case 0x02:
             setParam(A(1), param(A(2))); return 3
         case 0x06:
@@ -1195,6 +1232,7 @@ private final class BandMachine {
         case 0x24:
             return opSnapshot(op, at)
         case 0x2A:                                          // tap tempo
+            varies = true
             let x = A(1), cnt = (p(0x2E) + 1) & 0xFF
             setp(0x2E, cnt)
             if x == cnt {
@@ -1227,6 +1265,7 @@ private final class BandMachine {
         case 0x30:
             wr(L.arrange, op == 0x30 ? 1 : 2); return 1
         case 0x32:                                          // continue only on a matching device word
+            varies = true
             var dev = deviceWord
             let want: UInt32
             if op == 0x33 {

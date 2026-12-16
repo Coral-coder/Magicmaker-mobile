@@ -190,6 +190,7 @@
 		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
 		127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */; };
 		9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154AB14FCED642472BE1D29A /* StripSettingsClient.swift */; };
+		BB99C5B21ED3432FFAD621B0 /* EffectFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1A1E6F27CFCCEFDDA99451 /* EffectFingerprint.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -385,6 +386,7 @@
 		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
 		DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsView.swift; sourceTree = "<group>"; };
 		154AB14FCED642472BE1D29A /* StripSettingsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsClient.swift; sourceTree = "<group>"; };
+		AB1A1E6F27CFCCEFDDA99451 /* EffectFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectFingerprint.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -528,6 +530,7 @@
 				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
 				BF6C60447487CF6B74A4E2E4 /* WandLab.swift */,
 				A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */,
+				AB1A1E6F27CFCCEFDDA99451 /* EffectFingerprint.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -926,6 +929,7 @@
 				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
 				127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */,
 				9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */,
+				BB99C5B21ED3432FFAD621B0 /* EffectFingerprint.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1061,7 +1065,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 89;
+				CURRENT_PROJECT_VERSION = 91;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1149,7 +1153,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 89;
+				CURRENT_PROJECT_VERSION = 91;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1162,7 +1166,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 89;
+				CURRENT_PROJECT_VERSION = 91;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -1194,7 +1198,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 89;
+				CURRENT_PROJECT_VERSION = 91;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
