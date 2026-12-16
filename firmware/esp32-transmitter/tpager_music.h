@@ -74,6 +74,7 @@
 #include <stdlib.h>
 #include <esp_heap_caps.h>
 #include <esp_intr_alloc.h>
+#include <esp_err.h>              // esp_err_to_name(): the real I2S error for musError()
 #include <driver/i2s.h>
 #include <freertos/semphr.h>
 #include <FS.h>
@@ -211,7 +212,25 @@ class MusI2sOut : public AudioOutputI2S {
     c.fixed_mclk = 0;
     c.mclk_multiple = I2S_MCLK_MULTIPLE_128;
     c.bits_per_chan = I2S_BITS_PER_CHAN_DEFAULT;
-    if (i2s_driver_install(I2S_NUM_0, &c, 0, nullptr) != ESP_OK) return false;
+    // 3.0.10: a teardown that did not run to the end (e.g. a prior power-off that
+    // stopped early) can leave the driver half-installed, so the next install
+    // returns ESP_ERR_INVALID_STATE and playback fails until a reboot. Clear any
+    // stranded driver first; the result is ignored (nothing installed is fine too).
+    i2s_driver_uninstall(I2S_NUM_0);
+    esp_err_t ie = i2s_driver_install(I2S_NUM_0, &c, 0, nullptr);
+    if (ie == ESP_ERR_NO_MEM) {
+      // The 24 KB of internal DMA-capable RAM can be fragmented after heavy radio
+      // or display use; give the heap a moment and try once more before giving up,
+      // rather than failing on the first miss (there was no retry before 3.0.10).
+      vTaskDelay(pdMS_TO_TICKS(20));
+      i2s_driver_uninstall(I2S_NUM_0);
+      ie = i2s_driver_install(I2S_NUM_0, &c, 0, nullptr);
+    }
+    if (ie != ESP_OK) {
+      lastErr_ = esp_err_to_name(ie);  // real cause for the UI/log, not a generic "NO I2S"
+      return false;
+    }
+    lastErr_ = nullptr;
     i2sOn = true;
     SetPinout();                      // MCLK, BCLK, WS, DOUT (AudioOutputI2S's pins)
     i2s_zero_dma_buffer(I2S_NUM_0);
@@ -278,12 +297,15 @@ class MusI2sOut : public AudioOutputI2S {
     return AudioOutputI2S::stop();
   }
   bool running() const { return i2sOn; }
+  // The esp_err_to_name() of the last failed begin(), or "NO I2S" if none was captured.
+  const char* lastError() const { return lastErr_ ? lastErr_ : "NO I2S"; }
 
  private:
   uint32_t blk_[MUS_BLK];
   uint16_t n_ = 0, sent_ = 0;  // frames packed; bytes of them already written
   int rate_ = 44100;
   int applied_ = 0;
+  const char* lastErr_ = nullptr;  // points to a static esp_err string, safe to keep
 };
 
 // SD reads cut to MUS_READ_MAX bytes (libflac asks for up to 64 KB at once).
@@ -908,7 +930,7 @@ static bool musPowerOn() {
   musUnlock();
   if (!i2sOk) {
     if (gMusPrevMhz && gMusPrevMhz < MUS_CPU_MHZ) setCpuFrequencyMhz(gMusPrevMhz);
-    gMusErr = "NO I2S";
+    gMusErr = gMusOut->lastError();  // the real cause (e.g. ESP_ERR_NO_MEM), "NO I2S" if unknown
     return false;
   }
   if (!musCodecInit()) {
