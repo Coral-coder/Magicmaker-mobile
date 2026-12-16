@@ -56,11 +56,17 @@ struct ContentView: View {
     @ObservedObject private var vfdSettings: VFDSettings = VFDSettings.shared
     /// Opens like Android, on SCAN. Both themes show and change this tab.
     @State private var tab: MainTab = .scan
+    /// The second screen shown beside the active one on the inner display (the "Also showing" pane).
+    /// Opens on LOGS so the inner display shows two different screens at once (SCAN + LOGS); any of
+    /// the ten can be picked from the pane's menu.
+    @State private var tab2: MainTab = .logs
     /// Compact on every iPhone (portrait only), regular on the iPhone Duo's inner display and on
-    /// iPad. The standard theme lays the tabs out along the bottom when compact and down a side rail
-    /// when regular, so the wider inner display gives the screen its full width. Apple's HIG,
-    /// "Designing for iPhone Duo": a compact layout for the outer display and a regular one for the
-    /// inner display cover every pose, propped included.
+    /// iPad. Only the Duo's inner display gets the two-pane layout: that is regular width AND a phone
+    /// idiom (`isDuoInner`), which no other iPhone or iPad can be. Every other device, iPad included,
+    /// keeps the single-screen layout exactly as it was before the Duo work. Apple's HIG, "Designing
+    /// for iPhone Duo": a compact layout for the outer display and a regular one for the inner display
+    /// cover every pose, propped included; there is no iOS 17 API that names the Duo, so the
+    /// regular-width + phone-idiom pair is the narrowest gate that compiles on the iOS 17 target.
     @Environment(\.horizontalSizeClass) private var hSize
 
     /// The relay link and status poll. Kept here, not built in `body`, so a redraw does not
@@ -103,23 +109,20 @@ struct ContentView: View {
         }
     }
 
+    /// The Duo's inner display gets the two-pane layout; every other device keeps the single-screen
+    /// layout. Each branch carries its own full modifier stack, so `compactContent` stays byte-for-byte
+    /// the pre-Duo layout (same modifier order and all) and no non-Duo device changes.
     @ViewBuilder
     private var standardContent: some View {
-        Group {
-            if hSize == .regular {
-                wideContent
-            } else {
-                compactContent
-            }
+        if isDuoInner {
+            wideContent
+        } else {
+            compactContent
         }
-        .background(MMTheme.navy)
-        // A story skin changes every colour: rebuild the screens so all of them re-read it.
-        .id(vfdSettings.skin)
-        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
     }
 
-    /// iPhone (portrait) and the Duo's outer display: one screen with the 5-across tab grid along the
-    /// bottom. Unchanged from before the Duo work.
+    /// iPhone (portrait), the Duo's outer display and iPad: one screen with the 5-across tab grid along
+    /// the bottom. Byte-for-byte the pre-Duo layout; nothing here changed for the Duo work.
     private var compactContent: some View {
         VStack(spacing: 0) {
             TelemetryBar()
@@ -127,6 +130,7 @@ struct ContentView: View {
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MMGridTabBar(
                 selection: $tab,
@@ -136,42 +140,112 @@ struct ContentView: View {
                 icon: { (item: MainTab) -> String in item.icon }
             )
         }
+        // A story skin changes every colour: rebuild the screens so all of them re-read it.
+        .id(vfdSettings.skin)
+        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
     }
 
-    /// The Duo's inner display (and iPad): the same telemetry bar and header across the top, then the
-    /// tabs as a single-column rail down the leading edge with the active screen taking the rest of
-    /// the width. The rail sits on the leading side so it stays clear of the centre folding region.
+    /// True only on the iPhone Duo's inner display: regular width (never true on a portrait-only
+    /// iPhone, including the Duo's narrow outer display) and a phone idiom (never true on iPad). This
+    /// is the one place the two-pane layout turns on; everything else keeps `compactContent`.
+    private var isDuoInner: Bool {
+        hSize == .regular && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
+    /// The Duo's inner display only: two screens at once. The active screen fills the leading side and
+    /// the bottom tab grid drives it, exactly as on a phone; a second screen fills the trailing side
+    /// and the "Also showing" menu picks it. The stats ticker is hidden here (the two screens already
+    /// show live state, and she asked for more content on the inner display, not a ticker). The panes
+    /// meet at the centre, where the Duo's folding region sits when partly open.
     private var wideContent: some View {
-        VStack(spacing: 0) {
-            TelemetryBar()
-            MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    MMGridTabBar(
-                        selection: $tab,
-                        tabs: MainTab.allCases,
-                        columns: 1,
-                        title: { (item: MainTab) -> String in item.title },
-                        icon: { (item: MainTab) -> String in item.icon }
-                    )
-                    Spacer(minLength: 0)  // fill the rest of the rail height with the panel colour
-                }
-                .frame(width: 96, alignment: .top)
-                .frame(maxHeight: .infinity)
-                .background(MMTheme.panel)
-                Rectangle()
-                    .fill(MMTheme.panelLine)
-                    .frame(width: 0.5)
+        HStack(spacing: 0) {
+            // Primary pane: the active screen, driven by the bottom tab grid.
+            VStack(spacing: 0) {
+                MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Rectangle()
+                .fill(MMTheme.panelLine)
+                .frame(width: 0.5)
+            // Secondary pane: a second screen, picked from the "Also showing" menu.
+            VStack(spacing: 0) {
+                secondaryHeader
+                secondaryContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: 360)
             .frame(maxHeight: .infinity)
+            .background(MMTheme.navy)
         }
+        .frame(maxHeight: .infinity)
+        .background(MMTheme.navy)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MMGridTabBar(
+                selection: $tab,
+                tabs: MainTab.allCases,
+                columns: 5,
+                title: { (item: MainTab) -> String in item.title },
+                icon: { (item: MainTab) -> String in item.icon }
+            )
+        }
+        // A story skin changes every colour: rebuild the screens so all of them re-read it.
+        .id(vfdSettings.skin)
+        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
+    }
+
+    /// The secondary pane's own header: a label and a menu that picks which screen it shows. Shown on
+    /// the inner display only, and always visible there (unlike `MMSkinHeader`, which the classic skin
+    /// hides) because it carries the pane's one control.
+    private var secondaryHeader: some View {
+        HStack(spacing: 8) {
+            Text("ALSO SHOWING")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(MMTheme.textDim)
+            Spacer(minLength: 0)
+            Menu {
+                ForEach(MainTab.allCases) { (item: MainTab) in
+                    Button(item.title) { tab2 = item }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(tab2.title)
+                        .font(.system(size: 13, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .foregroundColor(MMTheme.cyan)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 58)
+        .frame(maxWidth: .infinity)
+        .background(MMTheme.panel)
     }
 
     @ViewBuilder
     private var tabContent: some View {
         switch tab {
+        case .scan: ScanScreen()
+        case .tx: TxScreen()
+        case .wand: WandScreen()
+        case .auto: AutoScreen()
+        case .link: LinkScreen()
+        case .logs: LogsScreen()
+        case .imagine: ImagineScreen()
+        case .diag: DiagScreen()
+        case .lab: LabScreen()
+        case .settings: SettingsScreen()
+        }
+    }
+
+    /// The second screen shown in the inner display's trailing pane. Same screens as `tabContent`,
+    /// driven by `tab2`. Rendering two screens at once is safe: the screens share the same view models,
+    /// and none does non-idempotent work on appear.
+    @ViewBuilder
+    private var secondaryContent: some View {
+        switch tab2 {
         case .scan: ScanScreen()
         case .tx: TxScreen()
         case .wand: WandScreen()
