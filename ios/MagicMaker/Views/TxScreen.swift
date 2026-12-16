@@ -206,7 +206,7 @@ private struct TxLibrarySnapshot {
     let ids: Set<Int64>
     /// Each packet's label by id (the first packet with that id, as Android's `firstOrNull`).
     let labels: [Int64: String]
-    /// The first packet of `allTransmitPackets()`, or -1 for an empty library.
+    /// The first packet of `transmitLibrary()`, or -1 for an empty library.
     let firstId: Int64
 
     static let empty = TxLibrarySnapshot(groups: [], ids: [], labels: [:], firstId: -1)
@@ -679,7 +679,8 @@ struct TxScreen: View {
     /// Reads the library again and keeps the selection on a packet that exists: the selected
     /// one, or else the first packet.
     private func reloadLibrary() {
-        let all: [MagicPacket] = store.allTransmitPackets()
+        // Packets that do the same thing on a band are listed once (MagicStore.transmitLibrary).
+        let all: [MagicPacket] = store.transmitLibrary()
         readGeneration += 1
         let generation: Int = readGeneration
         Task { @MainActor in
@@ -695,7 +696,7 @@ struct TxScreen: View {
         if generation != readGeneration { return }
         library = snapshot
         loaded = true
-        let valid: Int64 = snapshot.validSelection(selectedTxId)
+        let valid: Int64 = snapshot.validSelection(store.transmitShownId(selectedTxId))
         if selectedTxId != valid {
             selectedTxId = valid
         }
@@ -704,7 +705,7 @@ struct TxScreen: View {
     /// The loop's packet is the selected one, whoever set it.
     private func adoptLoopPacket(_ loopId: Int64) {
         if !loaded { return }
-        let valid: Int64 = library.validSelection(loopId)
+        let valid: Int64 = library.validSelection(store.transmitShownId(loopId))
         if selectedTxId != valid {
             selectedTxId = valid
         }

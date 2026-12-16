@@ -581,7 +581,11 @@ final class MagicStore: ObservableObject {
     private var starlightIndexBySimKey: [String: Int] = [:]
     private var libraryIndexValid = false
     private var libraryIndexByHex: [String: Int] = [:]
-    private var transmitCache: [MagicPacket]?
+    private var transmitCache: [MagicPacket]? {
+        didSet { effectLibraryCache = nil }
+    }
+    /// transmitLibrary(): the rows kept and each hidden row's id -> the id kept for it.
+    private var effectLibraryCache: (kept: [MagicPacket], merged: [Int64: Int64])?
     private var learnedCache: [MagicPacket]?
     // The TX tab's favourites, folders and show playlist as read from the preferences; nil
     // until first asked for and after the preferences were restored from a file.
@@ -776,6 +780,37 @@ final class MagicStore: ObservableObject {
         return out
     }
 
+    /// What the TX tab lists: allTransmitPackets() with packets that do the same thing on a band
+    /// shown once (EffectFingerprint), even when their bytes and names differ. The row kept is a
+    /// favourite first, then one in a folder, then one you named, then the first; the others stay
+    /// stored (and synced) as they are, only not listed, so nothing of yours is lost.
+    func transmitLibrary() -> [MagicPacket] {
+        return effectLibrary().kept
+    }
+
+    /// The row the TX tab shows for `id`: `id` itself, or the row kept for it when it is hidden
+    /// as a duplicate.
+    func transmitShownId(_ id: Int64) -> Int64 {
+        return effectLibrary().merged[id] ?? id
+    }
+
+    private func effectLibrary() -> (kept: [MagicPacket], merged: [Int64: Int64]) {
+        if let cached = effectLibraryCache { return cached }
+        let all: [MagicPacket] = allTransmitPackets()
+        let favourites: Set<String> = favouriteHexes()
+        let folders: [String: String] = packetFolders()
+        let built = EffectFingerprint.dedupe(all) { (packet: MagicPacket) -> Int in
+            let key: String = Self.canonical(packet.hex)
+            var rank: Int = 0
+            if favourites.contains(key) { rank += 4 }
+            if folders[key] != nil { rank += 2 }
+            if packet.userEdited == true { rank += 1 }
+            return rank
+        }
+        effectLibraryCache = built
+        return built
+    }
+
     func packets(for category: MagicCategory) -> [MagicPacket] {
         switch category {
         case .color:
@@ -823,6 +858,10 @@ final class MagicStore: ObservableObject {
     /// A packet from `allTransmitPackets()`, or a generated New Wand / Custom Wand code, by id.
     func findTransmitPacket(id: Int64) -> MagicPacket? {
         if let found = allTransmitPackets().first(where: { $0.id == id }) {
+            return found
+        }
+        // A row the TX tab hides as a duplicate still sends what it always did.
+        if let found = presets.first(where: { $0.id == id }) ?? allLearnedPackets.first(where: { $0.id == id }) {
             return found
         }
         if CustomWandCatalog.isCustomWandId(id) {
@@ -1128,6 +1167,7 @@ final class MagicStore: ObservableObject {
             if next.remove(key) == nil { return }
         }
         favouriteCache = next
+        effectLibraryCache = nil
         defaults.set(next.sorted(), forKey: Self.favouritesKey)
         save()
         bumpRevision()
@@ -1181,6 +1221,7 @@ final class MagicStore: ObservableObject {
             next[key] = name
         }
         folderCache = next
+        effectLibraryCache = nil
         var lines: [String] = []
         for (hexKey, folderName) in next {
             lines.append(hexKey + "|" + folderName)
@@ -2151,6 +2192,7 @@ final class MagicStore: ObservableObject {
         favouriteCache = nil
         folderCache = nil
         playlistCache = nil
+        effectLibraryCache = nil
     }
 
     private func highestPacketId() -> Int64 {

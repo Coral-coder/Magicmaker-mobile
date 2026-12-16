@@ -125,7 +125,7 @@ enum VFDTxScreen: VFDScreen {
         if ui.has("sel") && storedLoop == loopId {
             wanted = Int64(ui.int("sel"))
         }
-        return library.validSelection(wanted)
+        return library.validSelection(ctx.store.transmitShownId(wanted))
     }
 
     /// TxScreen.intervalSec: follows tx.txLoopIntervalMs, or the last committed slider value
@@ -1072,7 +1072,7 @@ private struct VFDTxLibrary {
     let ids: Set<Int64>
     /// Each packet's label by id (the first packet with that id).
     let labels: [Int64: String]
-    /// The first packet of allTransmitPackets(), or -1 for an empty library.
+    /// The first packet of transmitLibrary(), or -1 for an empty library.
     let firstId: Int64
 
     /// The canonical hex of a library row. Stored rows are canonical already (upper-case hex
@@ -1174,7 +1174,7 @@ private enum VFDTxLibraryCache {
     static var generation: Int = 0
 
     static func current(_ store: MagicStore) -> VFDTxLibrary {
-        let all: [MagicPacket] = store.allTransmitPackets()
+        let all: [MagicPacket] = store.transmitLibrary()
         if let hit = cached, revision == store.revision, count == all.count {
             return hit
         }
@@ -1203,7 +1203,7 @@ private enum VFDTxLibraryCache {
     /// or the library changes.
     static func shown(_ store: MagicStore, _ query: String) -> (library: VFDTxLibrary, found: Int) {
         let whole: VFDTxLibrary = current(store)
-        let all: [MagicPacket] = store.allTransmitPackets()
+        let all: [MagicPacket] = store.transmitLibrary()
         if query.isEmpty {
             return (library: whole, found: all.count)
         }
