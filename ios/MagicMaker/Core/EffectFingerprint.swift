@@ -13,15 +13,19 @@ import Foundation
 // A packet gets no key (it is only ever matched by its exact hex) when it is not a clean Disney
 // payload with one E9 effect the band plays, or when its program depends on anything the frames
 // can't show the same way on every band: randomness, a band match, conditions, waits on a
-// condition, tap tempo, stored or called effects, or the band's own colour.
+// condition, tap tempo, effects stored on the band, or the band's own colour. Built-in effects
+// it calls are run, and count only when the run used none of those.
 //
 // Pure Foundation (iOS, watchOS, Linux).
 enum EffectFingerprint {
     /// Step titles (BandProgramDecoder) whose effect differs from band to band or run to run.
     static let unsureTitles: Set<String> = [
         "Band match", "Condition", "Wait until", "Cancel wait", "Resume now", "Tap tempo",
-        "Store effect", "Call effect", "Pick from list",
+        "Store effect",
     ]
+    /// Steps judged by running them instead (BandEngine.sameOnEveryBand): a built-in effect or a
+    /// pick that uses no random number gives the same frames everywhere.
+    static let runTitles: Set<String> = ["Call effect", "Pick from list"]
     /// Step titles that do something the light frames don't show.
     static let sideTitles: Set<String> = ["Vibration", "Temporary brightness"]
 
@@ -70,7 +74,8 @@ enum EffectFingerprint {
             let title: String = step.title
             if unsureTitles.contains(title) { return nil }
             let text: String = (title + " " + step.detail).lowercased()
-            if text.contains("random") || text.contains("own colour") { return nil }
+            if text.contains("stored on the band") { return nil }
+            if !runTitles.contains(title) && (text.contains("random") || text.contains("own colour")) { return nil }
             if sideTitles.contains(title) { sides.append(step.hex) }
         }
         return (rest: rest.joined(separator: "."), sides: sides.joined(separator: "."), body: body)
@@ -80,6 +85,7 @@ enum EffectFingerprint {
     static func make(_ canonical: String) -> String? {
         guard let o = outline(hex: canonical) else { return nil }
         guard let t = BandFrameGenerator.timeline(body: o.body) else { return nil }
+        guard BandEngine.sameOnEveryBand(body: o.body) == true else { return nil }
         return o.rest + "|" + o.sides + "|" + String(t.preDelayMs) + "|" + String(t.repeats) + "|"
             + runs(t.main) + "|" + runs(t.fade)
     }
