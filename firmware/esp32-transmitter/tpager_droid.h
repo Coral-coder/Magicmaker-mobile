@@ -68,31 +68,34 @@ static void droidOnHeard(const uint8_t* b, uint8_t n, int8_t rssi, const uint8_t
   gTpDirty = true;
 }
 
-// ---- broadcasting (reuses the tested tx-loop engine) -------------------------------------------
+// ---- broadcasting (a continuous Galaxy's Edge beacon via the advertiser) ----------------
 static bool     gDroidRotate = false;      // cycling location beacons
 static uint32_t gDroidRotateAt = 0;
 static uint8_t  gDroidRotateLast = 0xFF;
 static const uint32_t DROID_ROTATE_MS = 12000;  // a new location every 12 s while rotating
 
+// The chosen beacon is advertised continuously (advSetDroidBeacon), the way a real Galaxy's Edge
+// beacon works, so a droid reliably reacts. A droid beacon (83 01 03 ..) also gets the "DROID"
+// local name, applied by the advertiser from the packet bytes.
+static char gDroidBcastLabel[24] = "";
 static void droidBroadcastLocation(uint8_t idx) {
   if (idx >= DROID_LOCATION_N) return;
   uint8_t p[8];
   droidLocationPayload(DROID_LOCATIONS[idx].id, p);
-  char label[24];
-  snprintf(label, sizeof(label), "LOC %s", DROID_LOCATIONS[idx].name);
-  tpLoopPacket(p, DROID_PAYLOAD_LEN, label);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
+  snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "LOC %s", DROID_LOCATIONS[idx].name);
 }
 static void droidBroadcastDroid(uint8_t idx) {
   if (idx >= DROID_PERSONALITY_N) return;
   uint8_t p[8];
   droidBeaconPayload(DROID_PERSONALITIES[idx].id, DROID_PERSONALITIES[idx].affiliation, p);
-  char label[24];
-  snprintf(label, sizeof(label), "DROID %s", DROID_PERSONALITIES[idx].name);
-  tpLoopPacket(p, DROID_PAYLOAD_LEN, label);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
+  snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "%.23s", DROID_PERSONALITIES[idx].name);
 }
 static void droidBroadcastStop() {
   gDroidRotate = false;
-  tpCommand("{\"action\":\"set_tx_loop\",\"enabled\":false}");
+  advClearDroidBeacon();
+  gDroidBcastLabel[0] = '\0';
 }
 
 // ---- interact: a BLE client to a heard droid (UNTESTED on hardware) ----------------------------
@@ -245,7 +248,16 @@ static void droidDrawMenu() {
   tpListRow(4, gTpSel == DM_ROTATE, b);
   tpListRow(5, gTpSel == DM_STOP,  "STOP BROADCAST");
   tpListRow(6, gTpSel == DM_HEAR,  "HEAR NEARBY DROIDS");
-  tpdLine(8, "BEACONS MAKE NEARBY DROIDS REACT", TPC_DIM);
+  if (advDroidBeaconOn()) {
+    if (advDroidBeaconOnAir()) {
+      snprintf(b, sizeof(b), "ON AIR: %s", gDroidBcastLabel);
+      tpdLine(8, b, TPC_GOOD);
+    } else {
+      tpdLine(8, "BROADCAST SET, RADIO NOT ON AIR", TPC_WARN);
+    }
+  } else {
+    tpdLine(8, "BEACONS MAKE NEARBY DROIDS REACT", TPC_DIM);
+  }
   tpFooter();
 }
 
