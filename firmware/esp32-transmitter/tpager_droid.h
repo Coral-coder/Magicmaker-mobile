@@ -75,21 +75,28 @@ static uint8_t  gDroidRotateLast = 0xFF;
 static const uint32_t DROID_ROTATE_MS = 12000;  // a new location every 12 s while rotating
 
 // The chosen beacon is advertised continuously (advSetDroidBeacon), the way a real Galaxy's Edge
-// beacon works, so a droid reliably reacts. A droid beacon (83 01 03 ..) also gets the "DROID"
-// local name, applied by the advertiser from the packet bytes.
+// beacon works, so a droid reliably reacts. Like Droid-Toolbox, the advert carries a name:
+// "DROIDTLBX" normally, or "DROID" for a droid beacon when Be a droid is on (so it shows up as a
+// droid to other toolboxes). Location beacons are always "DROIDTLBX".
+static bool    gDroidBeADroid = false;       // DROID page "Be a droid" toggle (droid beacons only)
+static bool    gDroidBcastIsDroid = false;   // the beacon on air now is a droid beacon (vs location)
+static uint8_t gDroidBcastIdx = 0;           // which droid personality, to re-apply on a name change
 static char gDroidBcastLabel[24] = "";
 static void droidBroadcastLocation(uint8_t idx) {
   if (idx >= DROID_LOCATION_N) return;
   uint8_t p[8];
   droidLocationPayload(DROID_LOCATIONS[idx].id, p);
-  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN, "DROIDTLBX");
+  gDroidBcastIsDroid = false;
   snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "LOC %s", DROID_LOCATIONS[idx].name);
 }
 static void droidBroadcastDroid(uint8_t idx) {
   if (idx >= DROID_PERSONALITY_N) return;
   uint8_t p[8];
   droidBeaconPayload(DROID_PERSONALITIES[idx].id, DROID_PERSONALITIES[idx].affiliation, p);
-  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN, gDroidBeADroid ? "DROID" : "DROIDTLBX");
+  gDroidBcastIsDroid = true;
+  gDroidBcastIdx = idx;
   snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "%.23s", DROID_PERSONALITIES[idx].name);
 }
 static void droidBroadcastStop() {
@@ -215,7 +222,7 @@ enum : uint8_t { DV_MENU = 0, DV_LOCS, DV_DROIDS, DV_HEARD, DV_CONN };
 static uint8_t gDroidView = DV_MENU;
 
 // DV_MENU rows.
-enum : uint8_t { DM_LOC = 0, DM_DROID, DM_RANDOM, DM_ROTATE, DM_STOP, DM_HEAR, DM_N };
+enum : uint8_t { DM_LOC = 0, DM_DROID, DM_BEADROID, DM_RANDOM, DM_ROTATE, DM_STOP, DM_HEAR, DM_N };
 // DV_CONN rows.
 enum : uint8_t { DK_SOUND = 0, DK_NEXT, DK_VOLUP, DK_VOLDN, DK_DISC, DK_N };
 
@@ -243,22 +250,21 @@ static void droidDrawMenu() {
   char b[TPD_COLS + 1];
   tpListRow(1, gTpSel == DM_LOC,   "BROADCAST LOCATION BEACON");
   tpListRow(2, gTpSel == DM_DROID, "BROADCAST DROID BEACON");
-  tpListRow(3, gTpSel == DM_RANDOM,"RANDOM BEACON");
+  snprintf(b, sizeof(b), "BE A DROID   %s", gDroidBeADroid ? "ON" : "OFF");
+  tpListRow(3, gTpSel == DM_BEADROID, b);
+  tpListRow(4, gTpSel == DM_RANDOM,"RANDOM BEACON");
   snprintf(b, sizeof(b), "ROTATE LOCATIONS   %s", gDroidRotate ? "ON" : "OFF");
-  tpListRow(4, gTpSel == DM_ROTATE, b);
-  tpListRow(5, gTpSel == DM_STOP,  "STOP BROADCAST");
-  tpListRow(6, gTpSel == DM_HEAR,  "HEAR NEARBY DROIDS");
+  tpListRow(5, gTpSel == DM_ROTATE, b);
+  tpListRow(6, gTpSel == DM_STOP,  "STOP BROADCAST");
+  tpListRow(7, gTpSel == DM_HEAR,  "HEAR NEARBY DROIDS");
   // Live transmit status, so she can see exactly what is going out and whether the radio took it.
   if (advDroidBeaconOn()) {
     const bool air = advDroidBeaconOnAir();
-    snprintf(b, sizeof(b), "BEACON %s", gDroidBcastLabel);
-    tpdLine(7, b, TPC_DIM);
-    snprintf(b, sizeof(b), "%s  NONCONN  START %s", air ? "ON AIR" : "RADIO OFF",
-             advDroidBeaconStartOk() ? "OK" : "ERR");
+    snprintf(b, sizeof(b), "%s  NONCONN  %s", air ? "ON AIR" : "RADIO OFF", advDroidBeaconName());
     tpdLine(8, b, air ? TPC_GOOD : TPC_WARN);
     char hx[2 * DROID_PAYLOAD_LEN + 1];
     tpHex(hx, advDroidBeaconData(), advDroidBeaconDataLen());
-    snprintf(b, sizeof(b), "TX %s", hx);
+    snprintf(b, sizeof(b), "TX %s  START %s", hx, advDroidBeaconStartOk() ? "OK" : "ERR");
     tpdLine(9, b, air ? TPC_NORMAL : TPC_DIM);
   } else {
     tpdLine(8, "BEACONS MAKE NEARBY DROIDS REACT", TPC_DIM);
@@ -351,6 +357,12 @@ static void droidPress(uint32_t now) {
       switch (gTpSel) {
         case DM_LOC:    droidSetView(DV_LOCS); break;
         case DM_DROID:  droidSetView(DV_DROIDS); break;
+        case DM_BEADROID:
+          gDroidBeADroid = !gDroidBeADroid;
+          // apply the name change now if a droid beacon is already on air (location is always DROIDTLBX)
+          if (advDroidBeaconOn() && gDroidBcastIsDroid) droidBroadcastDroid(gDroidBcastIdx);
+          tpToast(gDroidBeADroid ? "BE A DROID ON (DROID)" : "BE A DROID OFF (DROIDTLBX)");
+          break;
         case DM_RANDOM:
           if (esp_random() % 2) droidBroadcastDroid((uint8_t)(esp_random() % DROID_PERSONALITY_N));
           else                  droidBroadcastLocation((uint8_t)(esp_random() % DROID_LOCATION_N));
