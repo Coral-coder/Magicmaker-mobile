@@ -100,6 +100,11 @@ static const uint32_t LOOP_DEFAULT_MS     = 3000;   // TX / wand loop interval u
 // (Apple's recommended 546.25 / 760 ms pair).
 static const uint16_t BEACON_ADV_MIN      = 0x20;   // 20 ms  (burst)
 static const uint16_t BEACON_ADV_MAX      = 0x30;   // 30 ms
+// DROID page beacon: non-connectable, so the controller enforces a 100 ms floor. A real Galaxy's
+// Edge location emitter advertises roughly this slowly, and it is what ruthsarian's Droid-Toolbox
+// leaves the stack at. ~100-150 ms, in 0.625 ms units.
+static const uint16_t DROID_ADV_MIN       = 0xA0;   // 100 ms
+static const uint16_t DROID_ADV_MAX       = 0xF0;   // 150 ms
 static const uint16_t IDLE_ADV_FAST_MIN   = 0x140;  // 200 ms (just booted / phone just left)
 static const uint16_t IDLE_ADV_FAST_MAX   = 0x280;  // 400 ms
 static const uint16_t IDLE_ADV_SLOW_MIN   = 0x36A;  // 546.25 ms (after IDLE_FAST_WINDOW_MS)
@@ -180,6 +185,8 @@ struct AdvState {
   bool    slow;      // idle: the slow interval
   bool    scanResp;  // beacon: answer scan requests with the name + service UUID (no phone linked)
   bool    connFilter;  // beacon: refuse connections (timed job on air, or 2 connections) (plan §8.3)
+  bool    droid;     // beacon: the DROID page's Galaxy's Edge beacon (non-connectable, raw bytes,
+                     // no name/scan response), transmitted exactly like ruthsarian's Droid-Toolbox
   uint8_t power;     // beacon power level 0..3
   uint8_t hb[HEARTBEAT_LEN];  // idle / heartbeat: the battery heartbeat bytes
   uint8_t len;
@@ -194,16 +201,16 @@ static AdvState       gAdvNow;              // what the advertiser is set up for
 static bool           gAdvStartOk = false;  // did the last gAdv->start() succeed (shown on the pager)
 
 #if MM_TPAGER
-// The pager's DROID page broadcasts a Galaxy's Edge beacon the way a real one works: the 8-byte
-// Disney (0x0183) packet advertised continuously, not in the band engine's short bursts behind a
-// wake ping (that is why a droid would not reliably react). While this is on it is the active
-// advert, overriding idle/heartbeat and any engine job, until the page clears it. A droid beacon
-// also carries the local name "DROID". Pager-only; the other boards never broadcast one.
+// The pager's DROID page broadcasts a Galaxy's Edge beacon transmitted EXACTLY the way ruthsarian's
+// Droid-Toolbox does it on an ESP32, because that is what a real droid or a Baatu Buddy reacts to:
+// the 8-byte Disney (0x0183) packet as the ONLY advertisement data (no flags, no device name, no
+// service UUID, no scan response), NON-connectable (ADV_NONCONN_IND), advertised continuously. Our
+// earlier builds sent it connectable (ADV_IND) with a name, a different advertising PDU, which the
+// droids ignored. While this is on it is the active advert, overriding idle/heartbeat and any
+// engine job, until the page clears it. Pager-only; the other boards never broadcast one.
 static bool    gDroidBeaconOn = false;
 static uint8_t gDroidBeaconLen = 0;
 static uint8_t gDroidBeaconBytes[RELAY_PACKET_MAX];
-// The advert's "DROID" name is applied by advApplyNow from the packet bytes (83 01 03 ...), so a
-// droid beacon broadcast here is recognised as a droid without a separate flag.
 static void advSetDroidBeacon(const uint8_t* b, uint8_t n) {
   if (n == 0 || n > RELAY_PACKET_MAX) return;
   gDroidBeaconLen = n;
@@ -213,6 +220,11 @@ static void advSetDroidBeacon(const uint8_t* b, uint8_t n) {
 static void advClearDroidBeacon() { gDroidBeaconOn = false; gDroidBeaconLen = 0; }
 static bool advDroidBeaconOn() { return gDroidBeaconOn; }
 static bool advDroidBeaconOnAir() { return gDroidBeaconOn && gAdv && gAdv->isAdvertising() && gAdvStartOk; }
+// For the DROID page's live status: the exact bytes going out, and whether the stack accepted the
+// last start() call (so the screen can show it instead of guessing).
+static const uint8_t* advDroidBeaconData() { return gDroidBeaconBytes; }
+static uint8_t advDroidBeaconDataLen()     { return gDroidBeaconLen; }
+static bool    advDroidBeaconStartOk()     { return gAdvStartOk; }
 #endif  // MM_TPAGER
 static QueueHandle_t  gCmdQueue = nullptr;  // ChipCmd: NimBLE task -> loop()
 static TaskHandle_t   gLoopTask = nullptr;  // woken by commands, connects and PRG
@@ -466,8 +478,8 @@ static bool advSame(const AdvState& a, const AdvState& b) {
   if (a.kind == ADV_IDLE) return a.slow == b.slow && memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_HEARTBEAT) return memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_BEACON) {
-    return a.scanResp == b.scanResp && a.connFilter == b.connFilter && a.power == b.power &&
-           a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
+    return a.scanResp == b.scanResp && a.connFilter == b.connFilter && a.droid == b.droid &&
+           a.power == b.power && a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
   }
   return true;
 }
@@ -511,6 +523,27 @@ static void advApplyNow(const AdvState& want) {
 
   NimBLEAdvertisementData ad;
   NimBLEAdvertisementData scan;
+#if MM_TPAGER
+  if (want.kind == ADV_BEACON && want.droid) {
+    // DROID page beacon, transmitted exactly like ruthsarian's Droid-Toolbox set_payload_from_beacon:
+    //   - the advertisement data is ONLY the manufacturer packet (83 01 ...), nothing else: no
+    //     flags AD, no device name, no service UUID (NimBLE adds nothing when we hand it our own data)
+    //   - non-connectable + non-scannable (ADV_NONCONN_IND): CONN_MODE_NON with no scan response,
+    //     the same advertising PDU a real Galaxy's Edge location emitter sends
+    //   - setScanFilter(false, true), as Droid-Toolbox leaves it
+    // This is the packet a droid or a Baatu Buddy actually reacts to.
+    NimBLEDevice::setPower(BEACON_POWER[want.power & 3], ESP_BLE_PWR_TYPE_ADV);
+    gAdv->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+    ad.setManufacturerData(std::string((const char*)want.bytes, want.len));
+    gAdv->setAdvertisementData(ad);
+    gAdv->setScanResponse(false);
+    gAdv->setMinInterval(DROID_ADV_MIN);
+    gAdv->setMaxInterval(DROID_ADV_MAX);
+    gAdv->setScanFilter(false, true);
+    gAdvStartOk = gAdv->start();
+    return;
+  }
+#endif
   if (want.kind == ADV_IDLE) {
     // Waiting for a phone: flags + the 128-bit service UUID (how the app finds a relay). The
     // name goes in the scan response: the UUID nearly fills the 31-byte primary advert.
@@ -593,7 +626,8 @@ static void advManage(uint32_t now, int linked) {
   if (gDroidBeaconOn && gDroidBeaconLen && !updateBusy()) {
     want.kind = ADV_BEACON;
     want.scanResp = false;
-    want.connFilter = false;        // connectable: a droid can be connected to, and the app can relink
+    want.connFilter = false;
+    want.droid = true;              // non-connectable raw beacon, exactly like Droid-Toolbox
     want.power = gEngine.set.powerLevel;
     want.len = gDroidBeaconLen;
     memcpy(want.bytes, gDroidBeaconBytes, gDroidBeaconLen);

@@ -248,13 +248,18 @@ static void droidDrawMenu() {
   tpListRow(4, gTpSel == DM_ROTATE, b);
   tpListRow(5, gTpSel == DM_STOP,  "STOP BROADCAST");
   tpListRow(6, gTpSel == DM_HEAR,  "HEAR NEARBY DROIDS");
+  // Live transmit status, so she can see exactly what is going out and whether the radio took it.
   if (advDroidBeaconOn()) {
-    if (advDroidBeaconOnAir()) {
-      snprintf(b, sizeof(b), "ON AIR: %s", gDroidBcastLabel);
-      tpdLine(8, b, TPC_GOOD);
-    } else {
-      tpdLine(8, "BROADCAST SET, RADIO NOT ON AIR", TPC_WARN);
-    }
+    const bool air = advDroidBeaconOnAir();
+    snprintf(b, sizeof(b), "BEACON %s", gDroidBcastLabel);
+    tpdLine(7, b, TPC_DIM);
+    snprintf(b, sizeof(b), "%s  NONCONN  START %s", air ? "ON AIR" : "RADIO OFF",
+             advDroidBeaconStartOk() ? "OK" : "ERR");
+    tpdLine(8, b, air ? TPC_GOOD : TPC_WARN);
+    char hx[2 * DROID_PAYLOAD_LEN + 1];
+    tpHex(hx, advDroidBeaconData(), advDroidBeaconDataLen());
+    snprintf(b, sizeof(b), "TX %s", hx);
+    tpdLine(9, b, air ? TPC_NORMAL : TPC_DIM);
   } else {
     tpdLine(8, "BEACONS MAKE NEARBY DROIDS REACT", TPC_DIM);
   }
@@ -330,6 +335,7 @@ static void droidDrawConn() {
 }
 
 static void droidDraw() {
+  tpdClear();  // the DROID page owns the whole screen (no HOME menu bleeding through behind it)
   switch (gDroidView) {
     case DV_LOCS:   droidDrawLocs(); break;
     case DV_DROIDS: droidDrawDroids(); break;
