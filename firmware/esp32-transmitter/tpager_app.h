@@ -6,7 +6,9 @@
 //
 // Pages: HOME (status + menu), LIBRARY (the hub's patterns: send / loop), PROGRAMS (keep-awake,
 // TX loop, wand loop), SCANNER (hub scanner switch, SD log, heard list), NFC (band reader),
-// DEVICES (hub, phones), SETTINGS, INFO (boot readout: flash, PSRAM, 32 kHz crystal).
+// DROID (Galaxy's Edge droid beacons: broadcast location/droid beacons, hear nearby droids,
+// connect and play sounds; see tpager_droid.h), DEVICES (hub, phones), SETTINGS, INFO (boot
+// readout: flash, PSRAM, 32 kHz crystal).
 //
 // Input: wheel = move / change a value; wheel press or Enter = select; BOOT or Backspace = back.
 // Letters on LIBRARY filter the list (by name, hex, and the colour and effect names the packet
@@ -909,8 +911,11 @@ static int64_t tpWall(uint32_t now) {
   return gClock.wallMs(now, &w) ? w : -1;
 }
 
+static void droidOnHeard(const uint8_t* b, uint8_t n, int8_t rssi, const uint8_t* addr);  // tpager_droid.h
+
 static void tpOnHeard(const HsHeard& h, bool show, bool learned) {
   const uint32_t now = millis();
+  droidOnHeard(h.bytes, h.len, h.rssi, h.addr);  // picks droid beacons into the nearby-droids list
   int at = -1;
   for (uint8_t i = 0; i < gTpHeardN; i++) {
     if (gTpHeard[i].len == h.len && memcmp(gTpHeard[i].bytes, h.bytes, h.len) == 0) { at = i; break; }
@@ -1012,11 +1017,11 @@ static void tpCountService(uint32_t now) {
 
 // ---- UI state ------------------------------------------------------------------------------------
 enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_LAB, TP_IMAGINE, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
-                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK, TP_MUSIC };
+                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK, TP_MUSIC, TP_DROID };
 // HOME's lines and the page each opens (2.9 order: library, imagine, lab, devices, settings first).
-static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DEVICES", "SETTINGS", "MUSIC", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
-static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DEVICES, TP_SETTINGS, TP_MUSIC, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
-static const uint8_t TP_MENU_N = 10;
+static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DROID", "DEVICES", "SETTINGS", "MUSIC", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
+static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DROID, TP_DEVICES, TP_SETTINGS, TP_MUSIC, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
+static const uint8_t TP_MENU_N = 11;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
@@ -2461,9 +2466,13 @@ static void tpTxCountDraw() {
   if (gTxcPhase == 1 || gTxcPhase == 2) tpdLine(8, "   BOOT OR BACKSPACE = CANCEL", TPC_DIM);
 }
 
+static void tpSetHubScan(bool on);          // defined below; the DROID page turns the scanner on
+#include "tpager_droid.h"
+
 static void tpDraw() {
   if (tpTxCountActive()) { tpTxCountDraw(); tpdFlush(); return; }
   switch (gTpPage) {
+    case TP_DROID: droidDraw(); break;
     case TP_MUSIC: tpDrawMusic(); break;
     case TP_LIBRARY: tpDrawLibrary(); break;
     case TP_LAB: tpDrawLab(); break;
@@ -2491,6 +2500,7 @@ static void tpGo(uint8_t page) {
   gTpPage = page;
   gTpSel = 0;
   gTpTop = 0;
+  if (page == TP_DROID) gDroidView = DV_MENU;
   if (page == TP_MUSIC) {
     if (gTpSafe) tpToast("SAFE START: SD OFF");
     else { musScan(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
@@ -2686,6 +2696,7 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
 
 static void tpSelect(uint32_t now) {
   switch (gTpPage) {
+    case TP_DROID: droidPress(now); break;
     case TP_NETS:
       if (gTpSel == NW_ADD) { gNetForgetArm = -1; tpGo(TP_NETSCAN); netScanStart(); }
       else if (gTpSel == NW_CHECK) netCheckNow(now);
@@ -2785,6 +2796,7 @@ static void tpSelect(uint32_t now) {
 static void tpBackKey() {
   if (gTpEditing) { gTpEditing = false; gTpDirty = true; return; }
   if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
+  if (gTpPage == TP_DROID) { if (droidBack()) return; tpGo(TP_HOME); return; }
   if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
   if (gTpPage == TP_TEXT) { memset(gNetTxt, 0, sizeof(gNetTxt)); netScanEnd(); tpGo(TP_NETSCAN); netScanStart(); return; }
   if (gTpPage == TP_NETSCAN) { netScanEnd(); tpGo(TP_NETS); return; }
@@ -2815,6 +2827,7 @@ static void tpBackKey() {
 
 static int tpItemCount() {
   switch (gTpPage) {
+    case TP_DROID: return droidCount();
     case TP_HOME: return TP_MENU_N;
     case TP_MUSIC: return musCount();
     case TP_LIBRARY: { int c = 0; tpLibView(-1, &c); return c; }
@@ -3137,6 +3150,7 @@ static bool tpLoop(uint32_t now) {
   sdlService(now, gEngine.timedJob());
   tpCountService(now);
   tpTxCountService(now);
+  droidService(now);
   musService(now);
   sdbService(now, gEngine.timedJob(), gTpSafe);
 

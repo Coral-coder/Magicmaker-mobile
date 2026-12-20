@@ -29,6 +29,7 @@ RELAY_HEADERS := $(HERE)../../relay_proto.h $(HERE)../../relay_engine.h $(HERE).
 include $(HERE)hub_db.mk
 include $(HERE)hub_node.mk
 include $(HERE)band_names.mk
+include $(HERE)droid_beacon.mk
 
 .PHONY: all test relay hubdb hubnode clean
 

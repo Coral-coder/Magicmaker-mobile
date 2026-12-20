@@ -44,6 +44,7 @@ struct HsHeard {
   int8_t   rssi;
   uint8_t  len;
   uint8_t  bytes[29];
+  uint8_t  addr[6];  // sender BLE address (for connecting to a droid; the hub path ignores it)
 };
 
 // The board's hook: every heard 83 01 packet (pager: heard list + SD log). learned: added to the hub.
@@ -110,6 +111,8 @@ class HsCallbacks : public NimBLEAdvertisedDeviceCallbacks {
       h.rssi = (int8_t)(r < -127 ? -127 : (r > 0 ? 0 : r));
       h.len = (uint8_t)n;
       memcpy(h.bytes, m.data(), n);
+      const uint8_t* a = d->getAddress().getNative();
+      if (a) memcpy(h.addr, a, 6); else memset(h.addr, 0, 6);
       gHsHead = next;
     }
     // Guest MagicBand telemetry, both families in docs/PROTOCOL.md: 8301C0.. and 83010F11..
