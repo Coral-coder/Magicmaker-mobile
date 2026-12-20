@@ -1692,6 +1692,9 @@ static void tpDrawHome() {
   hubScanCounts(&heard, &show, nullptr);
   if (hubScanEnabled()) tpdLinef(3, TPC_NORMAL, "SCAN ON  HEARD %lu  NEW %lu", (unsigned long)show, (unsigned long)hubScanLearned());
   else tpdLine(3, "SCAN OFF", TPC_DIM);
+  // The DROID page's continuous beacon keeps going off-page, so show it here too.
+  if (advDroidBeaconOn()) tpdRight(2, advDroidBeaconOnAir() ? "DROID ON AIR" : "DROID NO AIR",
+                                   advDroidBeaconOnAir() ? TPC_GOOD : TPC_WARN);
   // Rows 4..9 show six of the menu's entries; the window follows the selection.
   static const int16_t kRows = 6;
   static int16_t top = 0;

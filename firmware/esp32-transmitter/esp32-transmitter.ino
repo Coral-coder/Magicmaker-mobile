@@ -181,10 +181,33 @@ struct AdvState {
   bool    scanResp;  // beacon: answer scan requests with the name + service UUID (no phone linked)
   bool    connFilter;  // beacon: refuse connections (timed job on air, or 2 connections) (plan §8.3)
   uint8_t power;     // beacon power level 0..3
+  bool    droidName; // beacon: carry the local name "DROID" (a droid beacon other scanners recognise)
   uint8_t hb[HEARTBEAT_LEN];  // idle / heartbeat: the battery heartbeat bytes
   uint8_t len;
   uint8_t bytes[RELAY_PACKET_MAX];
 };
+
+// The pager's DROID page broadcasts a Galaxy's Edge beacon the way a real one works: the 8-byte
+// Disney (0x0183) packet advertised continuously, not in the band engine's short bursts behind a
+// wake ping (that is why a droid would not reliably react). While this is on it is the active
+// advert, overriding idle/heartbeat and any engine job, until the page clears it. A droid beacon
+// also carries the local name "DROID". gAdvStartOk records whether the last advertising start
+// succeeded, so the page can show the beacon is really on air.
+static bool    gDroidBeaconOn = false;
+static uint8_t gDroidBeaconLen = 0;
+static uint8_t gDroidBeaconBytes[RELAY_PACKET_MAX];
+static bool    gDroidBeaconNamed = false;
+static bool    gAdvStartOk = false;
+static void advSetDroidBeacon(const uint8_t* b, uint8_t n, bool named) {
+  if (n == 0 || n > RELAY_PACKET_MAX) return;
+  gDroidBeaconLen = n;
+  memcpy(gDroidBeaconBytes, b, n);
+  gDroidBeaconNamed = named;
+  gDroidBeaconOn = true;
+}
+static void advClearDroidBeacon() { gDroidBeaconOn = false; gDroidBeaconLen = 0; }
+static bool advDroidBeaconOn() { return gDroidBeaconOn; }
+static bool advDroidBeaconOnAir() { return gDroidBeaconOn && gAdv && gAdv->isAdvertising() && gAdvStartOk; }
 
 NimBLEServer*         gServer   = nullptr;
 NimBLEAdvertising*    gAdv      = nullptr;
@@ -444,6 +467,7 @@ static bool advSame(const AdvState& a, const AdvState& b) {
   if (a.kind == ADV_HEARTBEAT) return memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_BEACON) {
     return a.scanResp == b.scanResp && a.connFilter == b.connFilter && a.power == b.power &&
+           a.droidName == b.droidName &&
            a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
   }
   return true;
@@ -523,6 +547,10 @@ static void advApplyNow(const AdvState& want) {
     NimBLEDevice::setPower(BEACON_POWER[want.power & 3], ESP_BLE_PWR_TYPE_ADV);
     gAdv->setAdvertisementType(BLE_GAP_CONN_MODE_UND);
     ad.setManufacturerData(std::string((const char*)want.bytes, want.len));
+    // A droid beacon carries the local name "DROID" in the primary advert, the way a real droid
+    // does, so the Play app and other scanners recognise it as a droid (manufacturer data + name
+    // fit the 31-byte advert together).
+    if (want.droidName) ad.setName("DROID");
     if (want.scanResp) {
       scan.setName(DEVICE_NAME);
       scan.setCompleteServices(NimBLEUUID(SERVICE_UUID));
@@ -537,7 +565,7 @@ static void advApplyNow(const AdvState& want) {
   // linked, so no connect lands mid-burst and no third member sneaks in (plan §8.3). Every other
   // advert accepts connections.
   gAdv->setScanFilter(false, want.kind == ADV_BEACON && want.connFilter);
-  gAdv->start();
+  gAdvStartOk = gAdv->start();
 }
 
 static void advApply(const AdvState& want) {
@@ -557,6 +585,20 @@ static void advApply(const AdvState& want) {
 static void advManage(uint32_t now, int linked) {
   AdvState want;
   memset(&want, 0, sizeof(want));
+  // The pager's DROID page broadcast: a continuous Galaxy's Edge beacon, the active advert while it
+  // is on. Suppressed during a firmware update (everything else stops then too).
+  if (gDroidBeaconOn && gDroidBeaconLen && !updateBusy()) {
+    want.kind = ADV_BEACON;
+    want.scanResp = false;
+    want.connFilter = false;        // connectable: a droid can be connected to, and the app can relink
+    want.power = gEngine.set.powerLevel;
+    want.droidName = gDroidBeaconNamed;
+    want.len = gDroidBeaconLen;
+    memcpy(want.bytes, gDroidBeaconBytes, gDroidBeaconLen);
+    if (advSame(want, gAdvNow) && gAdv->isAdvertising()) return;
+    advApply(want);
+    return;
+  }
   uint8_t len = 0;
   const uint8_t* bytes = gEngine.airBytes(&len);
   if (bytes) {
