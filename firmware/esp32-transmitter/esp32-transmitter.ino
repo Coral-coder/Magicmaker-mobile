@@ -181,7 +181,6 @@ struct AdvState {
   bool    scanResp;  // beacon: answer scan requests with the name + service UUID (no phone linked)
   bool    connFilter;  // beacon: refuse connections (timed job on air, or 2 connections) (plan §8.3)
   uint8_t power;     // beacon power level 0..3
-  bool    droidName; // beacon: carry the local name "DROID" (a droid beacon other scanners recognise)
   uint8_t hb[HEARTBEAT_LEN];  // idle / heartbeat: the battery heartbeat bytes
   uint8_t len;
   uint8_t bytes[RELAY_PACKET_MAX];
@@ -203,12 +202,12 @@ static bool           gAdvStartOk = false;  // did the last gAdv->start() succee
 static bool    gDroidBeaconOn = false;
 static uint8_t gDroidBeaconLen = 0;
 static uint8_t gDroidBeaconBytes[RELAY_PACKET_MAX];
-static bool    gDroidBeaconNamed = false;
-static void advSetDroidBeacon(const uint8_t* b, uint8_t n, bool named) {
+// The advert's "DROID" name is applied by advApplyNow from the packet bytes (83 01 03 ...), so a
+// droid beacon broadcast here is recognised as a droid without a separate flag.
+static void advSetDroidBeacon(const uint8_t* b, uint8_t n) {
   if (n == 0 || n > RELAY_PACKET_MAX) return;
   gDroidBeaconLen = n;
   memcpy(gDroidBeaconBytes, b, n);
-  gDroidBeaconNamed = named;
   gDroidBeaconOn = true;
 }
 static void advClearDroidBeacon() { gDroidBeaconOn = false; gDroidBeaconLen = 0; }
@@ -468,7 +467,6 @@ static bool advSame(const AdvState& a, const AdvState& b) {
   if (a.kind == ADV_HEARTBEAT) return memcmp(a.hb, b.hb, HEARTBEAT_LEN) == 0;
   if (a.kind == ADV_BEACON) {
     return a.scanResp == b.scanResp && a.connFilter == b.connFilter && a.power == b.power &&
-           a.droidName == b.droidName &&
            a.len == b.len && memcmp(a.bytes, b.bytes, a.len) == 0;
   }
   return true;
@@ -548,10 +546,13 @@ static void advApplyNow(const AdvState& want) {
     NimBLEDevice::setPower(BEACON_POWER[want.power & 3], ESP_BLE_PWR_TYPE_ADV);
     gAdv->setAdvertisementType(BLE_GAP_CONN_MODE_UND);
     ad.setManufacturerData(std::string((const char*)want.bytes, want.len));
-    // A droid beacon carries the local name "DROID" in the primary advert, the way a real droid
-    // does, so the Play app and other scanners recognise it as a droid (manufacturer data + name
-    // fit the 31-byte advert together).
-    if (want.droidName) ad.setName("DROID");
+    // A droid beacon (83 01 03 ...) must advertise under the name "DROID" for a Galaxy's Edge
+    // droid to react to it, the same as ruthsarian's Droid Toolbox. Only droid beacons get the
+    // name; band packets and location beacons keep the nameless advert, and the scan response
+    // below still carries DEVICE_NAME + the service UUID so the app can find and relink the relay.
+    if (want.len >= 3 && (uint8_t)want.bytes[0] == 0x83 && (uint8_t)want.bytes[1] == 0x01 && (uint8_t)want.bytes[2] == 0x03) {
+      ad.setName("DROID");
+    }
     if (want.scanResp) {
       scan.setName(DEVICE_NAME);
       scan.setCompleteServices(NimBLEUUID(SERVICE_UUID));
@@ -594,7 +595,6 @@ static void advManage(uint32_t now, int linked) {
     want.scanResp = false;
     want.connFilter = false;        // connectable: a droid can be connected to, and the app can relink
     want.power = gEngine.set.powerLevel;
-    want.droidName = gDroidBeaconNamed;
     want.len = gDroidBeaconLen;
     memcpy(want.bytes, gDroidBeaconBytes, gDroidBeaconLen);
     if (advSame(want, gAdvNow) && gAdv->isAdvertising()) return;

@@ -68,27 +68,28 @@ static void droidOnHeard(const uint8_t* b, uint8_t n, int8_t rssi, const uint8_t
   gTpDirty = true;
 }
 
-// ---- broadcasting (reuses the tested tx-loop engine) -------------------------------------------
+// ---- broadcasting (a continuous Galaxy's Edge beacon via the advertiser) ----------------
 static bool     gDroidRotate = false;      // cycling location beacons
 static uint32_t gDroidRotateAt = 0;
 static uint8_t  gDroidRotateLast = 0xFF;
 static const uint32_t DROID_ROTATE_MS = 12000;  // a new location every 12 s while rotating
 
 // The chosen beacon is advertised continuously (advSetDroidBeacon), the way a real Galaxy's Edge
-// beacon works, so a droid reliably reacts. A droid beacon also carries the "DROID" local name.
+// beacon works, so a droid reliably reacts. A droid beacon (83 01 03 ..) also gets the "DROID"
+// local name, applied by the advertiser from the packet bytes.
 static char gDroidBcastLabel[24] = "";
 static void droidBroadcastLocation(uint8_t idx) {
   if (idx >= DROID_LOCATION_N) return;
   uint8_t p[8];
   droidLocationPayload(DROID_LOCATIONS[idx].id, p);
-  advSetDroidBeacon(p, DROID_PAYLOAD_LEN, false);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
   snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "LOC %s", DROID_LOCATIONS[idx].name);
 }
 static void droidBroadcastDroid(uint8_t idx) {
   if (idx >= DROID_PERSONALITY_N) return;
   uint8_t p[8];
   droidBeaconPayload(DROID_PERSONALITIES[idx].id, DROID_PERSONALITIES[idx].affiliation, p);
-  advSetDroidBeacon(p, DROID_PAYLOAD_LEN, true);
+  advSetDroidBeacon(p, DROID_PAYLOAD_LEN);
   snprintf(gDroidBcastLabel, sizeof(gDroidBcastLabel), "%.23s", DROID_PERSONALITIES[idx].name);
 }
 static void droidBroadcastStop() {

@@ -1071,6 +1071,7 @@ final class VFDRenderer: ObservableObject {
     static func screen(for tab: MainTab) -> any VFDScreen.Type {
         switch tab {
         case .scan: return VFDScanScreen.self
+        case .droids: return VFDDroidsScreen.self
         case .tx: return VFDTxScreen.self
         case .wand: return VFDWandScreen.self
         case .auto: return VFDAutoScreen.self

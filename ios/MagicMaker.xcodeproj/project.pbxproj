@@ -85,6 +85,10 @@
 		B2C3D4E5F60718293A4B5D6 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F60718293A4B5D6E7 /* AppTheme.swift */; };
 		C4D5E6F708293A4B5C6D7E8 /* LivePacketSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E6F708293A4B5C6D7E8F9 /* LivePacketSection.swift */; };
 		4C8ABE2D1614482EE2406DFE /* BleCentral.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBAD0117D0BA807379D558E4 /* BleCentral.swift */; };
+		22961237D4567983EC68A74C /* VFDDroidsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80B6AD6C1EAA967FD158A36 /* VFDDroidsScreen.swift */; };
+		78595E1EE6D50D78A9218E5C /* DroidsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6AEC254E1E6F50A389EAC43 /* DroidsScreen.swift */; };
+		47314AA2116D982495391B07 /* DroidController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37B99F15A043B7543B2DA63D /* DroidController.swift */; };
+		06C62E82D6A29CD47363EB86 /* DroidBeacons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69859947FD389444CE3615B7 /* DroidBeacons.swift */; };
 		644CF3770FD5346280CE69BD /* RelayBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA30A2BC703D02716C2AEF30 /* RelayBackend.swift */; };
 		7209E17F865EB2A327697A9D /* MagicStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F8D4718D1C32F409174A115 /* MagicStore.swift */; };
 		91791A5B2D195121B1A97B4B /* BleTransmitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80DCA85662293F249743351C /* BleTransmitter.swift */; };
@@ -317,6 +321,10 @@
 		C365CE46A5482E7EB62D3AA6 /* StarlightSerial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlightSerial.swift; sourceTree = "<group>"; };
 		C870FCFC0BAC29CCD65CAC5F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		DBAD0117D0BA807379D558E4 /* BleCentral.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleCentral.swift; sourceTree = "<group>"; };
+		B80B6AD6C1EAA967FD158A36 /* VFDDroidsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDDroidsScreen.swift; sourceTree = "<group>"; };
+		E6AEC254E1E6F50A389EAC43 /* DroidsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidsScreen.swift; sourceTree = "<group>"; };
+		37B99F15A043B7543B2DA63D /* DroidController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidController.swift; sourceTree = "<group>"; };
+		69859947FD389444CE3615B7 /* DroidBeacons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidBeacons.swift; sourceTree = "<group>"; };
 		E5F60718293A4B5C6D7E8FA /* WiFiJoiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiJoiner.swift; sourceTree = "<group>"; };
 		EA6EB75A746632BB6EDE3608 /* MagicMaker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MagicMaker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D42E6EEB3BC6BCA4A1E69757 /* WatchProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchProtocol.swift; sourceTree = "<group>"; };
@@ -451,6 +459,7 @@
 				6743E0B00C7A0E4EDD438287 /* VFDDiagScreen.swift */,
 				C7D3F7FCC2CF2A6D8227803F /* VFDCore.swift */,
 				5C1D9ECD19FD3AF4B05ECE57 /* VFDContext.swift */,
+				B80B6AD6C1EAA967FD158A36 /* VFDDroidsScreen.swift */,
 				E05852F20FFF48F6E50703BE /* VFDAutoScreen.swift */,
 				B17939529430D5CCB3202D7B /* VFDImagineScreen.swift */,
 				A72B2302D573C8CDDDAACB22 /* VFDOnAirBar.swift */,
@@ -546,6 +555,8 @@
 				BBF319C3D2D6BF86B6762B38 /* AndroidWifiRelayClient.swift */,
 				A1B2C3D4E5F600112233BB02 /* BackgroundAudioKeepAlive.swift */,
 				DBAD0117D0BA807379D558E4 /* BleCentral.swift */,
+				37B99F15A043B7543B2DA63D /* DroidController.swift */,
+				69859947FD389444CE3615B7 /* DroidBeacons.swift */,
 				4FB774FD8510B3F1D53F2DFC /* BleCoordinator.swift */,
 				80DCA85662293F249743351C /* BleTransmitter.swift */,
 				AA30A2BC703D02716C2AEF30 /* RelayBackend.swift */,
@@ -619,6 +630,7 @@
 				07FCD77351C24DE49BD9AE2F /* SharedViews.swift */,
 				C3D4E5F60718293A4B5D6E7 /* AppTheme.swift */,
 				C870FCFC0BAC29CCD65CAC5F /* ContentView.swift */,
+				E6AEC254E1E6F50A389EAC43 /* DroidsScreen.swift */,
 				B8C7D6E5F403020100FFEEDD /* LaunchBootstrapView.swift */,
 				D2D3D4E5F60718293A4B5D6E /* LabBuilderPanel.swift */,
 				BA11D000E5F60718293A4B04 /* BandPreviewView.swift */,
@@ -849,6 +861,10 @@
 				067642A8DF0AA15C500A67B2 /* AndroidWifiRelayClient.swift in Sources */,
 				D8EEC22124CF91483BC66929 /* AppViewModel.swift in Sources */,
 				4C8ABE2D1614482EE2406DFE /* BleCentral.swift in Sources */,
+				22961237D4567983EC68A74C /* VFDDroidsScreen.swift in Sources */,
+				78595E1EE6D50D78A9218E5C /* DroidsScreen.swift in Sources */,
+				47314AA2116D982495391B07 /* DroidController.swift in Sources */,
+				06C62E82D6A29CD47363EB86 /* DroidBeacons.swift in Sources */,
 				C5C229718F3284FD0D5B7EBA /* BleCoordinator.swift in Sources */,
 				A1B2C3D4E5F600112233BB01 /* BackgroundAudioKeepAlive.swift in Sources */,
 				91791A5B2D195121B1A97B4B /* BleTransmitter.swift in Sources */,
@@ -1065,7 +1081,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1153,7 +1169,7 @@
 					"-ld_classic",
 				);
 				MARKETING_VERSION = 1.3.0;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				PRODUCT_BUNDLE_IDENTIFIER = Com.lightwave.mmios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1166,7 +1182,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -1198,7 +1214,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				DEVELOPMENT_TEAM = 9BQDEVHKJZ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
