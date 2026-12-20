@@ -7,7 +7,7 @@
       "chipFamily": "ESP32",
       "parts": [
         {
-          "path": "magicmaker-esp32.bin?v=6fe4aab2368e",
+          "path": "magicmaker-esp32.bin?v=03b7d82768db",
           "offset": 0
         }
       ]
@@ -16,7 +16,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "magicmaker-heltec-v3.bin?v=0fcf419af04a",
+          "path": "magicmaker-heltec-v3.bin?v=f8e632dc8890",
           "offset": 0
         }
       ]

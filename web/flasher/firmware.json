@@ -5,38 +5,38 @@
     "esp32": {
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
-      "size": 713280,
-      "md5": "1919617e7645575f4d710595b6f6112c",
-      "sha256": "e8b7fc1749627c20b74e998edae801ffc8f1785464b9c798ff6bc910e8a5759a",
-      "mergedSize": 778816,
-      "mergedMd5": "6fe4aab2368ed09ed2ea57abc34c2b53"
+      "size": 713360,
+      "md5": "fb215a90e51cb9dbbfcda39f0a072190",
+      "sha256": "d43b6383fd709aa4d4b33e78ce4d8f18ad96b7b7dd41e2305ca7e237cb13d501",
+      "mergedSize": 778896,
+      "mergedMd5": "03b7d82768db6e0058d8dc9ffb3fbdd1"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
-      "size": 683824,
-      "md5": "214216be7a466e32471a3cda976436bc",
-      "sha256": "a5d86c26c5af218cd34cfabe045cbc3e6b01e91db873ce2b6956ec52eb67a095",
-      "mergedSize": 749360,
-      "mergedMd5": "0fcf419af04a8114ccbe850671ab7240"
+      "size": 683904,
+      "md5": "2a22ef48a3b3c16e89746781f84ca61a",
+      "sha256": "34c0685a950674bd5f096d252c48c6d3310c3c82450d2f9d0baa82c0bef24e65",
+      "mergedSize": 749440,
+      "mergedMd5": "f8e632dc8890f5635db9e6682d3cae04"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 1846560,
-      "md5": "34412e2687a93365132d305942bf247f",
-      "sha256": "84994bc73ec714c839a5f87cc015b6faac9bd933cd83cc9191220fc05671077c",
-      "mergedSize": 1912096,
-      "mergedMd5": "cd17c6e2ca454ec1bcc82aeb668a5d9c"
+      "size": 1846608,
+      "md5": "9da5c8369acdcc958f02420ea015f75a",
+      "sha256": "8d33433b2972ba2d9805426e8f2dd6f95673128e250399b2d947ac91fa7c74d3",
+      "mergedSize": 1912144,
+      "mergedMd5": "4c6fb3a336bdc30925a88c2519f21993"
     },
     "x3": {
       "merged": "magicmaker-x3.bin",
       "app": "magicmaker-x3-app.bin",
-      "size": 743504,
-      "md5": "83d48e7db19fe6e149e9e2e11a8e7558",
-      "sha256": "b0c00359be952f3a61725e4a102855bd12b0b49a9af726a6d0bbc99e0a1e6b70",
-      "mergedSize": 809040,
-      "mergedMd5": "96ab21767c193b0e4e3d0f7157478cee"
+      "size": 743616,
+      "md5": "e7eb2680b357d4f94b369b84d8b15165",
+      "sha256": "e817fb49efb1c31c594c1f0353a66fec903bfb6875d14582368cc8f437d9d605",
+      "mergedSize": 809152,
+      "mergedMd5": "7716853be6acddfd1097a38b282be048"
     }
   }
 }
