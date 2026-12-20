@@ -523,6 +523,13 @@ static void advApplyNow(const AdvState& want) {
     NimBLEDevice::setPower(BEACON_POWER[want.power & 3], ESP_BLE_PWR_TYPE_ADV);
     gAdv->setAdvertisementType(BLE_GAP_CONN_MODE_UND);
     ad.setManufacturerData(std::string((const char*)want.bytes, want.len));
+    // A droid beacon (83 01 03 ...) must advertise under the name "DROID" for a Galaxy's Edge
+    // droid to react to it, the same as ruthsarian's Droid Toolbox. Only droid beacons get the
+    // name; band packets and location beacons keep the nameless advert, and the scan response
+    // below still carries DEVICE_NAME + the service UUID so the app can find and relink the relay.
+    if (want.len >= 3 && (uint8_t)want.bytes[0] == 0x83 && (uint8_t)want.bytes[1] == 0x01 && (uint8_t)want.bytes[2] == 0x03) {
+      ad.setName("DROID");
+    }
     if (want.scanResp) {
       scan.setName(DEVICE_NAME);
       scan.setCompleteServices(NimBLEUUID(SERVICE_UUID));
