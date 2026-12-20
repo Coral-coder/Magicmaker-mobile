@@ -187,17 +187,23 @@ struct AdvState {
   uint8_t bytes[RELAY_PACKET_MAX];
 };
 
+NimBLEServer*         gServer   = nullptr;
+NimBLEAdvertising*    gAdv      = nullptr;
+
+static RelayEngine    gEngine;
+static AdvState       gAdvNow;              // what the advertiser is set up for
+static bool           gAdvStartOk = false;  // did the last gAdv->start() succeed (shown on the pager)
+
+#if MM_TPAGER
 // The pager's DROID page broadcasts a Galaxy's Edge beacon the way a real one works: the 8-byte
 // Disney (0x0183) packet advertised continuously, not in the band engine's short bursts behind a
 // wake ping (that is why a droid would not reliably react). While this is on it is the active
 // advert, overriding idle/heartbeat and any engine job, until the page clears it. A droid beacon
-// also carries the local name "DROID". gAdvStartOk records whether the last advertising start
-// succeeded, so the page can show the beacon is really on air.
+// also carries the local name "DROID". Pager-only; the other boards never broadcast one.
 static bool    gDroidBeaconOn = false;
 static uint8_t gDroidBeaconLen = 0;
 static uint8_t gDroidBeaconBytes[RELAY_PACKET_MAX];
 static bool    gDroidBeaconNamed = false;
-static bool    gAdvStartOk = false;
 static void advSetDroidBeacon(const uint8_t* b, uint8_t n, bool named) {
   if (n == 0 || n > RELAY_PACKET_MAX) return;
   gDroidBeaconLen = n;
@@ -208,12 +214,7 @@ static void advSetDroidBeacon(const uint8_t* b, uint8_t n, bool named) {
 static void advClearDroidBeacon() { gDroidBeaconOn = false; gDroidBeaconLen = 0; }
 static bool advDroidBeaconOn() { return gDroidBeaconOn; }
 static bool advDroidBeaconOnAir() { return gDroidBeaconOn && gAdv && gAdv->isAdvertising() && gAdvStartOk; }
-
-NimBLEServer*         gServer   = nullptr;
-NimBLEAdvertising*    gAdv      = nullptr;
-
-static RelayEngine    gEngine;
-static AdvState       gAdvNow;              // what the advertiser is set up for
+#endif  // MM_TPAGER
 static QueueHandle_t  gCmdQueue = nullptr;  // ChipCmd: NimBLE task -> loop()
 static TaskHandle_t   gLoopTask = nullptr;  // woken by commands, connects and PRG
 
@@ -585,6 +586,7 @@ static void advApply(const AdvState& want) {
 static void advManage(uint32_t now, int linked) {
   AdvState want;
   memset(&want, 0, sizeof(want));
+#if MM_TPAGER
   // The pager's DROID page broadcast: a continuous Galaxy's Edge beacon, the active advert while it
   // is on. Suppressed during a firmware update (everything else stops then too).
   if (gDroidBeaconOn && gDroidBeaconLen && !updateBusy()) {
@@ -599,6 +601,7 @@ static void advManage(uint32_t now, int linked) {
     advApply(want);
     return;
   }
+#endif
   uint8_t len = 0;
   const uint8_t* bytes = gEngine.airBytes(&len);
   if (bytes) {
