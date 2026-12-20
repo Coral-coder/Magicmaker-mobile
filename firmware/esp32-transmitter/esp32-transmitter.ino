@@ -1222,7 +1222,11 @@ void loop() {
   }
   advManage(now, linked);
   gHub.service(now);  // sync work within its budgets (callbacks only enqueued; flash only through the gate)
-  hubScanService(now, gEngine.timedJob() || updateBusy());  // listen between bursts; new show packets to the hub
+  bool scanPause = gEngine.timedJob() || updateBusy();
+#if MM_TPAGER
+  scanPause = scanPause || droidBusy();  // a droid client link owns the radio; resume scanning after
+#endif
+  hubScanService(now, scanPause);  // listen between bursts; new show packets to the hub
   ledService(now, linked);
 #if MM_TPAGER
   if (tpLoop(now)) {                  // SETTINGS > POWER OFF pressed twice
