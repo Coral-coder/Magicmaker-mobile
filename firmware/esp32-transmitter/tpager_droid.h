@@ -131,7 +131,7 @@ static void droidDisconnect() {
 // false on any failure (state left DC_FAILED, link torn down).
 static bool droidConnect(uint8_t idx) {
   if (idx >= gDroidHeardN) return false;
-  const DroidHeard d = gDroidHeard[idx];
+  DroidHeard d = gDroidHeard[idx];
   const char* cn = droidChipName(d.chip);
   snprintf(gDroidConnName, sizeof(gDroidConnName), "%s", cn ? cn : "DROID");
   gDroidConnState = DC_CONNECTING;
@@ -143,7 +143,9 @@ static bool droidConnect(uint8_t idx) {
   if (!gDroidClient) { gDroidConnState = DC_FAILED; return false; }
   gDroidClient->setConnectTimeout(8);
 
-  NimBLEAddress addr(d.addr, BLE_ADDR_RANDOM);
+  uint8_t addr6[6];
+  memcpy(addr6, d.addr, 6);
+  NimBLEAddress addr(addr6, (uint8_t)BLE_ADDR_RANDOM);
   if (!gDroidClient->connect(addr)) { droidClientTeardown(); gDroidConnState = DC_FAILED; return false; }
 
   NimBLERemoteService* svc = gDroidClient->getService(NimBLEUUID(DROID_SERVICE_UUID));
