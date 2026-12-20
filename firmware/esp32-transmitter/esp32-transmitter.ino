@@ -203,27 +203,32 @@ static bool           gAdvStartOk = false;  // did the last gAdv->start() succee
 #if MM_TPAGER
 // The pager's DROID page broadcasts a Galaxy's Edge beacon transmitted EXACTLY the way ruthsarian's
 // Droid-Toolbox does it on an ESP32, because that is what a real droid or a Baatu Buddy reacts to:
-// the 8-byte Disney (0x0183) packet as the ONLY advertisement data (no flags, no device name, no
-// service UUID, no scan response), NON-connectable (ADV_NONCONN_IND), advertised continuously. Our
-// earlier builds sent it connectable (ADV_IND) with a name, a different advertising PDU, which the
-// droids ignored. While this is on it is the active advert, overriding idle/heartbeat and any
+// the 8-byte Disney (0x0183) manufacturer packet plus a device name, NON-connectable
+// (ADV_NONCONN_IND), advertised continuously. Droid-Toolbox's init_advertisement_data() always sets
+// a name on the advert: "DROIDTLBX" for location and ordinary droid beacons, "DROID" only for a
+// droid beacon with its "be a droid" setting on. (It also sets a scan-response name, but a
+// NONCONN_IND advert is non-scannable, so that never goes out; the name that transmits is the one in
+// the primary advert.) While this is on it is the active advert, overriding idle/heartbeat and any
 // engine job, until the page clears it. Pager-only; the other boards never broadcast one.
 static bool    gDroidBeaconOn = false;
 static uint8_t gDroidBeaconLen = 0;
 static uint8_t gDroidBeaconBytes[RELAY_PACKET_MAX];
-static void advSetDroidBeacon(const uint8_t* b, uint8_t n) {
+static char    gDroidBeaconName[12] = "DROIDTLBX";  // the advert name, like Droid-Toolbox
+static void advSetDroidBeacon(const uint8_t* b, uint8_t n, const char* name) {
   if (n == 0 || n > RELAY_PACKET_MAX) return;
   gDroidBeaconLen = n;
   memcpy(gDroidBeaconBytes, b, n);
+  if (name && name[0]) { strncpy(gDroidBeaconName, name, sizeof(gDroidBeaconName) - 1); gDroidBeaconName[sizeof(gDroidBeaconName) - 1] = '\0'; }
   gDroidBeaconOn = true;
 }
 static void advClearDroidBeacon() { gDroidBeaconOn = false; gDroidBeaconLen = 0; }
 static bool advDroidBeaconOn() { return gDroidBeaconOn; }
 static bool advDroidBeaconOnAir() { return gDroidBeaconOn && gAdv && gAdv->isAdvertising() && gAdvStartOk; }
-// For the DROID page's live status: the exact bytes going out, and whether the stack accepted the
-// last start() call (so the screen can show it instead of guessing).
+// For the DROID page's live status: the exact bytes going out, the advert name, and whether the
+// stack accepted the last start() call (so the screen can show it instead of guessing).
 static const uint8_t* advDroidBeaconData() { return gDroidBeaconBytes; }
 static uint8_t advDroidBeaconDataLen()     { return gDroidBeaconLen; }
+static const char* advDroidBeaconName()    { return gDroidBeaconName; }
 static bool    advDroidBeaconStartOk()     { return gAdvStartOk; }
 #endif  // MM_TPAGER
 static QueueHandle_t  gCmdQueue = nullptr;  // ChipCmd: NimBLE task -> loop()
@@ -525,15 +530,17 @@ static void advApplyNow(const AdvState& want) {
   NimBLEAdvertisementData scan;
 #if MM_TPAGER
   if (want.kind == ADV_BEACON && want.droid) {
-    // DROID page beacon, transmitted exactly like ruthsarian's Droid-Toolbox set_payload_from_beacon:
-    //   - the advertisement data is ONLY the manufacturer packet (83 01 ...), nothing else: no
-    //     flags AD, no device name, no service UUID (NimBLE adds nothing when we hand it our own data)
-    //   - non-connectable + non-scannable (ADV_NONCONN_IND): CONN_MODE_NON with no scan response,
-    //     the same advertising PDU a real Galaxy's Edge location emitter sends
+    // DROID page beacon, transmitted exactly like ruthsarian's Droid-Toolbox set_payload_from_beacon
+    // + init_advertisement_data:
+    //   - primary advert = the device name (gDroidBeaconName: "DROIDTLBX", or "DROID" with Be a
+    //     droid on) + the 8-byte manufacturer packet (83 01 ...), nothing else
+    //   - non-connectable (ADV_NONCONN_IND): CONN_MODE_NON with no scan response (Droid-Toolbox sets
+    //     a scan-response name too, but a NONCONN_IND advert is non-scannable so it never goes out)
     //   - setScanFilter(false, true), as Droid-Toolbox leaves it
-    // This is the packet a droid or a Baatu Buddy actually reacts to.
+    // This is the exact packet a droid or a Baatu Buddy reacts to.
     NimBLEDevice::setPower(BEACON_POWER[want.power & 3], ESP_BLE_PWR_TYPE_ADV);
     gAdv->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+    ad.setName(gDroidBeaconName);
     ad.setManufacturerData(std::string((const char*)want.bytes, want.len));
     gAdv->setAdvertisementData(ad);
     gAdv->setScanResponse(false);
