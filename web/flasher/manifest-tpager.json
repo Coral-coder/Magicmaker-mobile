@@ -1,13 +1,13 @@
 {
   "name": "MagicMaker for the LilyGO T-LoRa Pager",
-  "version": "3.0.13",
+  "version": "3.0.14",
   "new_install_improv_wait_time": 0,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "magicmaker-tpager.bin?v=976ce2b7eef6",
+          "path": "magicmaker-tpager.bin?v=3fc5e04f46b6",
           "offset": 0
         }
       ]
