@@ -115,4 +115,15 @@ jobs:
       # The tests find tools/sync by walking up from the module dir (android/app).
       - name: Kotlin sync tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest --tests '*sync*'
+        # Retry transient Maven Central fetch failures (HTTP 429 / network blips) rather than failing
+        # the run. A real test failure is deterministic and still fails all three attempts.
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest --tests '*sync*'; then
+              exit 0
+            fi
+            echo "::warning::Kotlin sync tests attempt $attempt failed (often a transient Maven Central fetch); retrying in 30s"
+            sleep 30
+          done
+          echo "::error::Kotlin sync tests failed after 3 attempts"
+          exit 1

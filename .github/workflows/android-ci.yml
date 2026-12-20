@@ -57,7 +57,18 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        # Retry transient Maven Central fetch failures (HTTP 429 / network blips) rather than failing
+        # the run. A real build error is deterministic and still fails all three attempts.
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            echo "::warning::assembleDebug attempt $attempt failed (often a transient Maven Central fetch); retrying in 30s"
+            sleep 30
+          done
+          echo "::error::assembleDebug failed after 3 attempts"
+          exit 1
 
       # The VFD theme core (app/src/main/java/.../ui/vfd: glyphs, frame buffer, widgets) must draw
       # exactly what the Python preview renderer draws: VFDGoldenTest replays
