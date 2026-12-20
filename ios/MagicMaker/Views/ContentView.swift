@@ -7,7 +7,7 @@ import SwiftUI
 /// IMAGINE (the light show and its history) has the slot the MAP tab had; the map is a section of
 /// DIAG now.
 enum MainTab: String, CaseIterable, Identifiable {
-    case scan, tx, wand, auto, link, logs, imagine, diag, lab, settings
+    case scan, droids, tx, wand, auto, link, logs, imagine, diag, lab, settings
 
     var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .scan: return "SCAN"
+        case .droids: return "DROIDS"
         case .tx: return "TX"
         case .wand: return "WAND"
         case .auto: return "AUTO"
@@ -37,6 +38,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .scan: return "dot.radiowaves.left.and.right"
+        case .droids: return "cpu"
         case .tx: return "paperplane.fill"
         case .wand: return "sparkles"
         case .auto: return "bolt.circle"
@@ -228,6 +230,7 @@ struct ContentView: View {
     private var tabContent: some View {
         switch tab {
         case .scan: ScanScreen()
+        case .droids: DroidsScreen()
         case .tx: TxScreen()
         case .wand: WandScreen()
         case .auto: AutoScreen()
@@ -247,6 +250,7 @@ struct ContentView: View {
     private var secondaryContent: some View {
         switch tab2 {
         case .scan: ScanScreen()
+        case .droids: DroidsScreen()
         case .tx: TxScreen()
         case .wand: WandScreen()
         case .auto: AutoScreen()
