@@ -1,42 +1,42 @@
 {
-  "version": "3.0.10",
+  "version": "3.0.11",
   "release": "https://github.com/Coral-coder/Magicmaker-mobile/releases/download/esp32-firmware/",
   "boards": {
     "esp32": {
       "merged": "magicmaker-esp32.bin",
       "app": "magicmaker-esp32-app.bin",
-      "size": 713152,
-      "md5": "84bcc9446ebba2204c5d6718cd755298",
-      "sha256": "89d2bb504289895fdf9f9166a705954652cad46bed2860616754e5f3d86a91a8",
-      "mergedSize": 778688,
-      "mergedMd5": "d131f53fc5625f270556badb15218dbb"
+      "size": 713280,
+      "md5": "1919617e7645575f4d710595b6f6112c",
+      "sha256": "e8b7fc1749627c20b74e998edae801ffc8f1785464b9c798ff6bc910e8a5759a",
+      "mergedSize": 778816,
+      "mergedMd5": "6fe4aab2368ed09ed2ea57abc34c2b53"
     },
     "heltec-v3": {
       "merged": "magicmaker-heltec-v3.bin",
       "app": "magicmaker-heltec-v3-app.bin",
-      "size": 683696,
-      "md5": "c47b683f9c3cf5224d51cd0eeaf61ed8",
-      "sha256": "5844a96f98d58bcffa5c42c37ed9962a3abc62a2c0679e2fadc4b2208a753f1c",
-      "mergedSize": 749232,
-      "mergedMd5": "aea9e45282135ca67c6fe83eeee763f6"
+      "size": 683824,
+      "md5": "214216be7a466e32471a3cda976436bc",
+      "sha256": "a5d86c26c5af218cd34cfabe045cbc3e6b01e91db873ce2b6956ec52eb67a095",
+      "mergedSize": 749360,
+      "mergedMd5": "0fcf419af04a8114ccbe850671ab7240"
     },
     "tpager": {
       "merged": "magicmaker-tpager.bin",
       "app": "magicmaker-tpager-app.bin",
-      "size": 1833520,
-      "md5": "2c23fc6f537db9564b53086bb3a44a9f",
-      "sha256": "24cc47ee820e7d9d1e51b817f388a9d26ac666c6d46ed505e7765874cd9eeb2d",
-      "mergedSize": 1899056,
-      "mergedMd5": "4ad0691d36e07e1930fd0db1799ea9ad"
+      "size": 1846560,
+      "md5": "34412e2687a93365132d305942bf247f",
+      "sha256": "84994bc73ec714c839a5f87cc015b6faac9bd933cd83cc9191220fc05671077c",
+      "mergedSize": 1912096,
+      "mergedMd5": "cd17c6e2ca454ec1bcc82aeb668a5d9c"
     },
     "x3": {
       "merged": "magicmaker-x3.bin",
       "app": "magicmaker-x3-app.bin",
-      "size": 743424,
-      "md5": "f7a6875eb84fd87aeacaced69e66ebca",
-      "sha256": "16698135bf9befa7c59786a75c359765c44d758a7d6114a1190b905400f78445",
-      "mergedSize": 808960,
-      "mergedMd5": "cd02ab0c8958cdf8da436645a9656237"
+      "size": 743504,
+      "md5": "83d48e7db19fe6e149e9e2e11a8e7558",
+      "sha256": "b0c00359be952f3a61725e4a102855bd12b0b49a9af726a6d0bbc99e0a1e6b70",
+      "mergedSize": 809040,
+      "mergedMd5": "96ab21767c193b0e4e3d0f7157478cee"
     }
   }
 }
