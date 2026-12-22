@@ -267,9 +267,18 @@ final class ScanEngine: ObservableObject {
         if !scanActive { return }
 
         // Show-control filter: MagicBand and device noise and the stationary beacon families
-        // are dropped (no live entry, no record) unless the user turned the filter off to
-        // hunt raw packets. They are still counted.
+        // are kept out of the live feed and the library unless the user turned the filter off
+        // to hunt raw packets. Every 0x0183 packet is still written to the capture log while
+        // recording — the filter only changes what is shown, never what is captured. Losing the
+        // filtered packets from the log is the "it only logged some of them" fault.
         if store.getShowControlOnly() && !isShowControl(hex) {
+            if recordSession {
+                let fix = location.latest
+                store.logHeardPacketOnly(
+                    hex: hex, rssi: rssi, address: address,
+                    lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy
+                )
+            }
             packetsHeard += 1
             publish()
             return
