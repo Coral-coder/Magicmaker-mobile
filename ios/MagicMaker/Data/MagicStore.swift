@@ -1747,6 +1747,48 @@ final class MagicStore: ObservableObject {
         sessionUnique.add(rec)
     }
 
+    /// Writes a heard packet to the capture session (the full CSV log and the deduped unique
+    /// tally) without learning it into the library or touching the in-memory recordings list.
+    /// Used when the show-control filter is hiding the packet from the live feed and library:
+    /// every 0x0183 packet still has to be captured, the filter only changes what is shown.
+    func logHeardPacketOnly(
+        hex: String,
+        rssi: Int,
+        address: String,
+        lat: Double?,
+        lng: Double?,
+        accuracy: Double?
+    ) {
+        let canonical = Self.canonical(hex)
+        if !HexUtils.isDisneyBlePacket(canonical) { return }
+        let classified: ClassifiedPacket? = MagicClassifier.classify(canonical)
+        if activeSessionURL == nil {
+            beginScanSession()
+        }
+        let band = isBandAddress(address)
+        let rec = Recording(
+            id: nextRecordingId,
+            timestampMs: Self.nowMs(),
+            hex: classified?.hex ?? canonical,
+            rssi: rssi,
+            label: classified?.label ?? MagicClassifier.rawLabel(canonical),
+            category: classified?.category ?? .unknown,
+            typeInfo: classified?.typeInfo ?? "raw",
+            colors: classified?.colors ?? "",
+            libraryNote: "Logged (hidden by filter)",
+            sourceAddress: address,
+            isBand: band,
+            lat: lat,
+            lng: lng,
+            accuracy: accuracy
+        )
+        nextRecordingId += 1
+        // Durable CSV record and the deduped tally only: no library learning (telemetry must not
+        // flood the library) and no recordings-list insert (that list follows the filter).
+        storeLogWriter.append(SessionLog.row(rec), band: band, header: SessionLog.header)
+        accumulateUnique(rec)
+    }
+
     // MARK: - Auto rules
 
     /// The response stack of the first enabled rule this packet triggers, or nil.
