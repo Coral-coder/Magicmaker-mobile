@@ -1455,7 +1455,8 @@ final class VFDRenderer: ObservableObject {
         if same && fb != nil && layout != nil && bitmap != nil {
             return true
         }
-        let L = VFDLayout(cols: cols, rows: rows, safeTop: top, safeBottom: bottom)
+        let L = VFDLayout(cols: cols, rows: rows, safeTop: top, safeBottom: bottom,
+                          tabCount: MainTab.allCases.count)
         if L.contentH < 40 || L.width < 60 { return false }
         self.scale = scale
         self.pitch = pitch
@@ -1466,11 +1467,14 @@ final class VFDRenderer: ObservableObject {
         self.safeBottom = bottom
         self.layout = L
         let shorter: VFDLayout = VFDLayout(cols: cols, rows: rows, safeTop: top,
-                                           safeBottom: bottom + VFDOnAirBar.rows)
+                                           safeBottom: bottom + VFDOnAirBar.rows,
+                                           tabCount: MainTab.allCases.count)
         self.barLayout = shorter.contentH >= 80 ? shorter : nil
         self.fb = VFDFrameBuffer(cols: cols, rows: rows)
         self.probe = VFDFrameBuffer(cols: cols, rows: rows)
-        self.tabList = VFDW.defaultTabs(L)
+        // The VFD menu mirrors the standard theme: every MainTab, Droids included (VFDW.tabs is
+        // only the golden reference). tabLabel fits each label to its cell.
+        self.tabList = MainTab.allCases.map { (key: $0.rawValue, label: L.tabLabel($0.rawValue)) }
         self.bitmap = VFDRenderer.makeBitmap(cols: cols, rows: rows)
         self.touch = nil
         return bitmap != nil
