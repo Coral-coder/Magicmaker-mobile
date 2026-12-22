@@ -42,7 +42,7 @@ struct VFDLayout {
     let tabCellW: Int
     let tabLeft: Int
 
-    init(cols: Int, rows: Int, safeTop: Int, safeBottom: Int) {
+    init(cols: Int, rows: Int, safeTop: Int, safeBottom: Int, tabCount: Int = VFDW.tabs.count) {
         self.cols = cols
         self.rows = rows
         self.safeTop = safeTop
@@ -68,10 +68,18 @@ struct VFDLayout {
         self.contentTop = contentTop
 
         self.tabH = VFDW.tabH
-        let row2: Int = safeEnd - 2 - VFDW.tabH
-        let row1: Int = row2 - VFDW.tabH - 1
-        self.tabRows = [row1, row2]
-        let tabRule: Int = row1 - 3
+        // As many tab-bar rows as the menu needs at tabCols per row. tabCount defaults to the
+        // reference list (VFDW.tabs: 10 -> 2 rows), so the golden output is unchanged; the app
+        // passes its own count (11 with the Droids tab -> 3 rows). Rows sit against the bottom
+        // safe area, tabH tall, one cell apart.
+        let tabRowCount: Int = max(1, VFDMath.ceilDiv(tabCount, VFDW.tabCols))
+        let bottomRowTop: Int = safeEnd - 2 - VFDW.tabH
+        var rowsTopDown: [Int] = []
+        for i in 0..<tabRowCount {
+            rowsTopDown.append(bottomRowTop - (tabRowCount - 1 - i) * (VFDW.tabH + 1))
+        }
+        self.tabRows = rowsTopDown
+        let tabRule: Int = rowsTopDown[0] - 3
         self.tabRule = tabRule
         let contentBottom: Int = tabRule - 3
         self.contentBottom = contentBottom
@@ -113,7 +121,7 @@ struct VFDLayout {
         let row: Int = VFDMath.floorDiv(index, VFDW.tabCols)
         let col: Int = VFDMath.floorMod(index, VFDW.tabCols)
         let c: Int = tabLeft + col * (tabCellW + 1)
-        let r: Int = row <= 0 ? tabRows[0] : tabRows[1]
+        let r: Int = tabRows[min(row, tabRows.count - 1)]
         return (c: c, r: r, w: tabCellW, h: tabH)
     }
 
@@ -138,7 +146,8 @@ struct VFDLayout {
 enum VFDW {
     // MARK: constants
 
-    /// The ten tabs in app order: ContentView.MainTab raw values and labels.
+    /// The reference tabs (the VFD golden draws these). The live app passes its own list to
+    /// the tab bar instead (iOS: MainTab, which adds DROIDS; Android: its own list with RELAY).
     static let tabs: [(key: String, label: String)] = [
         (key: "scan", label: "SCAN"), (key: "tx", label: "TX"), (key: "wand", label: "WAND"),
         (key: "auto", label: "AUTO"), (key: "link", label: "LINK"), (key: "logs", label: "LOGS"),
@@ -488,7 +497,7 @@ enum VFDW {
         let list: [(key: String, label: String)] = tabs ?? defaultTabs(L)
         let sel: String = tabKey(selected) ?? VFDText.strip(selected).lowercased()
         fb.hline(L.left, L.tabRule, L.width, VFDInk.dim)
-        let n: Int = min(list.count, 2 * VFDW.tabCols)
+        let n: Int = min(list.count, L.tabRows.count * VFDW.tabCols)
         for i in 0..<n {
             let key: String = list[i].key
             let lab: String = list[i].label
@@ -500,7 +509,7 @@ enum VFDW {
             } else {
                 fb.text(tx, cell.r + VFDW.ctrlText, lab, .small, VFDInk.dim)
             }
-            if i % VFDW.tabCols != VFDW.tabCols - 1 {
+            if i % VFDW.tabCols != VFDW.tabCols - 1 && i + 1 < n {
                 fb.vline(cell.c + cell.w, cell.r + 2, cell.h - 4, VFDInk.dim)
             }
             var act: (() -> Void)? = nil
