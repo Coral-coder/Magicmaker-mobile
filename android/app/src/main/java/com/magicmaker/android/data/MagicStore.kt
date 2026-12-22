@@ -1623,6 +1623,48 @@ class MagicStore(context: Context) {
         accumulateUnique(rec)                // dedup tally, written at session end
     }
 
+    /**
+     * Writes a heard packet to the capture session (the full CSV log and the deduped tally)
+     * without learning it into the library or touching the in-memory recordings list. Used when
+     * the show-control filter is hiding the packet from the feed and library: every 0x0183 packet
+     * still has to be captured, the filter only changes what is shown.
+     */
+    fun logHeardPacketOnly(
+        hex: String,
+        rssi: Int,
+        address: String,
+        lat: Double = Double.NaN,
+        lng: Double = Double.NaN,
+        accuracy: Float = -1f,
+    ) {
+        val canonical = HexUtils.canonicalHex(hex)
+        if (!HexUtils.isDisneyBlePacket(canonical)) return
+        val classified = MagicClassifier.classify(canonical)
+        if (activeSessionFile == null) beginScanSession()
+        val band = isBandAddress(address)
+        val rec = Recording(
+            id = nextRecordingId++,
+            timestampMs = System.currentTimeMillis(),
+            hex = classified?.hex ?: canonical,
+            rssi = rssi,
+            label = classified?.label ?: MagicClassifier.rawLabel(canonical),
+            category = classified?.category ?: MagicCategory.UNKNOWN,
+            typeInfo = classified?.typeInfo ?: "raw",
+            colors = classified?.colors ?: "",
+            libraryNote = "Logged (hidden by filter)",
+            sourceAddress = address,
+            isBand = band,
+            lat = lat,
+            lng = lng,
+            accuracy = accuracy,
+        )
+        // Durable CSV + dedup tally only: no library learning (telemetry must not flood the
+        // library) and no recordings-list insert (that list follows the filter).
+        appendToSession(rec)
+        if (band) appendToBandSession(rec)
+        accumulateUnique(rec)
+    }
+
     /** Adds/updates the per-session unique tally used to generate the deduped export. */
     private fun accumulateUnique(rec: Recording) {
         val key = HexUtils.canonicalHex(rec.hex)

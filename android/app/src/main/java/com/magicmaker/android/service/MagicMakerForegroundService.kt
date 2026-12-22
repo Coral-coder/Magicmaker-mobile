@@ -1616,6 +1616,19 @@ class MagicMakerForegroundService : Service() {
         // show-control test, not merely "classifies", so EA/EF/E4 beacons (which classify as
         // decorative 'animations' but never drive a band) don't clutter the library.
         if (store.getShowControlOnly() && !MagicClassifier.isShowControl(hex)) {
+            // Hidden from the live feed and the library by the filter, but every 0x0183 packet is
+            // still written to the capture log while recording — the filter only changes what is
+            // shown, never what is captured. Throw-prone (disk/IO), so it never starves the scanner.
+            if (recordSession) {
+                runCatching {
+                    store.logHeardPacketOnly(
+                        hex, rssi, address,
+                        lat = loc?.latitude ?: Double.NaN,
+                        lng = loc?.longitude ?: Double.NaN,
+                        accuracy = loc?.accuracy ?: -1f,
+                    )
+                }.onFailure { CrashLog.record(it, "logHeardPacketOnly") }
+            }
             ServiceState.update { it.copy(packetsHeard = it.packetsHeard + 1) }
             return
         }
