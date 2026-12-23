@@ -1421,6 +1421,17 @@ class MagicStore(context: Context) {
         }
     }
 
+    /**
+     * One-time import of the Dec 19 2026 park effects ([com.magicmaker.android.core.ParkSeedDec19]).
+     * Call after construction: load() has already run in init, so tombstones are installed and
+     * importHexesToLibrary skips anything the user deleted (and library noise, and dupes).
+     */
+    fun seedParkDec19IfNeeded() {
+        if (prefs.getBoolean("seeded_park_dec19", false)) return
+        val ok = runCatching { importHexesToLibrary(com.magicmaker.android.core.ParkSeedDec19.hexes) }.isSuccess
+        if (ok) prefs.edit().putBoolean("seeded_park_dec19", true).apply()
+    }
+
     private fun importHexesInner(hexes: List<String>): Int {
         val existingRaw = learnedRaw.mapTo(HashSet()) { HexUtils.canonicalHex(it.hex) }
         val newRaw = ArrayList<MagicPacket>()

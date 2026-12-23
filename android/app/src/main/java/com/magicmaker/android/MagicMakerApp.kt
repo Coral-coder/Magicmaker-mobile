@@ -16,5 +16,8 @@ class MagicMakerApp : Application() {
         store = MagicStore(this)
         // The sync data layer (identity, ledger, rows) for the sync runtime (SyncEngine).
         SyncPorts.install(SyncDataModule.create(this, store))
+        // One-time: fold the Dec 19 park capture's effects into the library (post-load, so it
+        // respects anything the user deleted).
+        store.seedParkDec19IfNeeded()
     }
 }
