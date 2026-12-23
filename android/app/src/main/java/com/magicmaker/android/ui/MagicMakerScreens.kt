@@ -1046,6 +1046,26 @@ internal fun LogsTab(app: MagicMakerApp, state: ServiceState.UiState) {
                             ) { Text("REPLAY", style = techLabel()) }
                             OutlinedButton(
                                 onClick = {
+                                    runCatching {
+                                        val f = java.io.File(log.path)
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                                            ctx, "${ctx.packageName}.fileprovider", f,
+                                        )
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/csv"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        ctx.startActivity(Intent.createChooser(send, "Share recording"))
+                                    }.onFailure {
+                                        Toast.makeText(ctx, "Share failed", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) { Text("SHARE", style = techLabel(), color = AppColors.Cyan) }
+                            OutlinedButton(
+                                onClick = {
                                     app.store.deleteLog(log.path)
                                     selectedPath = null
                                     refreshTick++
