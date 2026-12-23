@@ -1,0 +1,47 @@
+name: Updater token health
+
+# Green-safe check (never fails the run) that the UPDATE_TOKEN secret exists and can read this
+# private repo's Releases, so an Android release is never cut with a token the installed app
+# can't use. Reports the verdict as a PR comment. Never prints the token.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check UPDATE_TOKEN can read Releases
+        env:
+          UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          if [ -z "$UPDATE_TOKEN" ]; then
+            verdict="MISSING - the UPDATE_TOKEN secret is not set. Add a fine-grained read-only PAT with Contents: Read on this repo as the UPDATE_TOKEN secret."
+          else
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $UPDATE_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/releases?per_page=1")
+            case "$code" in
+              200) verdict="OK - UPDATE_TOKEN reads this private repo's Releases (HTTP 200). Safe to publish." ;;
+              401|403) verdict="DEAD - UPDATE_TOKEN is set but rejected (HTTP $code): expired, revoked, or missing Contents: Read. Replace it before releasing." ;;
+              404) verdict="DEAD - UPDATE_TOKEN is set but cannot see this repo (HTTP 404): it likely lacks access to this private repo. Replace it before releasing." ;;
+              *) verdict="UNKNOWN - Releases check returned HTTP $code. Re-run this check." ;;
+            esac
+          fi
+          echo "UPDATE_TOKEN health: $verdict"
+          if [ -n "$PR" ]; then
+            gh api -X POST "repos/$REPO/issues/$PR/comments" \
+              -f body="**Updater token health:** $verdict" >/dev/null 2>&1 || true
+          fi
+          exit 0
