@@ -692,7 +692,8 @@ private final class BandMachine {
             let mm = operandNZ(0x3E + b)
             let p3 = param(3)
             let v = Int(Num.f2u(Float(mm) * ph) & 0xFF)
-            ph = v == (p3 >> 4) % mm ? 1.0 : 0.0
+            let want = mm == 0 ? (p3 >> 4) : (p3 >> 4) % mm
+            ph = v == want ? 1.0 : 0.0
         case 7:                                             // triangle
             let d = ph < 0.5 ? Double(ph) : 1.0 - Double(ph)
             ph = Float(d + d)
@@ -848,7 +849,7 @@ private final class BandMachine {
             let off = operand(p(0x65))
             let p3 = param(3)
             let cur = Int(Num.f2u(Float(g) * frac) & 0xFF)
-            let want = (((off >> 4) * pos + p3) & 0xFF) % g
+            let want = g == 0 ? (((off >> 4) * pos + p3) & 0xFF) : (((off >> 4) * pos + p3) & 0xFF) % g
             let t: Float = cur == want ? 255.0 : 0.0
             return lerp(b, a, t / 255.0)
         case 0x11: return .black
