@@ -146,6 +146,9 @@ final class AppViewModel: ObservableObject {
     init() {
         let store = MagicStore()
         store.prepareIfNeeded()
+        // One-time: fold the Dec 19 park capture's effects into the library (post-load, so it
+        // respects anything you deleted). Mirror of Android.
+        store.seedParkDec19IfNeeded()
         let location = LocationTracker()
         self.store = store
         self.location = location

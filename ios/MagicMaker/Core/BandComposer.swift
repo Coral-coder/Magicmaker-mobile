@@ -262,12 +262,15 @@ enum BandComposer {
         let body: [UInt8] = loc.body
         var list: [Int] = []
         for f in s.fields where f.kind == .palette {
-            list.append(Int(body[s.start + f.offset]) & 0x1F)
+            let i: Int = s.start + f.offset
+            if i < body.count { list.append(Int(body[i]) & 0x1F) }
         }
         var layout: Layout? = nil
         if s.title == "Solid colour" {
-            let field: Int = Int(body[s.start + 1]) >> 5
-            if field == 0 || field == 5 || field == 7 { layout = .all }
+            if s.start + 1 < body.count {
+                let field: Int = Int(body[s.start + 1]) >> 5
+                if field == 0 || field == 5 || field == 7 { layout = .all }
+            }
         } else if list.count == 2 {
             layout = .centreRing
         } else if list.count == 5 {
@@ -989,8 +992,9 @@ enum BandScenes {
                 guard let from = colourFrom else { return nil }
                 var hold: Int = op & 0x0F
                 if op == 0x44 || op == 0x45 {
+                    if s.length < 2 || s.start + 1 >= body.count { return nil }
                     let n: Int = Int(body[s.start + 1])
-                    if n & 0x80 != 0 || s.length < 2 { return nil }
+                    if n & 0x80 != 0 { return nil }
                     hold = n * 2
                 }
                 if hold < 1 { return nil }
