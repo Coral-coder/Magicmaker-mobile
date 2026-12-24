@@ -417,7 +417,7 @@ final class TxEngine: ObservableObject {
         } else if starlight && starlightLoopEnabled {
             doneStatus = "Wand loop"
         } else {
-            doneStatus = "Scanning"
+            doneStatus = scanWanted() ? "Scanning" : "Idle"
         }
         runRadioJob(
             .manual,
@@ -506,7 +506,7 @@ final class TxEngine: ObservableObject {
         runRadioJob(
             .stack,
             status: label,
-            onCompleteStatus: "Scanning",
+            onCompleteStatus: scanWanted() ? "Scanning" : "Idle",
             send: { [weak self] done in
                 guard let self else { return }
                 self.sendSequence(packets, at: 0, firstFailure: nil, done)
@@ -519,7 +519,7 @@ final class TxEngine: ObservableObject {
         runRadioJob(
             .vibrate,
             status: "Vibrate…",
-            onCompleteStatus: "Scanning",
+            onCompleteStatus: scanWanted() ? "Scanning" : "Idle",
             send: { [weak self] done in
                 guard let self else { return }
                 self.sendPacket(hex, durationMs: nil, done)

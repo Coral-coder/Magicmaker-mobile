@@ -132,7 +132,6 @@ final class ScanEngine: ObservableObject {
     /// left scanning on.
     func start() {
         loadPrefs()
-        recordSessionActive = recordSession
         if let newest = store.scanSessions.first {
             activeSessionName = newest.name
         }
@@ -141,6 +140,9 @@ final class ScanEngine: ObservableObject {
             ensureLoggingStarted()
         } else {
             onScanWanted?(false)
+            // Scan off means no live capture session, so the log reads inactive even when the
+            // saved switch is on; it turns back on with the scan (see ensureLoggingStarted).
+            recordSessionActive = false
         }
         publish(immediate: true)
     }

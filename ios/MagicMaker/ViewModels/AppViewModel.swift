@@ -141,7 +141,7 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    static let backgroundKeepAliveNote: String = "Uses background location to keep MagicMaker running while you use other apps or lock the phone — only while this iPhone is sending something itself: a TX or wand loop it times for an Android relay, the random show, a replay or a send in progress. Scanning and logging don't count: iPhone limit — iOS does not pass band or wand packets to apps in the background, so this iPhone hears and records nothing new, and auto-responses don't fire, until you come back to MagicMaker. Keep-awake and the ESP32's loops run on the relay by themselves, and an Android relay keeps scanning on its own. Uses extra battery."
+    static let backgroundKeepAliveNote: String = "Uses background location to keep MagicMaker running while you use other apps or lock the phone — only while this iPhone is sending something itself: a TX or wand loop it times for an Android relay, the random show, a playlist, a replay or a send in progress. Scanning and logging don't count: iPhone limit — iOS does not pass band or wand packets to apps in the background, so this iPhone hears and records nothing new, and auto-responses don't fire, until you come back to MagicMaker. Keep-awake and the ESP32's loops run on the relay by themselves, and an Android relay keeps scanning on its own. Uses extra battery."
 
     init() {
         let store = MagicStore()
@@ -449,7 +449,7 @@ final class AppViewModel: ObservableObject {
     /// the relay, and the relay link holds through `bluetooth-central` without this.
     private var backgroundWorkActive: Bool {
         let phoneLoops: Bool = relayBackend != .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled)
-        return phoneLoops || tx.randomShowEnabled || tx.replayActive || tx.isTransmitting
+        return phoneLoops || tx.randomShowEnabled || tx.playlistEnabled || tx.replayActive || tx.isTransmitting
     }
 
     /// Background location runs only while the setting is on and there is work; otherwise iOS may
