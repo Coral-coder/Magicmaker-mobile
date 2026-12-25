@@ -988,14 +988,16 @@ final class MagicStore: ObservableObject {
 
     // MARK: - Library editing
 
-    func applyLabLabelToMatchingRaw() {
+    @discardableResult
+    func applyLabLabelToMatchingRaw() -> Bool {
         let hex = HexUtils.canonicalHex(getLabHex())
         let tag = getLabLabel().trimmingCharacters(in: .whitespacesAndNewlines)
-        if tag.isEmpty { return }
-        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return }
+        if tag.isEmpty { return false }
+        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return false }
         syncUserEdit(hex, label: tag, category: nil, note: nil)
         save()
         bumpRevision()
+        return true
     }
 
     /// Saves the Lab hex as a user preset, available in the TX tab and in the Auto response
@@ -1114,11 +1116,17 @@ final class MagicStore: ObservableObject {
     }
 
     func clearLearnedStarlight() {
-        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" }.map { $0.hex }
+        // Keep verified captures (heard from a wand): CLR LIB clears auto-learned colours only.
+        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.map { $0.hex }
         if hexes.isEmpty { return }
         syncDelete(hexes, bulk: true)
         save()
         bumpRevision()
+    }
+
+    /// How many learned Starlight colours CLR LIB would remove (verified wand captures are kept).
+    var clearableStarlightCount: Int {
+        learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.count
     }
 
     /// Older name for relabelling a raw row; a blank label restores the generated one.
@@ -2291,6 +2299,8 @@ final class MagicStore: ObservableObject {
             // Pings are never kept in the library.
             if row.typeInfo == "ping" { continue }
             if known.contains(canonical) { continue }
+            // Respect local deletions: a catalog sync does not re-add a tombstoned hex.
+            if syncIsTombstoned(canonical) { continue }
 
             let category: MagicCategory = MagicCategory(rawValue: row.category.uppercased()) ?? .unknown
             var label = row.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2478,6 +2488,9 @@ final class MagicStore: ObservableObject {
     // Recordings are not written to the library file: the CSV session log is their record.
     private func buildState() -> StorePersistedState {
         let prefs = snapshotPrefs()
+        // Project pending sync changes into the rows before capturing them, so the saved rows
+        // match the sync snapshot (syncSnapshot calls projectPending()).
+        let sync = syncSnapshot()
         return StorePersistedState(
             presets: presets,
             learnedColors: learnedColors,
@@ -2493,7 +2506,7 @@ final class MagicStore: ObservableObject {
             labLabel: getLabLabel(),
             settings: prefs.main,
             uiSettings: prefs.ui,
-            sync: syncSnapshot()
+            sync: sync
         )
     }
 

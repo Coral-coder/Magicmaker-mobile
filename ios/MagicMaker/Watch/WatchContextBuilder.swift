@@ -177,6 +177,9 @@ enum WatchContextBuilder {
         if tx.randomShowEnabled {
             programs.append("RANDOM SHOW")
         }
+        if tx.playlistEnabled {
+            programs.append("PLAYLIST")
+        }
         if tx.replayActive {
             programs.append("REPLAY \(tx.replayProgress)/\(tx.replayTotal)")
         }

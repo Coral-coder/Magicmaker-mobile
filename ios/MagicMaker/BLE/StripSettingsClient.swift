@@ -174,8 +174,13 @@ final class StripSettingsClient: NSObject, ObservableObject {
         active = false
         central?.stopScan()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
+        // Forget the handle so a reopen searches and reconnects instead of waiting on a dead one.
+        peripheral = nil
         advertiser?.stopAdvertising()
         callingAwake = false
+        // A read in progress ends with the link, so the UI doesn't stay stuck on "READING".
+        heardReading = false
+        heardWanted = 0
         queue.removeAll()
         busy = false
         phase = .idle

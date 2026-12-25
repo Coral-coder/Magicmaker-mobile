@@ -179,7 +179,7 @@ enum BandControls {
                     format: "2F  param  delta", bytes: [0x2F, 0x37, 0x08]),
         BandControl(opcode: 0x50, name: "Arguments / copy", family: .parameters,
                     doc: "Load a run of bytes into the argument registers, or copy them back out into parameters — the scratch space built-in effects pass values through.",
-                    format: "5x  byte0 … byteN", bytes: [0x50, 0x00, 0x00],
+                    format: "5x  byte0 … byteN", bytes: [0x50, 0x00],
                     caution: "Advanced: paired with the built-in effects that read ARGS."),
     ]
 

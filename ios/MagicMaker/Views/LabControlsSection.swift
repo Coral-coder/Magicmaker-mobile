@@ -9,6 +9,7 @@ struct LabControlsSection: View {
     /// The Lab's current packet; ADD appends a control to its effect.
     let hex: String
     let onAdd: (String) -> Void
+    var onTooLong: () -> Void = {}
 
     @State private var open: Bool = false
     @State private var openFamily: BandControl.Family? = nil
@@ -44,6 +45,8 @@ struct LabControlsSection: View {
                 detail = nil
                 if let next = BandComposer.appendingStep(HexUtils.canonicalHex(hex), control.bytes) {
                     onAdd(next)
+                } else {
+                    onTooLong()
                 }
             }, onClose: { detail = nil })
         }

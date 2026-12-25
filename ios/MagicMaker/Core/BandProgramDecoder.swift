@@ -244,10 +244,9 @@ enum BandProgramDecoder {
             return (2, "Solid colour", "\(colourName(c)) on \(ledsForField(field))")
         case 0x0F:
             let f = b(1) >> 5
-            let n = max(1, min(f, 7))
             let count = max(1, min(f, 5))
             let cols = (0..<count).map { "\(ledLabel($0, of: count)) \(colourName(b(1 + $0) & 0x1F))" }.joined(separator: ", ")
-            return (n + 1, "Per-LED colours", cols + (count == 1 || count == 3 || count == 4 ? "; the other LEDs stay off" : ""))
+            return (f + 1, "Per-LED colours", cols + (count == 1 || count == 3 || count == 4 ? "; the other LEDs stay off" : ""))
         case 0x13:
             return (6, "Packed RGB", "Five LEDs, a coarse red/green/blue each.")
         case 0x30:

@@ -816,6 +816,11 @@ struct TxScreen: View {
             label: packet.label,
             hex: packet.hex
         ) {
+            // If this packet is the running TX loop, stop the loop first so the relay/board isn't
+            // left looping a deleted packet under another packet's label.
+            if tx.txLoopEnabled && tx.txLoopPacketId == packet.id {
+                tx.setTxLoop(enabled: false, packetId: nil, intervalMs: nil)
+            }
             store.deletePacketById(packet.id)
         }
     }

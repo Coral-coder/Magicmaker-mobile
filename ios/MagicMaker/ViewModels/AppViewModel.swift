@@ -141,7 +141,7 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    static let backgroundKeepAliveNote: String = "Uses background location to keep MagicMaker running while you use other apps or lock the phone — only while this iPhone is sending something itself: a TX or wand loop it times for an Android relay, the random show, a replay or a send in progress. Scanning and logging don't count: iPhone limit — iOS does not pass band or wand packets to apps in the background, so this iPhone hears and records nothing new, and auto-responses don't fire, until you come back to MagicMaker. Keep-awake and the ESP32's loops run on the relay by themselves, and an Android relay keeps scanning on its own. Uses extra battery."
+    static let backgroundKeepAliveNote: String = "Uses background location to keep MagicMaker running while you use other apps or lock the phone — only while this iPhone is sending something itself: a TX or wand loop it times for an Android relay, the random show, a playlist, a replay or a send in progress. Scanning and logging don't count: iPhone limit — iOS does not pass band or wand packets to apps in the background, so this iPhone hears and records nothing new, and auto-responses don't fire, until you come back to MagicMaker. Keep-awake and the ESP32's loops run on the relay by themselves, and an Android relay keeps scanning on its own. Uses extra battery."
 
     init() {
         let store = MagicStore()
@@ -203,7 +203,7 @@ final class AppViewModel: ObservableObject {
             self?.relayLoopChanged(loop, enabled: enabled, hex: hex, label: label, intervalMs: intervalMs)
         }
         scan.onAutoResponses = { [weak self] hexes, label in
-            self?.tx.transmitSequence(hexes, label: label)
+            self?.tx.transmitSequence(hexes, label: label) ?? false
         }
         scan.onScanWanted = { [weak self] wanted in
             self?.scanWantedChanged(wanted)
@@ -449,7 +449,7 @@ final class AppViewModel: ObservableObject {
     /// the relay, and the relay link holds through `bluetooth-central` without this.
     private var backgroundWorkActive: Bool {
         let phoneLoops: Bool = relayBackend != .esp32 && (tx.txLoopEnabled || tx.starlightLoopEnabled)
-        return phoneLoops || tx.randomShowEnabled || tx.replayActive || tx.isTransmitting
+        return phoneLoops || tx.randomShowEnabled || tx.playlistEnabled || tx.replayActive || tx.isTransmitting
     }
 
     /// Background location runs only while the setting is on and there is work; otherwise iOS may
@@ -568,7 +568,9 @@ final class AppViewModel: ObservableObject {
 
     /// The radio listens while the scan engine wants packets, except during a firmware transfer.
     private var wantsLocalScan: Bool {
-        scan.scanActive && !firmware.isBusy
+        // A patron count listens for its window even with the scan switch off, so keep local
+        // listening on while it runs (it restores when the count ends).
+        (scan.scanActive || scan.patronCounting) && !firmware.isBusy
     }
 
     private func syncBleListenModes() {
