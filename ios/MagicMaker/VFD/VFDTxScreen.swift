@@ -721,6 +721,9 @@ enum VFDTxScreen: VFDScreen {
     }
 
     fileprivate static func toggleCollapsed(_ ui: VFDUIState, _ sectionTitle: String) {
+        // During a search everything is shown unfolded, so a header tap must not silently flip the
+        // saved fold state the user sees once the search is cleared.
+        if !ui.string(VFDTxScreen.searchKey).isEmpty { return }
         if sectionTitle.hasPrefix("*") {
             // FAVOURITES or a folder: kept under this theme's own key, by group key.
             var keys: [String] = []
