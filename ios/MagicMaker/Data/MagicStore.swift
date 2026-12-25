@@ -988,14 +988,16 @@ final class MagicStore: ObservableObject {
 
     // MARK: - Library editing
 
-    func applyLabLabelToMatchingRaw() {
+    @discardableResult
+    func applyLabLabelToMatchingRaw() -> Bool {
         let hex = HexUtils.canonicalHex(getLabHex())
         let tag = getLabLabel().trimmingCharacters(in: .whitespacesAndNewlines)
-        if tag.isEmpty { return }
-        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return }
+        if tag.isEmpty { return false }
+        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return false }
         syncUserEdit(hex, label: tag, category: nil, note: nil)
         save()
         bumpRevision()
+        return true
     }
 
     /// Saves the Lab hex as a user preset, available in the TX tab and in the Auto response
