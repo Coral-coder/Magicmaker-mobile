@@ -239,7 +239,7 @@ object BandControls {
             BandControl(
                 opcode = 0x50, name = "Arguments / copy", family = BandControl.Family.parameters,
                 doc = "Load a run of bytes into the argument registers, or copy them back out into parameters — the scratch space built-in effects pass values through.",
-                format = "5x  byte0 … byteN", bytes = byteArrayOf(0x50, 0x00, 0x00),
+                format = "5x  byte0 … byteN", bytes = byteArrayOf(0x50, 0x00),
                 caution = "Advanced: paired with the built-in effects that read ARGS.",
             ),
         )
