@@ -2291,6 +2291,8 @@ final class MagicStore: ObservableObject {
             // Pings are never kept in the library.
             if row.typeInfo == "ping" { continue }
             if known.contains(canonical) { continue }
+            // Respect local deletions: a catalog sync does not re-add a tombstoned hex.
+            if syncIsTombstoned(canonical) { continue }
 
             let category: MagicCategory = MagicCategory(rawValue: row.category.uppercased()) ?? .unknown
             var label = row.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2478,6 +2480,9 @@ final class MagicStore: ObservableObject {
     // Recordings are not written to the library file: the CSV session log is their record.
     private func buildState() -> StorePersistedState {
         let prefs = snapshotPrefs()
+        // Project pending sync changes into the rows before capturing them, so the saved rows
+        // match the sync snapshot (syncSnapshot calls projectPending()).
+        let sync = syncSnapshot()
         return StorePersistedState(
             presets: presets,
             learnedColors: learnedColors,
@@ -2493,7 +2498,7 @@ final class MagicStore: ObservableObject {
             labLabel: getLabLabel(),
             settings: prefs.main,
             uiSettings: prefs.ui,
-            sync: syncSnapshot()
+            sync: sync
         )
     }
 
