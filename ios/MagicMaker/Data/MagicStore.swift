@@ -1114,11 +1114,17 @@ final class MagicStore: ObservableObject {
     }
 
     func clearLearnedStarlight() {
-        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" }.map { $0.hex }
+        // Keep verified captures (heard from a wand): CLR LIB clears auto-learned colours only.
+        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.map { $0.hex }
         if hexes.isEmpty { return }
         syncDelete(hexes, bulk: true)
         save()
         bumpRevision()
+    }
+
+    /// How many learned Starlight colours CLR LIB would remove (verified wand captures are kept).
+    var clearableStarlightCount: Int {
+        learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.count
     }
 
     /// Older name for relabelling a raw row; a blank label restores the generated one.
