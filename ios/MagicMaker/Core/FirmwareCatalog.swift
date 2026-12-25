@@ -14,6 +14,7 @@ enum FirmwareBoard: String, CaseIterable, Identifiable, Sendable {
     case heltecV3 = "heltec-v3"
     case tpager = "tpager"
     case esp32 = "esp32"
+    case x3 = "x3"
 
     var id: String { rawValue }
 
@@ -22,6 +23,7 @@ enum FirmwareBoard: String, CaseIterable, Identifiable, Sendable {
         case .heltecV3: return "HELTEC V3"
         case .tpager: return "T-LORA PAGER"
         case .esp32: return "ESP32"
+        case .x3: return "XTEINK X3"
         }
     }
 
@@ -31,6 +33,7 @@ enum FirmwareBoard: String, CaseIterable, Identifiable, Sendable {
         case .heltecV3: return "Heltec"
         case .tpager: return "pager"
         case .esp32: return "ESP32"
+        case .x3: return "X3"
         }
     }
 
@@ -40,6 +43,7 @@ enum FirmwareBoard: String, CaseIterable, Identifiable, Sendable {
         case .heltecV3: return "PRG"
         case .tpager: return "SETTINGS > BT UPDATE"
         case .esp32: return "BOOT"
+        case .x3: return "SETTINGS > BT UPDATE"
         }
     }
 
@@ -47,15 +51,17 @@ enum FirmwareBoard: String, CaseIterable, Identifiable, Sendable {
     var armInstruction: String {
         switch self {
         case .tpager: return "On the pager, open SETTINGS > BT UPDATE and press the wheel now"
+        case .x3: return "On the X3, open SETTINGS > BT UPDATE and press CONFIRM now"
         default: return "Press \(buttonName) on the \(boardName) now"
         }
     }
 
-    /// esp_image_header_t chip id of its images: ESP32 0, ESP32-S3 9.
+    /// esp_image_header_t chip id of its images: ESP32 0, ESP32-S3 9, ESP32-C3 5.
     var chipId: UInt16 {
         switch self {
         case .heltecV3, .tpager: return 9
         case .esp32: return 0
+        case .x3: return 5
         }
     }
 
