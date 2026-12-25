@@ -203,7 +203,7 @@ final class AppViewModel: ObservableObject {
             self?.relayLoopChanged(loop, enabled: enabled, hex: hex, label: label, intervalMs: intervalMs)
         }
         scan.onAutoResponses = { [weak self] hexes, label in
-            self?.tx.transmitSequence(hexes, label: label)
+            self?.tx.transmitSequence(hexes, label: label) ?? false
         }
         scan.onScanWanted = { [weak self] wanted in
             self?.scanWantedChanged(wanted)
@@ -568,7 +568,9 @@ final class AppViewModel: ObservableObject {
 
     /// The radio listens while the scan engine wants packets, except during a firmware transfer.
     private var wantsLocalScan: Bool {
-        scan.scanActive && !firmware.isBusy
+        // A patron count listens for its window even with the scan switch off, so keep local
+        // listening on while it runs (it restores when the count ends).
+        (scan.scanActive || scan.patronCounting) && !firmware.isBusy
     }
 
     private func syncBleListenModes() {
