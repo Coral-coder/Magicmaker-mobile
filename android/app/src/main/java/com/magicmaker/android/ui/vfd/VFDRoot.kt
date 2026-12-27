@@ -226,6 +226,7 @@ fun VFDRoot(
     app: MagicMakerApp,
     state: ServiceState.UiState,
     tab: String,
+    recent: List<String>,
     onSelectTab: (String) -> Unit,
     host: VFDHost,
 ) {
@@ -248,6 +249,7 @@ fun VFDRoot(
             VFDRenderer.Inputs(
                 state = state,
                 tab = VFDRenderer.tabKey(tab),
+                recent = recent.map { VFDRenderer.tabKey(it) },
                 host = host,
                 onSelectTab = onSelectTab,
                 context = activity,
@@ -605,6 +607,7 @@ private class VFDFling(
 /** The header of one frame. */
 private class VFDChrome(
     val tab: String,
+    val recent: List<String> = emptyList(),
     val title: String,
     val telemetry: String,
     val right: VFDHeaderRight?,
@@ -623,6 +626,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     class Inputs(
         val state: ServiceState.UiState,
         val tab: String,
+        val recent: List<String> = emptyList(),
         val host: VFDHost,
         val onSelectTab: (String) -> Unit,
         val context: Context,
@@ -1401,6 +1405,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val shown: VFDScreen = if (inp.host.coreGranted) screen else VFDPermissionGate
         val chrome = VFDChrome(
             tab = key,
+            recent = inp.recent,
             title = screen.title,
             telemetry = telemetryLineText(inp.state),
             right = shown.headerRight(ctx),
@@ -1459,8 +1464,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         }
         VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
                    back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
-                   rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab,
-                   onStart = onStart)
+                   rightTap = null, recent = chrome.recent, tabs = tabList, onBack = chrome.back, onRight = right?.action,
+                   onTab = onTab, onStart = onStart, onWin = { key -> selectTab(key) })
         fb.popClip()
         fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
         val depth: Int = fb.clipDepth

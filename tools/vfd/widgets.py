@@ -356,12 +356,23 @@ def telemetry(fb, L, text):
     return L.content_top
 
 
-def tab_bar(fb, L, selected):
-    """Windows-style taskbar: a dim rule, a solid START button at the left and the current tab as
-    the active window button. Both tap "start"; the renderer opens the Start menu (the tab
-    switcher). Drawn in the bottom tab row; the Layout geometry and content area are unchanged, so
-    the old upper tab row is simply left blank (reclaimed by the VFD trim later)."""
+def tab_bar(fb, L, selected, recent=None):
+    """Windows-style taskbar: a dim rule, a solid START button at the left, then up to the four
+    most-recently-visited tabs as window buttons. recent is the visited-tab keys, most recent
+    first; the current tab is the most recent and is drawn as the active button (HIGHLIGHT). START
+    taps "start" and opens the Start menu (the tab switcher); each window button taps "win:<key>"
+    and switches to that tab. Fewer than four buttons show until four distinct tabs have been
+    visited. Drawn in the bottom tab row; the Layout geometry and content area are unchanged."""
     sel = tab_key(selected)
+    keys = [tab_key(k) for k in recent] if recent else [sel]
+    shown = []
+    for k in keys:
+        if k not in shown:
+            shown.append(k)
+        if len(shown) == 4:
+            break
+    if not shown:
+        shown = [sel]
     r = L.tab_rows[-1]
     h = L.tab_h
     fb.hline(L.left, r - 3, L.width, DIM)
@@ -370,15 +381,24 @@ def tab_bar(fb, L, selected):
     fb.fill(L.left, r, start_w, h, HIGHLIGHT)
     fb.text(L.left + 5, r + CTRL_TEXT, start, "small", UNLIT)
     fb.tap(L.left, r, start_w + 1, h + 2, "start")
-    win_c = L.left + start_w + 3
-    win_w = L.right - win_c + 1
-    lab = L.tab_label(sel)
-    fb.box(win_c, r, win_w, h, DIM)
-    fb.text(_cx(win_c, win_w, lab), r + CTRL_TEXT, lab, "small", TEXT)
-    fb.tap(win_c, r, win_w, h + 2, "start")
+    win_start = L.left + start_w + 3
+    avail = L.right - win_start + 1
+    n = len(shown)
+    gap = 2
+    base_w = (avail - gap * (n - 1)) // n
+    extra = (avail - gap * (n - 1)) - base_w * n
+    x = win_start
+    for i, key in enumerate(shown):
+        bw = base_w + (1 if i < extra else 0)
+        active = key == sel
+        fb.box(x, r, bw, h, HIGHLIGHT if active else DIM)
+        lab = fit_text(L.tab_label(key), bw - 2)
+        fb.text(_cx(x, bw, lab), r + CTRL_TEXT, lab, "small", HIGHLIGHT if active else TEXT)
+        fb.tap(x, r, bw, h + 2, "win:" + key)
+        x += bw + gap
 
 
-def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, right_tap=None):
+def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, right_tap=None, recent=None):
     """Whole fixed chrome for one tab (header, telemetry line + rule, tab bar), drawn inside the
     drawable rows only. Leaves the content clip pushed: (0, content_top, cols, content_h) with
     dy = -scroll, so the screen draws at its own rows from L.content_top; call end_frame(fb) (or
@@ -386,7 +406,7 @@ def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, r
     fb.push_clip(0, L.safe_top, fb.cols, L.safe_end - L.safe_top)
     header(fb, L, title, back=back, right=right, right_tap=right_tap)
     telemetry(fb, L, telemetry_text)
-    tab_bar(fb, L, tab)
+    tab_bar(fb, L, tab, recent=recent)
     fb.pop_clip()
     fb.push_clip(0, L.content_top, fb.cols, L.content_h, dy=-scroll)
 

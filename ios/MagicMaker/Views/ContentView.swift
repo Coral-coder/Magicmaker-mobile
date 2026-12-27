@@ -58,6 +58,9 @@ struct ContentView: View {
     @ObservedObject private var vfdSettings: VFDSettings = VFDSettings.shared
     /// Opens like Android, on SCAN. Both themes show and change this tab.
     @State private var tab: MainTab = .scan
+    /// The last four tabs visited, most recent first (the current tab is the front). Both themes'
+    /// taskbars read it; it updates whenever the tab changes, by any route.
+    @State private var recentTabs: [MainTab] = [.scan]
     /// The second screen shown beside the active one on the inner display (the "Also showing" pane).
     /// Opens on LOGS so the inner display shows two different screens at once (SCAN + LOGS); any of
     /// the ten can be picked from the pane's menu.
@@ -98,13 +101,16 @@ struct ContentView: View {
         .onChange(of: vm.requestedTab) { _, requested in
             followRequestedTab(requested)
         }
+        .onChange(of: tab) { _, newTab in
+            recentTabs = Array(([newTab] + recentTabs.filter { $0 != newTab }).prefix(4))
+        }
     }
 
     /// Only the content changes with the theme; the relay poll and the hooks above stay.
     @ViewBuilder
     private var themedContent: some View {
         if vfdSettings.theme == .vfd {
-            VFDRootView(tab: $tab)
+            VFDRootView(tab: $tab, recent: recentTabs)
                 .preferredColorScheme(.dark)
         } else {
             standardContent
@@ -134,7 +140,7 @@ struct ContentView: View {
         }
         .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMTaskBar(selection: $tab)
+            MMTaskBar(selection: $tab, recent: recentTabs)
         }
         // A story skin changes every colour: rebuild the screens so all of them re-read it.
         .id(vfdSettings.skin)
@@ -178,7 +184,7 @@ struct ContentView: View {
         .frame(maxHeight: .infinity)
         .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMTaskBar(selection: $tab)
+            MMTaskBar(selection: $tab, recent: recentTabs)
         }
         // A story skin changes every colour: rebuild the screens so all of them re-read it.
         .id(vfdSettings.skin)
@@ -296,6 +302,19 @@ struct ContentView: View {
 /// nav rework; MMGridTabBar stays defined for later stages.
 private struct MMTaskBar: View {
     @Binding var selection: MainTab
+    /// The last four tabs visited, most recent first; drawn as window buttons with the current tab
+    /// active. Fewer than four show until four distinct tabs have been visited.
+    var recent: [MainTab] = []
+
+    private var shown: [MainTab] {
+        let base: [MainTab] = recent.isEmpty ? [selection] : recent
+        var out: [MainTab] = []
+        for t in base {
+            if !out.contains(t) { out.append(t) }
+            if out.count == 4 { break }
+        }
+        return out.isEmpty ? [selection] : out
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -320,20 +339,28 @@ private struct MMTaskBar: View {
                 .background(MMTheme.cyan)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            HStack(spacing: 6) {
-                Image(systemName: selection.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(selection.title)
-                    .font(.system(size: 14, weight: .semibold))
+            ForEach(shown) { (item: MainTab) in
+                let active: Bool = item == selection
+                HStack(spacing: 6) {
+                    Image(systemName: item.icon)
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(item.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(active ? MMTheme.navy : MMTheme.cyan)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .frame(maxWidth: .infinity)
+                .background(active ? MMTheme.cyan : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(active ? Color.clear : MMTheme.panelLine, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture { selection = item }
             }
-            .foregroundColor(MMTheme.cyan)
-            .padding(.horizontal, 12)
-            .frame(height: 34)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(MMTheme.panelLine, lineWidth: 1)
-            )
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

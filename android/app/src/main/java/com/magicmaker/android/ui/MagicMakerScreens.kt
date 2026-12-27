@@ -121,6 +121,12 @@ fun MagicMakerAppRoot() {
     val app = context.applicationContext as MagicMakerApp
     var state by remember { mutableStateOf(ServiceState.state.value) }
     var tab by remember { mutableStateOf(AppTab.Scan) }
+    // The last four tabs visited, most recent first (the current tab is the front). Both themes'
+    // taskbars read it; it updates whenever the tab changes, by any route.
+    var recentTabs by remember { mutableStateOf(listOf(AppTab.Scan)) }
+    LaunchedEffect(tab) {
+        recentTabs = (listOf(tab) + recentTabs.filter { it != tab }).take(4)
+    }
 
     DisposableEffect(Unit) {
         val l: (ServiceState.UiState) -> Unit = { state = it }
@@ -226,6 +232,7 @@ fun MagicMakerAppRoot() {
             app = app,
             state = state,
             tab = vfdKey(tab),
+            recent = recentTabs.map { vfdKey(it) },
             onSelectTab = { key -> appTabForVfdKey(key)?.let { tab = it } },
             host = VFDHost(
                 coreGranted = coreGranted,
@@ -259,6 +266,7 @@ fun MagicMakerAppRoot() {
                     tabs = tabItems,
                     selectedIndex = AppTab.entries.indexOf(tab),
                     onSelect = { index -> AppTab.entries.getOrNull(index)?.let { tab = it } },
+                    recent = recentTabs.map { AppTab.entries.indexOf(it) },
                 )
             }
         },

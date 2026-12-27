@@ -164,7 +164,7 @@ OPS = {
     "tab_key": "str",                                  # None when Python raises ValueError
     "header": "str bool str? color str?",              # title back right right_color right_tap
     "telemetry": "str",
-    "tab_bar": "str",
+    "tab_bar": "str strs",
     "frame": "str str str bool str? color int str?",   # tab title telemetry back right right_color scroll right_tap
     "end_frame": "",
     "scrollbar": "int int",                            # content_end scroll
@@ -547,7 +547,7 @@ def run_op(page, fb, op, args):
     elif op == "telemetry":
         return W.telemetry(fb, L, a[0])
     elif op == "tab_bar":
-        W.tab_bar(fb, L, a[0])
+        W.tab_bar(fb, L, a[0], recent=a[1])
     elif op == "frame":
         right = (a[4], a[5]) if a[4] else None
         W.frame(fb, L, a[0], a[1], a[2], back=a[3], right=right, scroll=a[6], right_tap=a[7])
@@ -1173,10 +1173,19 @@ def g_header_bits(g):
         g.op("checkpoint")
         g.op("clear", UNLIT)
     for key, _ in W.TABS:
-        g.op("tab_bar", key)
+        g.op("tab_bar", key, [key])
         g.op("checkpoint")
         g.op("clear", UNLIT)
-    g.op("tab_bar", "SETUP")
+    g.op("tab_bar", "SETUP", ["SETUP"])
+    # the taskbar holding the last few visited tabs (most recent first; the current tab is active):
+    # two, three, four, and more-than-four (deduped and capped to four).
+    for sel, rec in (("tx", ["tx", "scan"]),
+                     ("wand", ["wand", "tx", "scan"]),
+                     ("lab", ["lab", "settings", "diag", "scan"]),
+                     ("scan", ["scan", "imagine", "logs", "link", "auto"])):
+        g.op("tab_bar", sel, rec)
+        g.op("checkpoint")
+        g.op("clear", UNLIT)
     g.op("scrollbar", L.content_top + L.content_h, 0)            # fits: nothing drawn
     g.op("scrollbar", L.content_top + L.content_h + 1, 0)
     g.op("checkpoint")
