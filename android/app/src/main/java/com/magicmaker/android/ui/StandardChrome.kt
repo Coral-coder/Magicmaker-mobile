@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,6 +100,66 @@ private fun GridTabCell(item: GridTabItem, selected: Boolean, onClick: () -> Uni
             overflow = TextOverflow.Clip, modifier = Modifier.padding(horizontal = 2.dp),
         )
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/**
+ * Windows-style taskbar for the standard theme: a START button that opens a menu of every tab, and
+ * the current tab shown as the active window. Replaces the tab grid for stage 1 of the nav rework;
+ * MMGridTabBar stays defined for later stages.
+ */
+@Composable
+fun MMTaskBar(
+    tabs: List<GridTabItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().background(AppColors.Panel)) {
+        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad, vertical = AppDimens.gap),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                Text(
+                    "START",
+                    style = techLabel(),
+                    color = AppColors.Navy,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AppColors.Radius))
+                        .background(AppColors.Cyan)
+                        .clickable(role = Role.Button) { open = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    tabs.forEachIndexed { index, item ->
+                        DropdownMenuItem(
+                            text = { Text(item.label) },
+                            onClick = {
+                                open = false
+                                onSelect(index)
+                            },
+                        )
+                    }
+                }
+            }
+            Text(
+                tabs.getOrNull(selectedIndex)?.label ?: "",
+                style = techLabel(),
+                color = AppColors.Cyan,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(AppColors.Radius))
+                    .border(1.dp, AppColors.PanelLine, RoundedCornerShape(AppColors.Radius))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

@@ -804,6 +804,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private val main: Handler = Handler(Looper.getMainLooper())
     private val sessionChange: () -> Unit = { requestRedraw() }
     private val onTab: (String) -> Unit = { key -> selectTab(key) }
+    private val onStart: () -> Unit = { presentStartMenu() }
     private val closeMenuAction: () -> Unit = { closeMenu() }
 
     var inputs: Inputs? = null
@@ -1141,6 +1142,17 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         requestRedraw()
     }
 
+    /** The taskbar START button (and the current-window button) open this: the Start menu, a tab
+     *  switcher listing every tab as a "window". Reuses the standard popup; picking one selects it. */
+    fun presentStartMenu() {
+        val keys: List<String> = tabKeys
+        val items: List<VFDMenuItem> = keys.map { key ->
+            VFDMenuItem(label = VFDW.upper(key), action = { selectTab(key) })
+        }
+        val sel: Int? = keys.indexOf(currentTab).takeIf { it >= 0 }
+        presentMenu(VFDMenuRequest(title = "GO TO", items = items, selected = sel))
+    }
+
     /** The shared tab changed (here or from loadInLab): close what belongs to the old one. */
     private fun tabChanged() {
         setMenu(null)
@@ -1447,7 +1459,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         }
         VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
                    back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
-                   rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab)
+                   rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab,
+                   onStart = onStart)
         fb.popClip()
         fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
         val depth: Int = fb.clipDepth

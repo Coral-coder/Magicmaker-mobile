@@ -1275,6 +1275,17 @@ final class VFDRenderer: ObservableObject {
         requestRedraw()
     }
 
+    /// The taskbar START button (and the current-window button) open this: the Start menu, a tab
+    /// switcher listing every tab as a "window". Reuses the standard popup; picking one selects it.
+    func presentStartMenu() {
+        let tabs: [MainTab] = MainTab.allCases
+        let items: [VFDMenuItem] = tabs.map { t in
+            VFDMenuItem(t.title, action: { [weak self] in self?.selectTab(key: t.rawValue) })
+        }
+        let sel: Int? = MainTab.from(currentTab).flatMap { tabs.firstIndex(of: $0) }
+        presentMenu(VFDMenuRequest(title: "GO TO", items: items, selected: sel))
+    }
+
     /// The shared tab changed (here or from `vm.requestedTab`): close what belongs to the old one.
     func tabChanged() {
         menu = nil
@@ -1565,6 +1576,9 @@ final class VFDRenderer: ObservableObject {
         let onTab: (String) -> Void = { [weak self] key in
             self?.selectTab(key: key)
         }
+        let onStart: () -> Void = { [weak self] in
+            self?.presentStartMenu()
+        }
         // A telemetry line wider than the screen scrolls like a ticker (the frame then draws only
         // its rule); one that fits is drawn by the frame as before. "Fits" is the frame's own
         // layout (8-cell rules between tokens), not the ticker's wider " | " text, so a line the
@@ -1574,7 +1588,8 @@ final class VFDRenderer: ObservableObject {
         let ticker: Bool = !VFDRenderer.telemetryFits(chrome.telemetry, L)
         VFDW.frame(fb, L, tab: chrome.tab, title: chrome.title, telemetry: ticker ? "" : chrome.telemetry,
                    back: back != nil, right: rightText, rightColor: chrome.rightColor, scroll: scroll,
-                   rightTap: nil, tabs: tabList, onBack: back, onRight: rightAction, onTab: onTab)
+                   rightTap: nil, tabs: tabList, onBack: back, onRight: rightAction, onTab: onTab,
+                   onStart: onStart)
         fb.popClip()
         if ticker {
             let seconds: Double = tickerSeconds(ctx.time, cycle: tickerWidth + VFDRenderer.tickerGap)

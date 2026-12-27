@@ -134,13 +134,7 @@ struct ContentView: View {
         }
         .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMGridTabBar(
-                selection: $tab,
-                tabs: MainTab.allCases,
-                columns: 5,
-                title: { (item: MainTab) -> String in item.title },
-                icon: { (item: MainTab) -> String in item.icon }
-            )
+            MMTaskBar(selection: $tab)
         }
         // A story skin changes every colour: rebuild the screens so all of them re-read it.
         .id(vfdSettings.skin)
@@ -184,13 +178,7 @@ struct ContentView: View {
         .frame(maxHeight: .infinity)
         .background(MMTheme.navy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMGridTabBar(
-                selection: $tab,
-                tabs: MainTab.allCases,
-                columns: 5,
-                title: { (item: MainTab) -> String in item.title },
-                icon: { (item: MainTab) -> String in item.icon }
-            )
+            MMTaskBar(selection: $tab)
         }
         // A story skin changes every colour: rebuild the screens so all of them re-read it.
         .id(vfdSettings.skin)
@@ -300,5 +288,59 @@ struct ContentView: View {
             tab = wanted
         }
         vm.requestedTab = nil
+    }
+}
+
+/// Windows-style taskbar for the standard theme: a START button that opens a menu of every tab,
+/// and the current tab shown as the active window. Replaces the bottom tab grid for stage 1 of the
+/// nav rework; MMGridTabBar stays defined for later stages.
+private struct MMTaskBar: View {
+    @Binding var selection: MainTab
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(MainTab.allCases) { (item: MainTab) in
+                    Button {
+                        selection = item
+                    } label: {
+                        Label(item.title, systemImage: item.icon)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    Text("START")
+                        .font(.system(size: 14, weight: .heavy))
+                }
+                .foregroundColor(MMTheme.navy)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(MMTheme.cyan)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            HStack(spacing: 6) {
+                Image(systemName: selection.icon)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(selection.title)
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundColor(MMTheme.cyan)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(MMTheme.panelLine, lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(MMTheme.panel)
+        .overlay(alignment: .top) {
+            Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
+        }
     }
 }

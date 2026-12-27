@@ -251,10 +251,11 @@ fun MagicMakerAppRoot() {
             }
         },
         bottomBar = {
-            // What is on air (every tab), then the fixed tab bar: two rows of five, never scrolling.
+            // What is on air (every tab), then the Windows-style taskbar: a START menu of every tab
+            // plus the current tab as the active window.
             Column(Modifier.background(AppColors.Panel).navigationBarsPadding()) {
                 if (coreGranted) OnAirBar(state)
-                MMGridTabBar(
+                MMTaskBar(
                     tabs = tabItems,
                     selectedIndex = AppTab.entries.indexOf(tab),
                     onSelect = { index -> AppTab.entries.getOrNull(index)?.let { tab = it } },
