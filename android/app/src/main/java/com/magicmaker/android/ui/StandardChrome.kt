@@ -113,9 +113,22 @@ fun MMTaskBar(
     tabs: List<GridTabItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    recent: List<Int> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    // Up to the four most-recently-visited tabs as window buttons (most recent first; the current
+    // tab is the active one). Fewer than four show until four distinct tabs have been visited.
+    val shown: List<Int> = run {
+        val base: List<Int> = if (recent.isNotEmpty()) recent else listOf(selectedIndex)
+        val out = ArrayList<Int>()
+        for (i in base) {
+            if (i in tabs.indices && i !in out) out.add(i)
+            if (out.size == 4) break
+        }
+        if (out.isEmpty() && selectedIndex in tabs.indices) out.add(selectedIndex)
+        out
+    }
     Column(modifier.fillMaxWidth().background(AppColors.Panel)) {
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         Row(
@@ -146,19 +159,27 @@ fun MMTaskBar(
                     }
                 }
             }
-            Text(
-                tabs.getOrNull(selectedIndex)?.label ?: "",
-                style = techLabel(),
-                color = AppColors.Cyan,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(AppColors.Radius))
-                    .border(1.dp, AppColors.PanelLine, RoundedCornerShape(AppColors.Radius))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            shown.forEach { index ->
+                val active: Boolean = index == selectedIndex
+                val shape = RoundedCornerShape(AppColors.Radius)
+                Text(
+                    tabs.getOrNull(index)?.label ?: "",
+                    style = techLabel(),
+                    color = if (active) AppColors.Navy else AppColors.Cyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .then(
+                            if (active) Modifier.background(AppColors.Cyan)
+                            else Modifier.border(1.dp, AppColors.PanelLine, shape),
+                        )
+                        .clickable(role = Role.Button) { onSelect(index) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }

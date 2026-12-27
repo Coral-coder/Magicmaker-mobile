@@ -1178,37 +1178,49 @@ clear	0
 telemetry	a | b | c | d | e | f | g | h | i | j | k | l | m | n | o | p | q | r | s | t
 checkpoint
 clear	0
-tab_bar	scan
+tab_bar	scan	scan
 checkpoint
 clear	0
-tab_bar	tx
+tab_bar	tx	tx
 checkpoint
 clear	0
-tab_bar	wand
+tab_bar	wand	wand
 checkpoint
 clear	0
-tab_bar	auto
+tab_bar	auto	auto
 checkpoint
 clear	0
-tab_bar	link
+tab_bar	link	link
 checkpoint
 clear	0
-tab_bar	logs
+tab_bar	logs	logs
 checkpoint
 clear	0
-tab_bar	imagine
+tab_bar	imagine	imagine
 checkpoint
 clear	0
-tab_bar	diag
+tab_bar	diag	diag
 checkpoint
 clear	0
-tab_bar	lab
+tab_bar	lab	lab
 checkpoint
 clear	0
-tab_bar	settings
+tab_bar	settings	settings
 checkpoint
 clear	0
-tab_bar	SETUP
+tab_bar	SETUP	SETUP
+tab_bar	tx	tx,scan
+checkpoint
+clear	0
+tab_bar	wand	wand,tx,scan
+checkpoint
+clear	0
+tab_bar	lab	lab,settings,diag,scan
+checkpoint
+clear	0
+tab_bar	scan	scan,imagine,logs,link,auto
+checkpoint
+clear	0
 scrollbar	468	0
 scrollbar	469	0
 checkpoint
@@ -3392,37 +3404,49 @@ clear	0
 telemetry	a | b | c | d | e | f | g | h | i | j | k | l | m | n | o | p | q | r | s | t
 checkpoint
 clear	0
-tab_bar	scan
+tab_bar	scan	scan
 checkpoint
 clear	0
-tab_bar	tx
+tab_bar	tx	tx
 checkpoint
 clear	0
-tab_bar	wand
+tab_bar	wand	wand
 checkpoint
 clear	0
-tab_bar	auto
+tab_bar	auto	auto
 checkpoint
 clear	0
-tab_bar	link
+tab_bar	link	link
 checkpoint
 clear	0
-tab_bar	logs
+tab_bar	logs	logs
 checkpoint
 clear	0
-tab_bar	imagine
+tab_bar	imagine	imagine
 checkpoint
 clear	0
-tab_bar	diag
+tab_bar	diag	diag
 checkpoint
 clear	0
-tab_bar	lab
+tab_bar	lab	lab
 checkpoint
 clear	0
-tab_bar	settings
+tab_bar	settings	settings
 checkpoint
 clear	0
-tab_bar	SETUP
+tab_bar	SETUP	SETUP
+tab_bar	tx	tx,scan
+checkpoint
+clear	0
+tab_bar	wand	wand,tx,scan
+checkpoint
+clear	0
+tab_bar	lab	lab,settings,diag,scan
+checkpoint
+clear	0
+tab_bar	scan	scan,imagine,logs,link,auto
+checkpoint
+clear	0
 scrollbar	396	0
 scrollbar	397	0
 checkpoint

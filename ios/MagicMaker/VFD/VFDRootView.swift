@@ -90,6 +90,7 @@ struct VFDFrameInputs {
     let tx: TxEngine
     let settings: VFDSettings
     let tab: MainTab
+    let recent: [MainTab]
     let selectTab: (MainTab) -> Void
 }
 
@@ -129,6 +130,9 @@ struct VFDPaintedFrame {
 @MainActor
 struct VFDRootView: View {
     @Binding var tab: MainTab
+    /// The last four tabs visited, most recent first (the current tab is the front); the taskbar
+    /// draws them as window buttons. Owned by ContentView and shared with the standard theme.
+    var recent: [MainTab] = []
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var store: MagicStore
     @EnvironmentObject var scan: ScanEngine
@@ -137,8 +141,9 @@ struct VFDRootView: View {
     @StateObject private var renderer: VFDRenderer = VFDRenderer()
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
-    init(tab: Binding<MainTab>) {
+    init(tab: Binding<MainTab>, recent: [MainTab] = []) {
         self._tab = tab
+        self.recent = recent
     }
 
     /// The tab's `onShow` runs on first appearance, on every tab change, on the return from the
@@ -226,6 +231,7 @@ struct VFDRootView: View {
             tx: tx,
             settings: settings,
             tab: tab,
+            recent: recent,
             selectTab: { next in binding.wrappedValue = next }
         )
     }
@@ -950,6 +956,7 @@ private struct VFDFling {
 /// The header of one frame.
 private struct VFDChrome {
     let tab: String
+    let recent: [String]
     let title: String
     let telemetry: String
     let right: (text: String, action: () -> Void)?
@@ -1529,7 +1536,8 @@ final class VFDRenderer: ObservableObject {
 
         let screen: any VFDScreen.Type = VFDRenderer.screen(for: inputs.tab)
         let telemetry: String = TelemetryBar.telemetryLine(vm: inputs.vm, scan: inputs.scan, tx: inputs.tx)
-        let chrome = VFDChrome(tab: key, title: screen.title, telemetry: telemetry,
+        let chrome = VFDChrome(tab: key, recent: inputs.recent.map { $0.rawValue }, title: screen.title,
+                               telemetry: telemetry,
                                right: screen.headerRight(ctx), rightColor: screen.headerRightColor(ctx),
                                back: screen.back(ctx))
         var scroll: Int = session.pageScroll(key)
@@ -1588,8 +1596,8 @@ final class VFDRenderer: ObservableObject {
         let ticker: Bool = !VFDRenderer.telemetryFits(chrome.telemetry, L)
         VFDW.frame(fb, L, tab: chrome.tab, title: chrome.title, telemetry: ticker ? "" : chrome.telemetry,
                    back: back != nil, right: rightText, rightColor: chrome.rightColor, scroll: scroll,
-                   rightTap: nil, tabs: tabList, onBack: back, onRight: rightAction, onTab: onTab,
-                   onStart: onStart)
+                   rightTap: nil, recent: chrome.recent, tabs: tabList, onBack: back,
+                   onRight: rightAction, onTab: onTab, onStart: onStart, onWin: onTab)
         fb.popClip()
         if ticker {
             let seconds: Double = tickerSeconds(ctx.time, cycle: tickerWidth + VFDRenderer.tickerGap)

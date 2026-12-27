@@ -530,7 +530,7 @@ final class Checker {
         case "telemetry":
             return .int(VFDW.telemetry(fb, L, a.str(0)))
         case "tab_bar":
-            VFDW.tabBar(fb, L, selected: a.str(0))
+            VFDW.tabBar(fb, L, selected: a.str(0), recent: a.strs(1))
         case "frame":
             let k: UInt8 = a.color(5)
             VFDW.frame(fb, L, tab: a.str(0), title: a.str(1), telemetry: a.str(2), back: a.bool(3),

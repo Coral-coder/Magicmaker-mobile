@@ -441,7 +441,7 @@ private class Checker {
                                             rightTap = a.optStr(4)))
             }
             "telemetry" -> return Ret.IntV(VFDW.telemetry(fb, L, a.str(0)))
-            "tab_bar" -> VFDW.tabBar(fb, L, selected = a.str(0))
+            "tab_bar" -> VFDW.tabBar(fb, L, selected = a.str(0), recent = a.strs(1))
             "frame" -> {
                 val k: Int = a.color(5)
                 VFDW.frame(fb, L, tab = a.str(0), title = a.str(1), telemetry = a.str(2), back = a.bool(3),
