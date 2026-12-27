@@ -141,8 +141,9 @@ struct VFDRootView: View {
     @StateObject private var renderer: VFDRenderer = VFDRenderer()
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
-    init(tab: Binding<MainTab>) {
+    init(tab: Binding<MainTab>, recent: [MainTab] = []) {
         self._tab = tab
+        self.recent = recent
     }
 
     /// The tab's `onShow` runs on first appearance, on every tab change, on the return from the
