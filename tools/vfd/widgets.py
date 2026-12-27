@@ -357,26 +357,25 @@ def telemetry(fb, L, text):
 
 
 def tab_bar(fb, L, selected):
-    """Pixel tab bar: a dim rule, then two rows of five equal cells, labels centred, the selected
-    tab a solid highlight block (inset 1 cell from the separators) with its label cut out, the
-    others dim, 1-cell dim separators between cells. Each cell is a tap "tab:<key>"."""
+    """Windows-style taskbar: a dim rule, a solid START button at the left and the current tab as
+    the active window button. Both tap "start"; the renderer opens the Start menu (the tab
+    switcher). Drawn in the bottom tab row; the Layout geometry and content area are unchanged, so
+    the old upper tab row is simply left blank (reclaimed by the VFD trim later)."""
     sel = tab_key(selected)
-    fb.hline(L.left, L.tab_rule, L.width, DIM)
-    for i, (key, _) in enumerate(TABS):
-        c, r, w, h = L.tab_cell(i)
-        lab = L.tab_label(key)
-        tx = _cx(c, w, lab)
-        if key == sel:
-            fb.fill(c + 1, r, w - 2, h, HIGHLIGHT)
-            fb.text(tx, r + CTRL_TEXT, lab, "small", UNLIT)
-        else:
-            fb.text(tx, r + CTRL_TEXT, lab, "small", DIM)
-        if i % TAB_COLS != TAB_COLS - 1:
-            fb.vline(c + w, r + 2, h - 4, DIM)
-        if i < TAB_COLS:                # row 1: 2 rows above it .. the spare row below it (16)
-            fb.tap(c, r - 2, w + 1, h + 3, "tab:" + key)
-        else:                           # row 2: down to the last drawable row (15)
-            fb.tap(c, r, w + 1, h + 2, "tab:" + key)
+    r = L.tab_rows[-1]
+    h = L.tab_h
+    fb.hline(L.left, r - 3, L.width, DIM)
+    start = "START"
+    start_w = text_width(start) + 10
+    fb.fill(L.left, r, start_w, h, HIGHLIGHT)
+    fb.text(L.left + 5, r + CTRL_TEXT, start, "small", UNLIT)
+    fb.tap(L.left, r, start_w + 1, h + 2, "start")
+    win_c = L.left + start_w + 3
+    win_w = L.right - win_c + 1
+    lab = L.tab_label(sel)
+    fb.box(win_c, r, win_w, h, DIM)
+    fb.text(_cx(win_c, win_w, lab), r + CTRL_TEXT, lab, "small", TEXT)
+    fb.tap(win_c, r, win_w, h + 2, "start")
 
 
 def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, right_tap=None):

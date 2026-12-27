@@ -489,39 +489,29 @@ enum VFDW {
         return L.contentTop
     }
 
-    /// Pixel tab bar: a dim rule, two rows of five equal cells, labels centred, the selected tab
-    /// a solid highlight block with its label cut out, the others dim, dim separators. Each cell is
-    /// a tap "tab:<key>". tabs = the (key, label) pairs to show (default defaultTabs(L)).
+    /// Windows-style taskbar: a dim rule, a solid START button at the left and the current tab as
+    /// the active window button. Both tap "start"; the renderer opens the Start menu (the tab
+    /// switcher) via onStart. Drawn in the bottom tab row; the Layout geometry and content area are
+    /// unchanged, so the old upper tab row is left blank (reclaimed by the VFD trim later). `tabs`
+    /// and `onSelect` are kept for signature/frame compatibility.
     static func tabBar(_ fb: VFDFrameBuffer, _ L: VFDLayout, selected: String,
-                       tabs: [(key: String, label: String)]? = nil, onSelect: ((String) -> Void)? = nil) {
-        let list: [(key: String, label: String)] = tabs ?? defaultTabs(L)
+                       tabs: [(key: String, label: String)]? = nil, onSelect: ((String) -> Void)? = nil,
+                       onStart: (() -> Void)? = nil) {
         let sel: String = tabKey(selected) ?? VFDText.strip(selected).lowercased()
-        fb.hline(L.left, L.tabRule, L.width, VFDInk.dim)
-        let n: Int = min(list.count, L.tabRows.count * VFDW.tabCols)
-        for i in 0..<n {
-            let key: String = list[i].key
-            let lab: String = list[i].label
-            let cell = L.tabCell(i)
-            let tx: Int = cx(cell.c, cell.w, lab)
-            if key == sel || key.lowercased() == sel {
-                fb.fill(cell.c + 1, cell.r, cell.w - 2, cell.h, VFDInk.highlight)
-                fb.text(tx, cell.r + VFDW.ctrlText, lab, .small, VFDInk.unlit)
-            } else {
-                fb.text(tx, cell.r + VFDW.ctrlText, lab, .small, VFDInk.dim)
-            }
-            if i % VFDW.tabCols != VFDW.tabCols - 1 && i + 1 < n {
-                fb.vline(cell.c + cell.w, cell.r + 2, cell.h - 4, VFDInk.dim)
-            }
-            var act: (() -> Void)? = nil
-            if let f = onSelect {
-                act = { f(key) }
-            }
-            if i < VFDW.tabCols {
-                fb.tap(cell.c, cell.r - 2, cell.w + 1, cell.h + 3, name: "tab:" + key, action: act)
-            } else {
-                fb.tap(cell.c, cell.r, cell.w + 1, cell.h + 2, name: "tab:" + key, action: act)
-            }
-        }
+        let r: Int = L.tabRows[L.tabRows.count - 1]
+        let h: Int = L.tabH
+        fb.hline(L.left, r - 3, L.width, VFDInk.dim)
+        let start: String = "START"
+        let startW: Int = VFDText.width(start) + 10
+        fb.fill(L.left, r, startW, h, VFDInk.highlight)
+        fb.text(L.left + 5, r + VFDW.ctrlText, start, .small, VFDInk.unlit)
+        fb.tap(L.left, r, startW + 1, h + 2, name: "start", action: onStart)
+        let winC: Int = L.left + startW + 3
+        let winW: Int = L.right - winC + 1
+        let lab: String = L.tabLabel(sel)
+        fb.box(winC, r, winW, h, VFDInk.dim)
+        fb.text(cx(winC, winW, lab), r + VFDW.ctrlText, lab, .small, VFDInk.text)
+        fb.tap(winC, r, winW, h + 2, name: "start", action: onStart)
     }
 
     /// Whole fixed chrome for one tab (header, telemetry line + rule, tab bar), drawn inside the
@@ -531,12 +521,13 @@ enum VFDW {
                       telemetry telemetryText: String, back: Bool = false, right: String? = nil,
                       rightColor: UInt8 = VFDInk.highlight, scroll: Int = 0, rightTap: String? = nil,
                       tabs: [(key: String, label: String)]? = nil, onBack: (() -> Void)? = nil,
-                      onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil) {
+                      onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil,
+                      onStart: (() -> Void)? = nil) {
         fb.pushClip(0, L.safeTop, fb.cols, L.safeEnd - L.safeTop)
         header(fb, L, title, back: back, right: right, rightColor: rightColor, rightTap: rightTap,
                onBack: onBack, onRight: onRight)
         telemetry(fb, L, telemetryText)
-        tabBar(fb, L, selected: tab, tabs: tabs, onSelect: onTab)
+        tabBar(fb, L, selected: tab, tabs: tabs, onSelect: onTab, onStart: onStart)
         fb.popClip()
         fb.pushClip(0, L.contentTop, fb.cols, L.contentH, dy: -scroll)
     }

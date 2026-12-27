@@ -1098,112 +1098,96 @@ page	chrome	pro	AMBER
 ret	1064	frame	\N
 ret	1065	state	0,0,72,241,396,1
 ret	1066	end_frame	\N
-ret	1067	checkpoint	9b5aa8fffc4f0b99,10,720adedc2fe91423,0
+ret	1067	checkpoint	2caef4ea81aa2682,2,99b8d3953113cb1e,0
 ret	1068	clear	\N
 ret	1069	frame	\N
 ret	1070	state	0,0,72,241,396,1
 ret	1071	end_frame	\N
-ret	1072	checkpoint	bcfc40b95dd152ad,10,720adedc2fe91423,0
+ret	1072	checkpoint	60b1c217dfd8bad2,2,99b8d3953113cb1e,0
 ret	1073	clear	\N
 ret	1074	frame	\N
 ret	1075	state	0,0,72,241,396,1
 ret	1076	end_frame	\N
-ret	1077	checkpoint	2342b02fda577c42,12,da4eaae5350867d6,0
+ret	1077	checkpoint	cd2e66a644ae43a9,4,67e38de5cce5dbfb,0
 ret	1078	clear	\N
 ret	1079	frame	\N
 ret	1080	state	0,0,72,241,396,1
 ret	1081	end_frame	\N
-ret	1082	checkpoint	1ffdddedf17ad05f,11,95ef4679850d6c6d,0
+ret	1082	checkpoint	086a70d97247b0f8,3,4be83529d862c098,0
 ret	1083	clear	\N
 ret	1084	frame	\N
 ret	1085	state	0,0,72,241,396,1
 ret	1086	end_frame	\N
-ret	1087	checkpoint	b87cda7358009e17,11,4c7ba16cdb7b8bf7,0
+ret	1087	checkpoint	a5e9a604cd83b41c,3,a1fd689c84cd1fda,0
 ret	1088	clear	\N
 ret	1089	frame	\N
 ret	1090	state	0,0,72,241,396,1
 ret	1091	end_frame	\N
-ret	1092	checkpoint	e63a7ac693de9c8d,10,720adedc2fe91423,0
+ret	1092	checkpoint	50c3a07cf1c6828e,2,99b8d3953113cb1e,0
 ret	1093	clear	\N
 ret	1094	frame	\N
 ret	1095	state	-12,0,72,241,396,1
 ret	1096	end_frame	\N
-ret	1097	checkpoint	9c9dd4a4e974808a,11,95ef4679850d6c6d,0
+ret	1097	checkpoint	48c5c68026a8a2c1,3,4be83529d862c098,0
 ret	1098	clear	\N
 ret	1099	frame	\N
 ret	1100	state	0,0,72,241,396,1
 ret	1101	end_frame	\N
-ret	1102	checkpoint	6a7d373a7b397a08,11,e344c0d085803eb6,0
+ret	1102	checkpoint	ea96a9a760aa8e87,3,1778bed9461c5ddb,0
 ret	1103	clear	\N
 ret	1104	frame	\N
 ret	1105	state	0,0,72,241,396,1
 ret	1106	end_frame	\N
-ret	1107	checkpoint	134839424da9eba9,10,720adedc2fe91423,0
+ret	1107	checkpoint	11846409af4abe7a,2,99b8d3953113cb1e,0
 ret	1108	clear	\N
 ret	1109	frame	\N
 ret	1110	state	0,0,72,241,396,1
 ret	1111	end_frame	\N
-ret	1112	checkpoint	4b69afaa1f7c6345,10,720adedc2fe91423,0
+ret	1112	checkpoint	4ef960e61a74e0ea,2,99b8d3953113cb1e,0
 ret	1113	clear	\N
 ret	1114	frame	\N
 ret	1115	state	0,0,72,241,396,1
 ret	1116	end_frame	\N
-ret	1117	checkpoint	dab759605c018952,11,95ef4679850d6c6d,0
+ret	1117	checkpoint	40057d6101a75095,3,4be83529d862c098,0
 ret	1118	clear	\N
 ret	1119	frame	\N
 ret	1120	end_frame	\N
 colors	0	
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
-cells	bf25f39e2d97121c	2473
+hit	3	488	40	15	start
+hit	45	488	193	15	start
+cells	c964131bec79b033	2208
 end	chrome
 page	chrome_red	pro	RED
 ret	1122	frame	\N
 ret	1123	state	0,0,72,241,396,1
 ret	1124	end_frame	\N
-ret	1125	checkpoint	2342b02fda577c42,12,da4eaae5350867d6,0
+ret	1125	checkpoint	cd2e66a644ae43a9,4,67e38de5cce5dbfb,0
 ret	1126	clear	\N
 ret	1127	frame	\N
 ret	1128	state	0,0,72,241,396,1
 ret	1129	end_frame	\N
-ret	1130	checkpoint	f43966e773044142,11,95ef4679850d6c6d,0
+ret	1130	checkpoint	8abfadb984259391,3,4be83529d862c098,0
 ret	1131	clear	\N
 ret	1132	frame	\N
 ret	1133	state	0,0,72,241,396,1
 ret	1134	end_frame	\N
-ret	1135	checkpoint	3d099f562a58e857,11,51666eb346a705b1,0
+ret	1135	checkpoint	2a766ae79fdbfe5c,3,7aa93d32e4241724,0
 ret	1136	clear	\N
 ret	1137	frame	\N
 ret	1138	state	0,0,72,241,396,1
 ret	1139	end_frame	\N
-ret	1140	checkpoint	e63a7ac693de9c8d,10,720adedc2fe91423,0
+ret	1140	checkpoint	50c3a07cf1c6828e,2,99b8d3953113cb1e,0
 ret	1141	clear	\N
 ret	1142	frame	\N
 ret	1143	end_frame	\N
 colors	0	
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
-cells	bf25f39e2d97121c	2473
+hit	3	488	40	15	start
+hit	45	488	193	15	start
+cells	c964131bec79b033	2208
 end	chrome_red
 page	header_bits	pro	AMBER
 ret	1145	header	58
@@ -1243,39 +1227,39 @@ ret	1178	telemetry	72
 ret	1179	checkpoint	ee2e4c613f9b1897,0,cbf29ce484222325,0
 ret	1180	clear	\N
 ret	1181	tab_bar	\N
-ret	1182	checkpoint	43317bf2422f2f76,10,720adedc2fe91423,0
+ret	1182	checkpoint	ced6d264576fc705,2,99b8d3953113cb1e,0
 ret	1183	clear	\N
 ret	1184	tab_bar	\N
-ret	1185	checkpoint	fe6d4b95ee58ccf4,10,720adedc2fe91423,0
+ret	1185	checkpoint	7c3e21bc89212747,2,99b8d3953113cb1e,0
 ret	1186	clear	\N
 ret	1187	tab_bar	\N
-ret	1188	checkpoint	074c299819571de4,10,720adedc2fe91423,0
+ret	1188	checkpoint	c8c44794ef251dfb,2,99b8d3953113cb1e,0
 ret	1189	clear	\N
 ret	1190	tab_bar	\N
-ret	1191	checkpoint	4a36e5149a1a3f3c,10,720adedc2fe91423,0
+ret	1191	checkpoint	cdbb8f3889dd96d3,2,99b8d3953113cb1e,0
 ret	1192	clear	\N
 ret	1193	tab_bar	\N
-ret	1194	checkpoint	45c62bb7bad0f840,10,720adedc2fe91423,0
+ret	1194	checkpoint	ce61690932821cab,2,99b8d3953113cb1e,0
 ret	1195	clear	\N
 ret	1196	tab_bar	\N
-ret	1197	checkpoint	b9c5b90fc4c21f10,10,720adedc2fe91423,0
+ret	1197	checkpoint	87844f30429c77d7,2,99b8d3953113cb1e,0
 ret	1198	clear	\N
 ret	1199	tab_bar	\N
-ret	1200	checkpoint	c9c869b3acdaa492,10,720adedc2fe91423,0
+ret	1200	checkpoint	75f05b8eea0ec6c9,2,99b8d3953113cb1e,0
 ret	1201	clear	\N
 ret	1202	tab_bar	\N
-ret	1203	checkpoint	ffd875df0f3834a6,10,720adedc2fe91423,0
+ret	1203	checkpoint	851c29c9d1df431d,2,99b8d3953113cb1e,0
 ret	1204	clear	\N
 ret	1205	tab_bar	\N
-ret	1206	checkpoint	57390d5519443488,10,720adedc2fe91423,0
+ret	1206	checkpoint	61772cd2d826d29f,2,99b8d3953113cb1e,0
 ret	1207	clear	\N
 ret	1208	tab_bar	\N
-ret	1209	checkpoint	105ba46495ca7a7a,10,720adedc2fe91423,0
+ret	1209	checkpoint	75a9c8653b7041bd,2,99b8d3953113cb1e,0
 ret	1210	clear	\N
 ret	1211	tab_bar	\N
 ret	1212	scrollbar	\N
 ret	1213	scrollbar	\N
-ret	1214	checkpoint	be707daa9c926e8b,10,720adedc2fe91423,0
+ret	1214	checkpoint	7ace96ce2b0f7130,2,99b8d3953113cb1e,0
 ret	1215	clear	\N
 ret	1216	scrollbar	\N
 ret	1217	checkpoint	ba18c9dd2bb41f4c,0,cbf29ce484222325,0
@@ -1732,16 +1716,8 @@ ret	1536	end_frame	\N
 ret	1537	state	0,0,0,241,524,0
 ret	1538	scrollbar	\N
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	72	235	15	toggle:FIRST ROW AT THE TOP
 hit	3	72	235	10	toggle:CROSSING THE TOP EDGE
 hit	3	73	60	15	button:TOP BTN
@@ -1755,7 +1731,7 @@ hit	33	167	20	15	short padded tap
 hit	63	72	20	15	padded at top
 hit	93	453	20	15	padded at bottom
 hit	183	105	20	40	tall min
-cells	9be0f65afb0b1996	5251
+cells	012f1a5ba0b0e0d9	5067
 end	scrolled_0
 page	scrolled_37	pro	AMBER
 ret	1540	frame	\N
@@ -1779,16 +1755,8 @@ ret	1557	end_frame	\N
 ret	1558	state	0,0,0,241,524,0
 ret	1559	scrollbar	\N
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	72	235	10	toggle:CROSSING THE TOP EDGE
 hit	3	73	60	15	button:TOP BTN
 hit	73	74	60	15	button:NEAR TOP
@@ -1801,7 +1769,7 @@ hit	33	167	20	15	short padded tap
 hit	63	72	20	15	padded at top
 hit	93	453	20	15	padded at bottom
 hit	183	105	20	40	tall min
-cells	e4711af42757e5cc	4871
+cells	bf352c93f83c9e3f	4687
 end	scrolled_37
 page	window	pro	AMBER
 ret	1620	window_end	108,445
@@ -1825,16 +1793,8 @@ end	window
 page	screen_settings_0	pro	AMBER
 ret	2035	screen_end	695
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	1	97	63	15	option:THEME:STANDARD
 hit	64	97	33	15	option:THEME:VFD
 hit	1	135	45	15	option:BASE COLOUR:AMBER
@@ -1853,21 +1813,13 @@ hit	3	256	235	15	toggle:SETTING TOGGLE 5
 hit	2	284	15	15	slider:BURST MS:-
 hit	224	284	15	15	slider:BURST MS:+
 hit	18	284	205	15	slider:BURST MS:bar
-cells	39d21a6278468962	12546
+cells	9f203e631dec50a5	12362
 end	screen_settings_0
 page	screen_settings_45	pro	AMBER
 ret	2074	screen_end	695
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	1	90	45	15	option:BASE COLOUR:AMBER
 hit	46	90	45	15	option:BASE COLOUR:GREEN
 hit	91	90	39	15	option:BASE COLOUR:CYAN
@@ -1885,21 +1837,13 @@ hit	2	239	15	15	slider:BURST MS:-
 hit	224	239	15	15	slider:BURST MS:+
 hit	18	239	205	15	slider:BURST MS:bar
 hit	3	430	235	15	section:ABOUT
-cells	4e956411590be8d5	12311
+cells	5225154d5404667a	12127
 end	screen_settings_45
 page	screen_settings_120	pro	AMBER
 ret	2113	screen_end	695
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	76	235	15	toggle:SETTING TOGGLE 1
 hit	3	91	235	15	toggle:SETTING TOGGLE 2
 hit	3	106	235	15	toggle:SETTING TOGGLE 3
@@ -1914,21 +1858,13 @@ hit	3	406	235	15	button:BUTTON 1
 hit	3	421	235	15	button:BUTTON 2
 hit	3	436	235	15	button:BUTTON 3
 hit	3	451	235	15	button:BUTTON 4
-cells	bb9e5ce34edb5026	16015
+cells	20ec80e3f4811769	15831
 end	screen_settings_120
 page	screen_settings_400	pro	AMBER
 ret	2152	screen_end	695
 colors	0	
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	75	235	15	section:ABOUT
 hit	3	111	235	15	button:BUTTON 0
 hit	3	126	235	15	button:BUTTON 1
@@ -1941,23 +1877,15 @@ hit	3	231	235	15	button:BUTTON 8
 hit	3	246	235	15	button:BUTTON 9
 hit	3	261	235	15	button:BUTTON 10
 hit	3	276	235	15	button:BUTTON 11
-cells	0b4650b10dfa7e94	13156
+cells	e60a6250dedf3707	12972
 end	screen_settings_400
 page	screen_logs_0	pro	AMBER
 ret	2173	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	83	235	35	packet:LOG ROW 0
 hit	3	119	235	35	packet:LOG ROW 1
 hit	3	155	235	35	packet:LOG ROW 2
@@ -1969,23 +1897,15 @@ hit	3	335	235	35	packet:LOG ROW 7
 hit	3	371	235	35	packet:LOG ROW 8
 hit	3	407	235	35	packet:LOG ROW 9
 hit	3	443	235	25	packet:LOG ROW 10
-cells	8007d181ee2b749f	13800
+cells	00ddcee2b05d3cb8	13571
 end	screen_logs_0
 page	screen_logs_60	pro	RED
 ret	2194	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	72	235	22	packet:LOG ROW 1
 hit	3	95	235	35	packet:LOG ROW 2
 hit	3	131	235	35	packet:LOG ROW 3
@@ -1998,23 +1918,15 @@ hit	3	347	235	35	packet:LOG ROW 9
 hit	3	383	235	35	packet:LOG ROW 10
 hit	3	419	235	35	packet:LOG ROW 11
 hit	3	455	235	13	packet:LOG ROW 12
-cells	664591a2576dcfef	13981
+cells	e71b8f03199f9808	13752
 end	screen_logs_60
 page	screen_logs_213	pro	AMBER
 ret	2215	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	472	47	16	tab:scan
-hit	50	472	47	16	tab:tx
-hit	97	472	47	16	tab:wand
-hit	144	472	47	16	tab:auto
-hit	191	472	47	16	tab:link
-hit	3	488	47	15	tab:logs
-hit	50	488	47	15	tab:imagine
-hit	97	488	47	15	tab:diag
-hit	144	488	47	15	tab:lab
-hit	191	488	47	15	tab:settings
+hit	3	488	40	15	start
+hit	45	488	193	15	start
 hit	3	72	235	13	packet:LOG ROW 5
 hit	3	86	235	35	packet:LOG ROW 6
 hit	3	122	235	35	packet:LOG ROW 7
@@ -2024,7 +1936,7 @@ hit	3	230	235	35	packet:LOG ROW 10
 hit	3	266	235	35	packet:LOG ROW 11
 hit	3	302	235	35	packet:LOG ROW 12
 hit	3	338	235	35	packet:LOG ROW 13
-cells	276506b6c1186ced	11103
+cells	91ee2c6d1f0052ee	10874
 end	screen_logs_213
 page	primitives	x2	AMBER
 ret	2217	state	0,0,0,207,448,0
@@ -3124,112 +3036,96 @@ page	chrome	x2	AMBER
 ret	3278	frame	\N
 ret	3279	state	0,0,58,207,338,1
 ret	3280	end_frame	\N
-ret	3281	checkpoint	7d553ed19f4761b1,10,8185c2fe1b3bed2d,0
+ret	3281	checkpoint	0e1b74ec81961140,2,3fb45554681fcd72,0
 ret	3282	clear	\N
 ret	3283	frame	\N
 ret	3284	state	0,0,58,207,338,1
 ret	3285	end_frame	\N
-ret	3286	checkpoint	a5d7af8979f3f6db,10,8185c2fe1b3bed2d,0
+ret	3286	checkpoint	b1d58109dbdb23fa,2,3fb45554681fcd72,0
 ret	3287	clear	\N
 ret	3288	frame	\N
 ret	3289	state	0,0,58,207,338,1
 ret	3290	end_frame	\N
-ret	3291	checkpoint	8c7d8b8d67235c56,12,92a436513dc6ba6f,0
+ret	3291	checkpoint	f6a9beaee5c6b757,4,7d12869c35c6ecac,0
 ret	3292	clear	\N
 ret	3293	frame	\N
 ret	3294	state	0,0,58,207,338,1
 ret	3295	end_frame	\N
-ret	3296	checkpoint	0e3a9c2d3118890b,11,2662b48155f04766,0
+ret	3296	checkpoint	d844c24ad1c4d46a,3,c1baea4848678109,0
 ret	3297	clear	\N
 ret	3298	frame	\N
 ret	3299	state	0,0,58,207,338,1
 ret	3300	end_frame	\N
-ret	3301	checkpoint	e55e5087e426af91,11,84ec73a7a97e1293,0
+ret	3301	checkpoint	9d78b58a562fd648,3,41c158fadcf1c760,0
 ret	3302	clear	\N
 ret	3303	frame	\N
 ret	3304	state	0,0,58,207,338,1
 ret	3305	end_frame	\N
-ret	3306	checkpoint	4f1700ebe8e5e153,10,8185c2fe1b3bed2d,0
+ret	3306	checkpoint	68a5a7e8bbdd534e,2,3fb45554681fcd72,0
 ret	3307	clear	\N
 ret	3308	frame	\N
 ret	3309	state	-12,0,58,207,338,1
 ret	3310	end_frame	\N
-ret	3311	checkpoint	b0e493cbf262b0ca,11,2662b48155f04766,0
+ret	3311	checkpoint	f7696a4f8be43f03,3,c1baea4848678109,0
 ret	3312	clear	\N
 ret	3313	frame	\N
 ret	3314	state	0,0,58,207,338,1
 ret	3315	end_frame	\N
-ret	3316	checkpoint	9c3a98cb6f16f130,11,56b87522f34c23b2,0
+ret	3316	checkpoint	db0b611fc12f5959,3,d2684b40e5f58aa5,0
 ret	3317	clear	\N
 ret	3318	frame	\N
 ret	3319	state	0,0,58,207,338,1
 ret	3320	end_frame	\N
-ret	3321	checkpoint	e6559d18a2f4fc60,10,8185c2fe1b3bed2d,0
+ret	3321	checkpoint	806dcd06813c4f75,2,3fb45554681fcd72,0
 ret	3322	clear	\N
 ret	3323	frame	\N
 ret	3324	state	0,0,58,207,338,1
 ret	3325	end_frame	\N
-ret	3326	checkpoint	ac65c261e10d3dbd,10,8185c2fe1b3bed2d,0
+ret	3326	checkpoint	078867e9068a1c94,2,3fb45554681fcd72,0
 ret	3327	clear	\N
 ret	3328	frame	\N
 ret	3329	state	0,0,58,207,338,1
 ret	3330	end_frame	\N
-ret	3331	checkpoint	2818dd26ae60bfb2,11,2662b48155f04766,0
+ret	3331	checkpoint	ccdc582ac2ded84b,3,c1baea4848678109,0
 ret	3332	clear	\N
 ret	3333	frame	\N
 ret	3334	end_frame	\N
 colors	0	
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
-cells	7477fbc9dc8f9b24	2227
+hit	3	416	40	15	start
+hit	45	416	159	15	start
+cells	0e902bb7bad6ee39	2002
 end	chrome
 page	chrome_red	x2	RED
 ret	3336	frame	\N
 ret	3337	state	0,0,58,207,338,1
 ret	3338	end_frame	\N
-ret	3339	checkpoint	8c7d8b8d67235c56,12,92a436513dc6ba6f,0
+ret	3339	checkpoint	f6a9beaee5c6b757,4,7d12869c35c6ecac,0
 ret	3340	clear	\N
 ret	3341	frame	\N
 ret	3342	state	0,0,58,207,338,1
 ret	3343	end_frame	\N
-ret	3344	checkpoint	2cf8cdb09351cc9e,11,2662b48155f04766,0
+ret	3344	checkpoint	69a06b0ce9f736c7,3,c1baea4848678109,0
 ret	3345	clear	\N
 ret	3346	frame	\N
 ret	3347	state	0,0,58,207,338,1
 ret	3348	end_frame	\N
-ret	3349	checkpoint	831ad011c286c249,11,6a0da993458c80ef,0
+ret	3349	checkpoint	3b353514348fe900,3,40a939d67526db2c,0
 ret	3350	clear	\N
 ret	3351	frame	\N
 ret	3352	state	0,0,58,207,338,1
 ret	3353	end_frame	\N
-ret	3354	checkpoint	4f1700ebe8e5e153,10,8185c2fe1b3bed2d,0
+ret	3354	checkpoint	68a5a7e8bbdd534e,2,3fb45554681fcd72,0
 ret	3355	clear	\N
 ret	3356	frame	\N
 ret	3357	end_frame	\N
 colors	0	
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
-cells	7477fbc9dc8f9b24	2227
+hit	3	416	40	15	start
+hit	45	416	159	15	start
+cells	0e902bb7bad6ee39	2002
 end	chrome_red
 page	header_bits	x2	AMBER
 ret	3359	header	44
@@ -3269,39 +3165,39 @@ ret	3392	telemetry	58
 ret	3393	checkpoint	cf35ce5134e947de,0,cbf29ce484222325,0
 ret	3394	clear	\N
 ret	3395	tab_bar	\N
-ret	3396	checkpoint	78e140e7a1873226,10,8185c2fe1b3bed2d,0
+ret	3396	checkpoint	5048a3b52e5a66df,2,3fb45554681fcd72,0
 ret	3397	clear	\N
 ret	3398	tab_bar	\N
-ret	3399	checkpoint	85fb5a628b22a73c,10,8185c2fe1b3bed2d,0
+ret	3399	checkpoint	9878a4b53129dd71,2,3fb45554681fcd72,0
 ret	3400	clear	\N
 ret	3401	tab_bar	\N
-ret	3402	checkpoint	4b9696e990e56f34,10,8185c2fe1b3bed2d,0
+ret	3402	checkpoint	4eb100a968456ea9,2,3fb45554681fcd72,0
 ret	3403	clear	\N
 ret	3404	tab_bar	\N
-ret	3405	checkpoint	ab976cd6537c016c,10,8185c2fe1b3bed2d,0
+ret	3405	checkpoint	47f67058df636a81,2,3fb45554681fcd72,0
 ret	3406	clear	\N
 ret	3407	tab_bar	\N
-ret	3408	checkpoint	912fb295ddd29040,10,8185c2fe1b3bed2d,0
+ret	3408	checkpoint	ae5ea678d4e9a081,2,3fb45554681fcd72,0
 ret	3409	clear	\N
 ret	3410	tab_bar	\N
-ret	3411	checkpoint	3654980f596031b0,10,8185c2fe1b3bed2d,0
+ret	3411	checkpoint	36b74aacb7c95219,2,3fb45554681fcd72,0
 ret	3412	clear	\N
 ret	3413	tab_bar	\N
-ret	3414	checkpoint	f1b9b693a29924d8,10,8185c2fe1b3bed2d,0
+ret	3414	checkpoint	b4367b5dc9e9a665,2,3fb45554681fcd72,0
 ret	3415	clear	\N
 ret	3416	tab_bar	\N
-ret	3417	checkpoint	4d3aa7f8670b10da,10,8185c2fe1b3bed2d,0
+ret	3417	checkpoint	8c16ee4e423a8687,2,3fb45554681fcd72,0
 ret	3418	clear	\N
 ret	3419	tab_bar	\N
-ret	3420	checkpoint	20862497bbdbb4a0,10,8185c2fe1b3bed2d,0
+ret	3420	checkpoint	ba9e54859a2307b5,2,3fb45554681fcd72,0
 ret	3421	clear	\N
 ret	3422	tab_bar	\N
-ret	3423	checkpoint	4d406accc9d6147a,10,8185c2fe1b3bed2d,0
+ret	3423	checkpoint	f203e5d0de542d13,2,3fb45554681fcd72,0
 ret	3424	clear	\N
 ret	3425	tab_bar	\N
 ret	3426	scrollbar	\N
 ret	3427	scrollbar	\N
-ret	3428	checkpoint	5df02d52b99e7159,10,8185c2fe1b3bed2d,0
+ret	3428	checkpoint	b912d2d9df1b5030,2,3fb45554681fcd72,0
 ret	3429	clear	\N
 ret	3430	scrollbar	\N
 ret	3431	checkpoint	52c2b33fda48bc8e,0,cbf29ce484222325,0
@@ -3758,16 +3654,8 @@ ret	3750	end_frame	\N
 ret	3751	state	0,0,0,207,448,0
 ret	3752	scrollbar	\N
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	58	201	15	toggle:FIRST ROW AT THE TOP
 hit	3	58	201	10	toggle:CROSSING THE TOP EDGE
 hit	3	59	60	15	button:TOP BTN
@@ -3781,7 +3669,7 @@ hit	33	153	20	15	short padded tap
 hit	63	58	20	15	padded at top
 hit	93	381	20	15	padded at bottom
 hit	183	91	20	40	tall min
-cells	566912dc6af8e42a	4917
+cells	fb2c8de07f76fcc3	4773
 end	scrolled_0
 page	scrolled_37	x2	AMBER
 ret	3754	frame	\N
@@ -3805,16 +3693,8 @@ ret	3771	end_frame	\N
 ret	3772	state	0,0,0,207,448,0
 ret	3773	scrollbar	\N
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	58	201	10	toggle:CROSSING THE TOP EDGE
 hit	3	59	60	15	button:TOP BTN
 hit	73	60	60	15	button:NEAR TOP
@@ -3827,7 +3707,7 @@ hit	33	153	20	15	short padded tap
 hit	63	58	20	15	padded at top
 hit	93	381	20	15	padded at bottom
 hit	183	91	20	40	tall min
-cells	970fba943434e828	4537
+cells	2cb0456272b4e81d	4393
 end	scrolled_37
 page	window	x2	AMBER
 ret	3824	window_end	94,366
@@ -3851,16 +3731,8 @@ end	window
 page	screen_settings_0	x2	AMBER
 ret	4195	screen_end	681
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	1	83	63	15	option:THEME:STANDARD
 hit	64	83	33	15	option:THEME:VFD
 hit	1	121	45	15	option:BASE COLOUR:AMBER
@@ -3879,21 +3751,13 @@ hit	3	242	201	15	toggle:SETTING TOGGLE 5
 hit	2	270	15	15	slider:BURST MS:-
 hit	190	270	15	15	slider:BURST MS:+
 hit	18	270	171	15	slider:BURST MS:bar
-cells	af688abd38070d3e	10674
+cells	542c05c14c8525d7	10530
 end	screen_settings_0
 page	screen_settings_45	x2	AMBER
 ret	4234	screen_end	681
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	1	76	45	15	option:BASE COLOUR:AMBER
 hit	46	76	45	15	option:BASE COLOUR:GREEN
 hit	91	76	39	15	option:BASE COLOUR:CYAN
@@ -3910,21 +3774,13 @@ hit	3	197	201	15	toggle:SETTING TOGGLE 5
 hit	2	225	15	15	slider:BURST MS:-
 hit	190	225	15	15	slider:BURST MS:+
 hit	18	225	171	15	slider:BURST MS:bar
-cells	323155b048f44840	10676
+cells	c7d1e07e87744835	10532
 end	screen_settings_45
 page	screen_settings_120	x2	AMBER
 ret	4273	screen_end	681
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	62	201	15	toggle:SETTING TOGGLE 1
 hit	3	77	201	15	toggle:SETTING TOGGLE 2
 hit	3	92	201	15	toggle:SETTING TOGGLE 3
@@ -3935,21 +3791,13 @@ hit	190	150	15	15	slider:BURST MS:+
 hit	18	150	171	15	slider:BURST MS:bar
 hit	3	341	201	15	section:ABOUT
 hit	3	377	201	15	button:BUTTON 0
-cells	f42de874461ed8b0	10636
+cells	89ce7342849ed8a5	10492
 end	screen_settings_120
 page	screen_settings_400	x2	AMBER
 ret	4312	screen_end	681
 colors	0	
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	61	201	15	section:ABOUT
 hit	3	97	201	15	button:BUTTON 0
 hit	3	112	201	15	button:BUTTON 1
@@ -3962,23 +3810,15 @@ hit	3	217	201	15	button:BUTTON 8
 hit	3	232	201	15	button:BUTTON 9
 hit	3	247	201	15	button:BUTTON 10
 hit	3	262	201	15	button:BUTTON 11
-cells	837f3047a017f788	11606
+cells	191fbb15de97f77d	11462
 end	screen_settings_400
 page	screen_logs_0	x2	AMBER
 ret	4333	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	69	201	35	packet:LOG ROW 0
 hit	3	105	201	35	packet:LOG ROW 1
 hit	3	141	201	35	packet:LOG ROW 2
@@ -3988,23 +3828,15 @@ hit	3	249	201	35	packet:LOG ROW 5
 hit	3	285	201	35	packet:LOG ROW 6
 hit	3	321	201	35	packet:LOG ROW 7
 hit	3	357	201	35	packet:LOG ROW 8
-cells	d43749d61c464a4b	11126
+cells	edc5f0d2ef3dbc46	10937
 end	screen_logs_0
 page	screen_logs_60	x2	RED
 ret	4354	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	58	201	22	packet:LOG ROW 1
 hit	3	81	201	35	packet:LOG ROW 2
 hit	3	117	201	35	packet:LOG ROW 3
@@ -4015,23 +3847,15 @@ hit	3	261	201	35	packet:LOG ROW 7
 hit	3	297	201	35	packet:LOG ROW 8
 hit	3	333	201	35	packet:LOG ROW 9
 hit	3	369	201	25	packet:LOG ROW 10
-cells	34e1c29ac8bc50fe	11493
+cells	5b20458e85c86b5b	11304
 end	screen_logs_60
 page	screen_logs_213	x2	AMBER
 ret	4375	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	4	400	40	16	tab:scan
-hit	44	400	40	16	tab:tx
-hit	84	400	40	16	tab:wand
-hit	124	400	40	16	tab:auto
-hit	164	400	40	16	tab:link
-hit	4	416	40	15	tab:logs
-hit	44	416	40	15	tab:imagine
-hit	84	416	40	15	tab:diag
-hit	124	416	40	15	tab:lab
-hit	164	416	40	15	tab:settings
+hit	3	416	40	15	start
+hit	45	416	159	15	start
 hit	3	58	201	13	packet:LOG ROW 5
 hit	3	72	201	35	packet:LOG ROW 6
 hit	3	108	201	35	packet:LOG ROW 7
@@ -4041,5 +3865,5 @@ hit	3	216	201	35	packet:LOG ROW 10
 hit	3	252	201	35	packet:LOG ROW 11
 hit	3	288	201	35	packet:LOG ROW 12
 hit	3	324	201	35	packet:LOG ROW 13
-cells	d584a7c01c3bfe07	10241
+cells	ef134ebcef337002	10052
 end	screen_logs_213
