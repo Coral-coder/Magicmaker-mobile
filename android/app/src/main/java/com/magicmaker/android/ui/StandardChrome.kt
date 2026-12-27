@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.magicmaker.android.core.TxQuick
 import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
@@ -138,14 +139,16 @@ fun MMTaskBar(
         ) {
             Box {
                 Text(
-                    "START",
-                    style = techLabel(),
+                    "MENU",
+                    style = techLabel().copy(fontSize = 11.sp),
                     color = AppColors.Navy,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
                         .clip(RoundedCornerShape(AppColors.Radius))
                         .background(AppColors.Cyan)
                         .clickable(role = Role.Button) { open = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     tabs.forEachIndexed { index, item ->
@@ -164,7 +167,7 @@ fun MMTaskBar(
                 val shape = RoundedCornerShape(AppColors.Radius)
                 Text(
                     tabs.getOrNull(index)?.label ?: "",
-                    style = techLabel(),
+                    style = techLabel().copy(fontSize = 11.sp),
                     color = if (active) AppColors.Navy else AppColors.Cyan,
                     maxLines = 1,
                     softWrap = false,
@@ -177,7 +180,7 @@ fun MMTaskBar(
                             else Modifier.border(1.dp, AppColors.PanelLine, shape),
                         )
                         .clickable(role = Role.Button) { onSelect(index) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
         }

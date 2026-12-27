@@ -213,7 +213,7 @@ class Layout:
     Rows: safe_top = first drawable row, safe_end = first row of the bottom safe area.
     header_top / title_row (mid title caps) / header_text_row (small text centred on the title caps),
     telemetry_row, header_rule, content_top .. content_bottom (exclusive; content_h rows), tab_rule,
-    tab_rows = (top row of tab row 1, top row of tab row 2).
+    tab_rows = (top row of the one taskbar row, flush to the bottom of the drawable area).
     """
 
     def __init__(self, device):
@@ -235,12 +235,12 @@ class Layout:
         self.header_rule = self.telemetry_row + 7 + 3
         self.content_top = self.header_rule + 4
 
-        # tab bar: two rows of five cells, 1 spare row between them, 2 rows above the safe area
+        # taskbar: one thin row flush to the bottom of the drawable area (the chrome is clipped to
+        # safe_end, so the bar sits as low as it can draw, just above the home-indicator strip)
         self.tab_h = TAB_H
-        row2 = self.safe_end - 2 - TAB_H
-        row1 = row2 - TAB_H - 1
-        self.tab_rows = (row1, row2)
-        self.tab_rule = row1 - 3
+        bar_row = self.safe_end - TAB_H
+        self.tab_rows = (bar_row,)
+        self.tab_rule = bar_row - 1
         self.content_bottom = self.tab_rule - 3
         self.content_h = self.content_bottom - self.content_top
 
@@ -263,12 +263,6 @@ class Layout:
             ci = c + i * (cw + gap)
             out.append((ci, (c + w - ci) if i == n - 1 else cw))
         return out
-
-    def tab_cell(self, index):
-        """(c, r, w, h) of tab cell `index` (0..9)."""
-        row, col = divmod(index, TAB_COLS)
-        c = self.tab_left + col * (self.tab_cell_w + 1)
-        return c, self.tab_rows[row], self.tab_cell_w, self.tab_h
 
     def tab_label(self, key):
         """Label for a tab key, or its short form when it does not fit the cell with 2 cells of
@@ -357,12 +351,12 @@ def telemetry(fb, L, text):
 
 
 def tab_bar(fb, L, selected, recent=None):
-    """Windows-style taskbar: a dim rule, a solid START button at the left, then up to the four
+    """Windows-style taskbar: a dim rule, a solid MENU button at the left, then up to the four
     most-recently-visited tabs as window buttons. recent is the visited-tab keys, most recent
-    first; the current tab is the most recent and is drawn as the active button (HIGHLIGHT). START
+    first; the current tab is the most recent and is drawn as the active button (HIGHLIGHT). MENU
     taps "start" and opens the Start menu (the tab switcher); each window button taps "win:<key>"
     and switches to that tab. Fewer than four buttons show until four distinct tabs have been
-    visited. Drawn in the bottom tab row; the Layout geometry and content area are unchanged."""
+    visited. Drawn in the one taskbar row, flush to the bottom of the drawable area."""
     sel = tab_key(selected)
     keys = [tab_key(k) for k in recent] if recent else [sel]
     shown = []
@@ -376,7 +370,7 @@ def tab_bar(fb, L, selected, recent=None):
     r = L.tab_rows[-1]
     h = L.tab_h
     fb.hline(L.left, r - 3, L.width, DIM)
-    start = "START"
+    start = "MENU"
     start_w = text_width(start) + 10
     fb.fill(L.left, r, start_w, h, HIGHLIGHT)
     fb.text(L.left + 5, r + CTRL_TEXT, start, "small", UNLIT)

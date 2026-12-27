@@ -1561,7 +1561,9 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val shownRows: Int = minOf(maxOf(1, m.items.size), maxRows)
         val listH: Int = shownRows * rowH
         val panelH: Int = head + listH + foot
-        val top: Int = L.contentTop + maxOf(2, (L.contentH - panelH) / 2)
+        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
+        // the MENU button at the bottom-left, rather than floating centred in the content region.
+        val top: Int = maxOf(L.contentTop + 2, L.contentBottom - panelH)
         val inner: VFDPanelInner = VFDW.panelInner(c, top, w, title = hasTitle)
         val listTop: Int = inner.r
         val contentRows: Int = m.items.size * rowH

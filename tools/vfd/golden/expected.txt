@@ -1043,8 +1043,8 @@ ret	1011	group_top	0
 ret	1012	group_top	71
 ret	1013	group_top	72
 ret	1014	group_top	76
-ret	1015	group_top	471
-ret	1016	layout	241,524,38,503,3,237,235,15,40,40,44,58,68,72,474,488,471,468,396,13,46,3
+ret	1015	group_top	489
+ret	1016	layout	241,524,38,503,3,237,235,15,40,40,44,58,68,72,490,489,486,414,13,46,3
 ret	1017	x	3
 ret	1018	x	27
 ret	1019	x	62
@@ -1062,259 +1062,249 @@ ret	1030	split	10,22,36,22,62,22,88,22
 ret	1031	split	3,47,50,47,97,47,144,47,191,47
 ret	1032	split	3,-3,6,-3,9,-3,12,-3,15,-3,18,-3,21,2
 ret	1033	split	0,-1,5,0
-ret	1034	tab_cell	3,474,46,13
-ret	1035	tab_cell	50,474,46,13
-ret	1036	tab_cell	97,474,46,13
-ret	1037	tab_cell	144,474,46,13
-ret	1038	tab_cell	191,474,46,13
-ret	1039	tab_cell	3,488,46,13
-ret	1040	tab_cell	50,488,46,13
-ret	1041	tab_cell	97,488,46,13
-ret	1042	tab_cell	144,488,46,13
-ret	1043	tab_cell	191,488,46,13
-ret	1044	tab_label	SCAN
-ret	1045	tab_label	TX
-ret	1046	tab_label	WAND
-ret	1047	tab_label	AUTO
-ret	1048	tab_label	LINK
-ret	1049	tab_label	LOGS
-ret	1050	tab_label	IMAGINE
-ret	1051	tab_label	DIAG
-ret	1052	tab_label	LAB
-ret	1053	tab_label	SETUP
-ret	1054	tab_key	scan
-ret	1055	tab_key	scan
-ret	1056	tab_key	settings
-ret	1057	tab_key	settings
-ret	1058	tab_key	settings
-ret	1059	tab_key	lab
-ret	1060	tab_key	\N
-ret	1061	tab_key	\N
-ret	1062	tab_key	tx
+ret	1034	tab_label	SCAN
+ret	1035	tab_label	TX
+ret	1036	tab_label	WAND
+ret	1037	tab_label	AUTO
+ret	1038	tab_label	LINK
+ret	1039	tab_label	LOGS
+ret	1040	tab_label	IMAGINE
+ret	1041	tab_label	DIAG
+ret	1042	tab_label	LAB
+ret	1043	tab_label	SETUP
+ret	1044	tab_key	scan
+ret	1045	tab_key	scan
+ret	1046	tab_key	settings
+ret	1047	tab_key	settings
+ret	1048	tab_key	settings
+ret	1049	tab_key	lab
+ret	1050	tab_key	\N
+ret	1051	tab_key	\N
+ret	1052	tab_key	tx
 colors	0	
 cells	5e064095f3997d95	0
 end	helpers
 page	chrome	pro	AMBER
+ret	1054	frame	\N
+ret	1055	state	0,0,72,241,414,1
+ret	1056	end_frame	\N
+ret	1057	checkpoint	cd920a763217c201,2,910a8eaf02aeb829,0
+ret	1058	clear	\N
+ret	1059	frame	\N
+ret	1060	state	0,0,72,241,414,1
+ret	1061	end_frame	\N
+ret	1062	checkpoint	6936d742d2d7ac84,2,bdf4cdedfcd37d72,0
+ret	1063	clear	\N
 ret	1064	frame	\N
-ret	1065	state	0,0,72,241,396,1
+ret	1065	state	0,0,72,241,414,1
 ret	1066	end_frame	\N
-ret	1067	checkpoint	a562f2a545ab1b55,2,d004fc5241274441,0
+ret	1067	checkpoint	700ee2b36bd258ed,4,e62e2cc3895b30a7,0
 ret	1068	clear	\N
 ret	1069	frame	\N
-ret	1070	state	0,0,72,241,396,1
+ret	1070	state	0,0,72,241,414,1
 ret	1071	end_frame	\N
-ret	1072	checkpoint	87b7defa0f05009a,2,7fd7b88883d7904a,0
+ret	1072	checkpoint	2e8bedcc2b19c934,3,1cdb5eeb92f14601,0
 ret	1073	clear	\N
 ret	1074	frame	\N
-ret	1075	state	0,0,72,241,396,1
+ret	1075	state	0,0,72,241,414,1
 ret	1076	end_frame	\N
-ret	1077	checkpoint	23fa8cb99698d487,4,61550c7e54fc529f,0
+ret	1077	checkpoint	509a141b629aaec8,3,b939df907277b992,0
 ret	1078	clear	\N
 ret	1079	frame	\N
-ret	1080	state	0,0,72,241,396,1
+ret	1080	state	0,0,72,241,414,1
 ret	1081	end_frame	\N
-ret	1082	checkpoint	a72a1a1e01172e46,3,942b110bdbda31f5,0
+ret	1082	checkpoint	9234ced7fdcb539a,2,45f78ca35a85352b,0
 ret	1083	clear	\N
 ret	1084	frame	\N
-ret	1085	state	0,0,72,241,396,1
+ret	1085	state	-12,0,72,241,414,1
 ret	1086	end_frame	\N
-ret	1087	checkpoint	f5a4cedc35328d9e,3,54d82c1072237b4a,0
+ret	1087	checkpoint	3a4a004e12f7124e,3,66d0ac28be5212a0,0
 ret	1088	clear	\N
 ret	1089	frame	\N
-ret	1090	state	0,0,72,241,396,1
+ret	1090	state	0,0,72,241,414,1
 ret	1091	end_frame	\N
-ret	1092	checkpoint	c84f256c183db458,2,8d868b4341b7ebf3,0
+ret	1092	checkpoint	cf0ea0b151d36512,3,1dcf53e279633c04,0
 ret	1093	clear	\N
 ret	1094	frame	\N
-ret	1095	state	-12,0,72,241,396,1
+ret	1095	state	0,0,72,241,414,1
 ret	1096	end_frame	\N
-ret	1097	checkpoint	ba1013b4eb258aca,3,84bd706aa0b428e4,0
+ret	1097	checkpoint	a4fdf6a93e7a82d6,2,71f65e22634e8a57,0
 ret	1098	clear	\N
 ret	1099	frame	\N
-ret	1100	state	0,0,72,241,396,1
+ret	1100	state	0,0,72,241,414,1
 ret	1101	end_frame	\N
-ret	1102	checkpoint	fe1232350054f97a,3,134b430bfbacd0bc,0
+ret	1102	checkpoint	13b0513e10147ff3,2,416a2158205b17e5,0
 ret	1103	clear	\N
 ret	1104	frame	\N
-ret	1105	state	0,0,72,241,396,1
+ret	1105	state	0,0,72,241,414,1
 ret	1106	end_frame	\N
-ret	1107	checkpoint	2e3ce822019f79d0,2,0b677a2da931385f,0
+ret	1107	checkpoint	70ef2fa13260dc90,3,c4eac778b7fe0423,0
 ret	1108	clear	\N
 ret	1109	frame	\N
-ret	1110	state	0,0,72,241,396,1
-ret	1111	end_frame	\N
-ret	1112	checkpoint	d10ca9518d672b13,2,1ba32a01e8f5a28d,0
-ret	1113	clear	\N
-ret	1114	frame	\N
-ret	1115	state	0,0,72,241,396,1
-ret	1116	end_frame	\N
-ret	1117	checkpoint	85f0d249d7eac990,3,f9aba05f17fa59e7,0
-ret	1118	clear	\N
-ret	1119	frame	\N
-ret	1120	end_frame	\N
+ret	1110	end_frame	\N
 colors	0	
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	488	40	15	start
-hit	45	488	193	15	win:lab
-cells	9b498b69d7d171f9	2208
+hit	3	490	34	13	start
+hit	39	490	199	13	win:lab
+cells	b58528bf58c285f3	2146
 end	chrome
 page	chrome_red	pro	RED
+ret	1112	frame	\N
+ret	1113	state	0,0,72,241,414,1
+ret	1114	end_frame	\N
+ret	1115	checkpoint	700ee2b36bd258ed,4,e62e2cc3895b30a7,0
+ret	1116	clear	\N
+ret	1117	frame	\N
+ret	1118	state	0,0,72,241,414,1
+ret	1119	end_frame	\N
+ret	1120	checkpoint	96bedd9e9e628e11,3,1cdb5eeb92f14601,0
+ret	1121	clear	\N
 ret	1122	frame	\N
-ret	1123	state	0,0,72,241,396,1
+ret	1123	state	0,0,72,241,414,1
 ret	1124	end_frame	\N
-ret	1125	checkpoint	23fa8cb99698d487,4,61550c7e54fc529f,0
+ret	1125	checkpoint	d526d8fe34f2f908,3,e8ed4db96a782a28,0
 ret	1126	clear	\N
 ret	1127	frame	\N
-ret	1128	state	0,0,72,241,396,1
+ret	1128	state	0,0,72,241,414,1
 ret	1129	end_frame	\N
-ret	1130	checkpoint	af1d5d29863145ff,3,942b110bdbda31f5,0
+ret	1130	checkpoint	9234ced7fdcb539a,2,45f78ca35a85352b,0
 ret	1131	clear	\N
 ret	1132	frame	\N
-ret	1133	state	0,0,72,241,396,1
-ret	1134	end_frame	\N
-ret	1135	checkpoint	7a3193bf078ad7de,3,df1b937647ef3db4,0
-ret	1136	clear	\N
-ret	1137	frame	\N
-ret	1138	state	0,0,72,241,396,1
-ret	1139	end_frame	\N
-ret	1140	checkpoint	c84f256c183db458,2,8d868b4341b7ebf3,0
-ret	1141	clear	\N
-ret	1142	frame	\N
-ret	1143	end_frame	\N
+ret	1133	end_frame	\N
 colors	0	
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	488	40	15	start
-hit	45	488	193	15	win:lab
-cells	9b498b69d7d171f9	2208
+hit	3	490	34	13	start
+hit	39	490	199	13	win:lab
+cells	b58528bf58c285f3	2146
 end	chrome_red
 page	header_bits	pro	AMBER
-ret	1145	header	58
-ret	1146	checkpoint	6c608b6338246caf,0,cbf29ce484222325,0
-ret	1147	clear	\N
-ret	1148	header	58
-ret	1149	checkpoint	a1e71f45f1ef7f95,1,69e43cc766311f1f,0
-ret	1150	clear	\N
-ret	1151	header	58
-ret	1152	checkpoint	94fdf7c4ee7846ad,2,df2830ea965c58f4,0
-ret	1153	clear	\N
-ret	1154	header	58
-ret	1155	checkpoint	2c99ce12deeb4c4e,0,cbf29ce484222325,0
-ret	1156	clear	\N
-ret	1157	header	58
-ret	1158	checkpoint	7f91e92cda0520e0,1,2036fa08bc62beb5,0
-ret	1159	clear	\N
-ret	1160	telemetry	72
-ret	1161	checkpoint	36ba8f09e020d0c8,0,cbf29ce484222325,0
-ret	1162	clear	\N
-ret	1163	telemetry	72
-ret	1164	checkpoint	41d5ccd78ccd72d1,0,cbf29ce484222325,0
-ret	1165	clear	\N
-ret	1166	telemetry	72
-ret	1167	checkpoint	1fbf6925290da2a2,0,cbf29ce484222325,0
-ret	1168	clear	\N
-ret	1169	telemetry	72
-ret	1170	checkpoint	f0e30fab832b7abe,0,cbf29ce484222325,0
-ret	1171	clear	\N
-ret	1172	telemetry	72
-ret	1173	checkpoint	9ead84e4ea43e6a9,0,cbf29ce484222325,0
-ret	1174	clear	\N
-ret	1175	telemetry	72
-ret	1176	checkpoint	c15ff2fee39f5a14,0,cbf29ce484222325,0
-ret	1177	clear	\N
-ret	1178	telemetry	72
-ret	1179	checkpoint	ee2e4c613f9b1897,0,cbf29ce484222325,0
-ret	1180	clear	\N
-ret	1181	tab_bar	\N
-ret	1182	checkpoint	026a47a9e21d0662,2,d004fc5241274441,0
-ret	1183	clear	\N
-ret	1184	tab_bar	\N
-ret	1185	checkpoint	46dae5934ded4607,2,7fd7b88883d7904a,0
-ret	1186	clear	\N
-ret	1187	tab_bar	\N
-ret	1188	checkpoint	b11acecd81301271,2,41bf0c1932b39eec,0
-ret	1189	clear	\N
-ret	1190	tab_bar	\N
-ret	1191	checkpoint	79b510869698bb29,2,e55529020a519b8f,0
-ret	1192	clear	\N
-ret	1193	tab_bar	\N
-ret	1194	checkpoint	83a17aefc44d83ed,2,546aca54cbe37fb6,0
-ret	1195	clear	\N
-ret	1196	tab_bar	\N
-ret	1197	checkpoint	4b6f44c4d18c1301,2,8d868b4341b7ebf3,0
-ret	1198	clear	\N
-ret	1199	tab_bar	\N
-ret	1200	checkpoint	e73aa8c3ae8baed2,2,3af71e1bfaf56ca6,0
-ret	1201	clear	\N
+ret	1135	header	58
+ret	1136	checkpoint	6c608b6338246caf,0,cbf29ce484222325,0
+ret	1137	clear	\N
+ret	1138	header	58
+ret	1139	checkpoint	a1e71f45f1ef7f95,1,69e43cc766311f1f,0
+ret	1140	clear	\N
+ret	1141	header	58
+ret	1142	checkpoint	94fdf7c4ee7846ad,2,df2830ea965c58f4,0
+ret	1143	clear	\N
+ret	1144	header	58
+ret	1145	checkpoint	2c99ce12deeb4c4e,0,cbf29ce484222325,0
+ret	1146	clear	\N
+ret	1147	header	58
+ret	1148	checkpoint	7f91e92cda0520e0,1,2036fa08bc62beb5,0
+ret	1149	clear	\N
+ret	1150	telemetry	72
+ret	1151	checkpoint	36ba8f09e020d0c8,0,cbf29ce484222325,0
+ret	1152	clear	\N
+ret	1153	telemetry	72
+ret	1154	checkpoint	41d5ccd78ccd72d1,0,cbf29ce484222325,0
+ret	1155	clear	\N
+ret	1156	telemetry	72
+ret	1157	checkpoint	1fbf6925290da2a2,0,cbf29ce484222325,0
+ret	1158	clear	\N
+ret	1159	telemetry	72
+ret	1160	checkpoint	f0e30fab832b7abe,0,cbf29ce484222325,0
+ret	1161	clear	\N
+ret	1162	telemetry	72
+ret	1163	checkpoint	9ead84e4ea43e6a9,0,cbf29ce484222325,0
+ret	1164	clear	\N
+ret	1165	telemetry	72
+ret	1166	checkpoint	c15ff2fee39f5a14,0,cbf29ce484222325,0
+ret	1167	clear	\N
+ret	1168	telemetry	72
+ret	1169	checkpoint	ee2e4c613f9b1897,0,cbf29ce484222325,0
+ret	1170	clear	\N
+ret	1171	tab_bar	\N
+ret	1172	checkpoint	07dd351cd2d3c796,2,0c361254003a9411,0
+ret	1173	clear	\N
+ret	1174	tab_bar	\N
+ret	1175	checkpoint	f658992747e6b71d,2,b25ca9a707d8ffba,0
+ret	1176	clear	\N
+ret	1177	tab_bar	\N
+ret	1178	checkpoint	bbcdd5e7f1591bb7,2,d39ba216090f797c,0
+ret	1179	clear	\N
+ret	1180	tab_bar	\N
+ret	1181	checkpoint	1ff5421c49b9881b,2,a0af455d9c512a3f,0
+ret	1182	clear	\N
+ret	1183	tab_bar	\N
+ret	1184	checkpoint	564e3af47408caa3,2,7acec7b6d99bcae6,0
+ret	1185	clear	\N
+ret	1186	tab_bar	\N
+ret	1187	checkpoint	12864735a9ca90bf,2,5cf8c8aa37127d03,0
+ret	1188	clear	\N
+ret	1189	tab_bar	\N
+ret	1190	checkpoint	6774955cd65d3656,2,0d6c5e6db05968b6,0
+ret	1191	clear	\N
+ret	1192	tab_bar	\N
+ret	1193	checkpoint	410d6eafd8a3b7dc,2,a4e48e7d4c53a55f,0
+ret	1194	clear	\N
+ret	1195	tab_bar	\N
+ret	1196	checkpoint	4d984276446fa85f,2,262cc214978304af,0
+ret	1197	clear	\N
+ret	1198	tab_bar	\N
+ret	1199	checkpoint	a6937aa56c29cdb8,2,ed43ba28da8298bd,0
+ret	1200	clear	\N
+ret	1201	tab_bar	\N
 ret	1202	tab_bar	\N
-ret	1203	checkpoint	b1724f12ec35c764,2,81e6911b417e832f,0
+ret	1203	checkpoint	60dca10bac5e2a26,5,3994c19eaedf2a71,0
 ret	1204	clear	\N
 ret	1205	tab_bar	\N
-ret	1206	checkpoint	335ca520c37e9465,2,0b677a2da931385f,0
+ret	1206	checkpoint	8b28138d4e3d29fd,4,9124186d9738fd0f,0
 ret	1207	clear	\N
 ret	1208	tab_bar	\N
-ret	1209	checkpoint	bb951d4e11b3bab8,2,1ba32a01e8f5a28d,0
+ret	1209	checkpoint	9988acc15888cdcf,5,49d71463654603c1,0
 ret	1210	clear	\N
 ret	1211	tab_bar	\N
-ret	1212	tab_bar	\N
-ret	1213	checkpoint	219fcc334523ccca,5,62422f8623ebb393,0
-ret	1214	clear	\N
-ret	1215	tab_bar	\N
-ret	1216	checkpoint	b121bc57977ed987,4,acabea1dcd1f26ee,0
+ret	1212	checkpoint	2a3e873d3955d5e0,5,8f6f96583e986ac5,0
+ret	1213	clear	\N
+ret	1214	scrollbar	\N
+ret	1215	scrollbar	\N
+ret	1216	checkpoint	1b1c0771062487d2,0,cbf29ce484222325,0
 ret	1217	clear	\N
-ret	1218	tab_bar	\N
-ret	1219	checkpoint	57d1b6db12786a9d,5,42f0deeb995fa837,0
+ret	1218	scrollbar	\N
+ret	1219	checkpoint	231a4b0ca05e81c7,0,cbf29ce484222325,0
 ret	1220	clear	\N
-ret	1221	tab_bar	\N
-ret	1222	checkpoint	0671d4047119dab4,5,18d2864aedc7ee9b,0
+ret	1221	scrollbar	\N
+ret	1222	checkpoint	a88849a322006dc3,0,cbf29ce484222325,0
 ret	1223	clear	\N
 ret	1224	scrollbar	\N
-ret	1225	scrollbar	\N
-ret	1226	checkpoint	16b8966a1c13b068,0,cbf29ce484222325,0
-ret	1227	clear	\N
-ret	1228	scrollbar	\N
-ret	1229	checkpoint	ba18c9dd2bb41f4c,0,cbf29ce484222325,0
-ret	1230	clear	\N
-ret	1231	scrollbar	\N
-ret	1232	checkpoint	c7d519aa85612eb8,0,cbf29ce484222325,0
-ret	1233	clear	\N
-ret	1234	scrollbar	\N
-ret	1235	checkpoint	ea0284694560f9b8,0,cbf29ce484222325,0
-ret	1236	clear	\N
-ret	1237	scrollbar	\N
-ret	1238	checkpoint	ad3574613055cc0c,0,cbf29ce484222325,0
-ret	1239	clear	\N
-ret	1240	scrollbar	\N
-ret	1241	checkpoint	531004f5ac68b769,0,cbf29ce484222325,0
-ret	1242	clear	\N
-ret	1243	list_scrollbar	\N
-ret	1244	list_scrollbar	\N
-ret	1245	list_scrollbar	\N
-ret	1246	list_scrollbar	\N
-ret	1247	list_scrollbar	\N
-ret	1248	checkpoint	88143aab2fb9c908,0,cbf29ce484222325,0
+ret	1225	checkpoint	766f7c74cd797f1e,0,cbf29ce484222325,0
+ret	1226	clear	\N
+ret	1227	scrollbar	\N
+ret	1228	checkpoint	47a081ae4f3311c6,0,cbf29ce484222325,0
+ret	1229	clear	\N
+ret	1230	scrollbar	\N
+ret	1231	checkpoint	7eefef3b410853eb,0,cbf29ce484222325,0
+ret	1232	clear	\N
+ret	1233	list_scrollbar	\N
+ret	1234	list_scrollbar	\N
+ret	1235	list_scrollbar	\N
+ret	1236	list_scrollbar	\N
+ret	1237	list_scrollbar	\N
+ret	1238	checkpoint	88143aab2fb9c908,0,cbf29ce484222325,0
 colors	0	
 cells	88143aab2fb9c908	213
 end	header_bits
 page	alarms	pro	AMBER
-ret	1250	header	58
-ret	1251	alarm	63
-ret	1252	alarm	139
-ret	1253	alarm_text	62
-ret	1254	alarm_text	238
-ret	1255	alarm_text	3
-ret	1256	status_line	129
-ret	1257	status_line	140
-ret	1258	status_line	153
-ret	1259	kv	165
-ret	1260	kv	176
-ret	1261	meter	198
-ret	1262	button	213
-ret	1263	button	213
-ret	1264	button	213
-ret	1265	buttons	229
-ret	1266	packet_row	266
+ret	1240	header	58
+ret	1241	alarm	63
+ret	1242	alarm	139
+ret	1243	alarm_text	62
+ret	1244	alarm_text	238
+ret	1245	alarm_text	3
+ret	1246	status_line	129
+ret	1247	status_line	140
+ret	1248	status_line	153
+ret	1249	kv	165
+ret	1250	kv	176
+ret	1251	meter	198
+ret	1252	button	213
+ret	1253	button	213
+ret	1254	button	213
+ret	1255	buttons	229
+ret	1256	packet_row	266
 colors	0	
 hit	0	39	42	16	back
 hit	206	39	35	16	err
@@ -1329,23 +1319,23 @@ hit	3	230	235	35	packet:ERROR ROW
 cells	e023a85108e0dd87	7678
 end	alarms
 page	alarms	pro	RED
-ret	1268	header	58
-ret	1269	alarm	63
-ret	1270	alarm	139
-ret	1271	alarm_text	66
-ret	1272	alarm_text	238
-ret	1273	alarm_text	3
-ret	1274	status_line	129
-ret	1275	status_line	140
-ret	1276	status_line	153
-ret	1277	kv	165
-ret	1278	kv	176
-ret	1279	meter	198
-ret	1280	button	213
-ret	1281	button	213
-ret	1282	button	213
-ret	1283	buttons	229
-ret	1284	packet_row	266
+ret	1258	header	58
+ret	1259	alarm	63
+ret	1260	alarm	139
+ret	1261	alarm_text	66
+ret	1262	alarm_text	238
+ret	1263	alarm_text	3
+ret	1264	status_line	129
+ret	1265	status_line	140
+ret	1266	status_line	153
+ret	1267	kv	165
+ret	1268	kv	176
+ret	1269	meter	198
+ret	1270	button	213
+ret	1271	button	213
+ret	1272	button	213
+ret	1273	buttons	229
+ret	1274	packet_row	266
 colors	0	
 hit	0	39	42	16	back
 hit	204	39	37	16	err
@@ -1360,23 +1350,23 @@ hit	3	230	235	35	packet:ERROR ROW
 cells	0fba05a45c1ef1a7	14214
 end	alarms
 page	alarms	pro	#FF8800
-ret	1286	header	58
-ret	1287	alarm	63
-ret	1288	alarm	139
-ret	1289	alarm_text	66
-ret	1290	alarm_text	238
-ret	1291	alarm_text	3
-ret	1292	status_line	129
-ret	1293	status_line	140
-ret	1294	status_line	153
-ret	1295	kv	165
-ret	1296	kv	176
-ret	1297	meter	198
-ret	1298	button	213
-ret	1299	button	213
-ret	1300	button	213
-ret	1301	buttons	229
-ret	1302	packet_row	266
+ret	1276	header	58
+ret	1277	alarm	63
+ret	1278	alarm	139
+ret	1279	alarm_text	66
+ret	1280	alarm_text	238
+ret	1281	alarm_text	3
+ret	1282	status_line	129
+ret	1283	status_line	140
+ret	1284	status_line	153
+ret	1285	kv	165
+ret	1286	kv	176
+ret	1287	meter	198
+ret	1288	button	213
+ret	1289	button	213
+ret	1290	button	213
+ret	1291	buttons	229
+ret	1292	packet_row	266
 colors	0	
 hit	0	39	42	16	back
 hit	204	39	37	16	err
@@ -1391,23 +1381,23 @@ hit	3	230	235	35	packet:ERROR ROW
 cells	0fba05a45c1ef1a7	14214
 end	alarms
 page	alarms	pro	#808080
-ret	1304	header	58
-ret	1305	alarm	63
-ret	1306	alarm	139
-ret	1307	alarm_text	62
-ret	1308	alarm_text	238
-ret	1309	alarm_text	3
-ret	1310	status_line	129
-ret	1311	status_line	140
-ret	1312	status_line	153
-ret	1313	kv	165
-ret	1314	kv	176
-ret	1315	meter	198
-ret	1316	button	213
-ret	1317	button	213
-ret	1318	button	213
-ret	1319	buttons	229
-ret	1320	packet_row	266
+ret	1294	header	58
+ret	1295	alarm	63
+ret	1296	alarm	139
+ret	1297	alarm_text	62
+ret	1298	alarm_text	238
+ret	1299	alarm_text	3
+ret	1300	status_line	129
+ret	1301	status_line	140
+ret	1302	status_line	153
+ret	1303	kv	165
+ret	1304	kv	176
+ret	1305	meter	198
+ret	1306	button	213
+ret	1307	button	213
+ret	1308	button	213
+ret	1309	buttons	229
+ret	1310	packet_row	266
 colors	0	
 hit	0	39	42	16	back
 hit	206	39	35	16	err
@@ -1422,23 +1412,23 @@ hit	3	230	235	35	packet:ERROR ROW
 cells	e023a85108e0dd87	7678
 end	alarms
 page	alarms	pro	CYAN
-ret	1322	header	58
-ret	1323	alarm	63
-ret	1324	alarm	139
-ret	1325	alarm_text	62
-ret	1326	alarm_text	238
-ret	1327	alarm_text	3
-ret	1328	status_line	129
-ret	1329	status_line	140
-ret	1330	status_line	153
-ret	1331	kv	165
-ret	1332	kv	176
-ret	1333	meter	198
-ret	1334	button	213
-ret	1335	button	213
-ret	1336	button	213
-ret	1337	buttons	229
-ret	1338	packet_row	266
+ret	1312	header	58
+ret	1313	alarm	63
+ret	1314	alarm	139
+ret	1315	alarm_text	62
+ret	1316	alarm_text	238
+ret	1317	alarm_text	3
+ret	1318	status_line	129
+ret	1319	status_line	140
+ret	1320	status_line	153
+ret	1321	kv	165
+ret	1322	kv	176
+ret	1323	meter	198
+ret	1324	button	213
+ret	1325	button	213
+ret	1326	button	213
+ret	1327	buttons	229
+ret	1328	packet_row	266
 colors	0	
 hit	0	39	42	16	back
 hit	206	39	35	16	err
@@ -1453,147 +1443,147 @@ hit	3	230	235	35	packet:ERROR ROW
 cells	e023a85108e0dd87	7678
 end	alarms
 page	widgets_text	pro	AMBER
-ret	1340	section	85
-ret	1341	section	111
-ret	1342	section	131
-ret	1343	section	151
-ret	1344	section	171
-ret	1345	section	191
-ret	1346	section	211
-ret	1347	section	95
-ret	1348	checkpoint	6321225323eb83a3,5,08313dde6ded939f,0
-ret	1349	clear	\N
-ret	1350	label	82
-ret	1351	label	105
-ret	1352	label	122
-ret	1353	label	145
-ret	1354	text_block	187
-ret	1355	text_block	226
-ret	1356	text_block	242
-ret	1357	text_block	242
-ret	1358	status_line	263
-ret	1359	status_line	274
-ret	1360	status_line	285
-ret	1361	status_line	298
-ret	1362	status_line	312
-ret	1363	status_line	326
-ret	1364	status_line	340
-ret	1365	status_line	354
-ret	1366	checkpoint	e7cf4b4c61055454,2,005d34d9d52cb34e,0
-ret	1367	clear	\N
-ret	1368	kv	83
-ret	1369	kv	94
-ret	1370	kv	105
-ret	1371	kv	116
-ret	1372	kv	127
-ret	1373	kv	138
-ret	1374	kv	149
-ret	1375	kv	160
-ret	1376	hero	109
-ret	1377	hero	195
-ret	1378	hero	242
-ret	1379	divider	255
-ret	1380	divider	259
-ret	1381	panel_inner	7,82,227
-ret	1382	panel_inner	7,76,227
-ret	1383	panel	304
-ret	1384	panel	339
-ret	1385	panel	374
-ret	1386	panel	389
-ret	1387	checkpoint	635073a96671f680,0,cbf29ce484222325,0
+ret	1330	section	85
+ret	1331	section	111
+ret	1332	section	131
+ret	1333	section	151
+ret	1334	section	171
+ret	1335	section	191
+ret	1336	section	211
+ret	1337	section	95
+ret	1338	checkpoint	6321225323eb83a3,5,08313dde6ded939f,0
+ret	1339	clear	\N
+ret	1340	label	82
+ret	1341	label	105
+ret	1342	label	122
+ret	1343	label	145
+ret	1344	text_block	187
+ret	1345	text_block	226
+ret	1346	text_block	242
+ret	1347	text_block	242
+ret	1348	status_line	263
+ret	1349	status_line	274
+ret	1350	status_line	285
+ret	1351	status_line	298
+ret	1352	status_line	312
+ret	1353	status_line	326
+ret	1354	status_line	340
+ret	1355	status_line	354
+ret	1356	checkpoint	e7cf4b4c61055454,2,005d34d9d52cb34e,0
+ret	1357	clear	\N
+ret	1358	kv	83
+ret	1359	kv	94
+ret	1360	kv	105
+ret	1361	kv	116
+ret	1362	kv	127
+ret	1363	kv	138
+ret	1364	kv	149
+ret	1365	kv	160
+ret	1366	hero	109
+ret	1367	hero	195
+ret	1368	hero	242
+ret	1369	divider	255
+ret	1370	divider	259
+ret	1371	panel_inner	7,82,227
+ret	1372	panel_inner	7,76,227
+ret	1373	panel	304
+ret	1374	panel	339
+ret	1375	panel	374
+ret	1376	panel	389
+ret	1377	checkpoint	635073a96671f680,0,cbf29ce484222325,0
 colors	0	
 cells	635073a96671f680	4492
 end	widgets_text
 page	widgets_text_red	pro	RED
-ret	1389	section	85
-ret	1390	section	111
-ret	1391	section	131
-ret	1392	section	151
-ret	1393	section	171
-ret	1394	section	191
-ret	1395	section	211
-ret	1396	section	95
-ret	1397	checkpoint	6321225323eb83a3,5,08313dde6ded939f,0
-ret	1398	clear	\N
-ret	1399	label	82
-ret	1400	label	105
-ret	1401	label	122
-ret	1402	label	145
-ret	1403	text_block	187
-ret	1404	text_block	226
-ret	1405	text_block	242
-ret	1406	text_block	242
-ret	1407	status_line	263
-ret	1408	status_line	274
-ret	1409	status_line	285
-ret	1410	status_line	298
-ret	1411	status_line	312
-ret	1412	status_line	326
-ret	1413	status_line	340
-ret	1414	status_line	354
-ret	1415	checkpoint	e7cf4b4c61055454,2,005d34d9d52cb34e,0
-ret	1416	clear	\N
-ret	1417	kv	83
-ret	1418	kv	94
-ret	1419	kv	105
-ret	1420	kv	116
-ret	1421	kv	127
-ret	1422	kv	138
-ret	1423	kv	149
-ret	1424	kv	160
-ret	1425	hero	109
-ret	1426	hero	195
-ret	1427	hero	242
-ret	1428	divider	255
-ret	1429	divider	259
-ret	1430	panel_inner	7,82,227
-ret	1431	panel_inner	7,76,227
-ret	1432	panel	304
-ret	1433	panel	339
-ret	1434	panel	374
-ret	1435	panel	389
-ret	1436	checkpoint	635073a96671f680,0,cbf29ce484222325,0
+ret	1379	section	85
+ret	1380	section	111
+ret	1381	section	131
+ret	1382	section	151
+ret	1383	section	171
+ret	1384	section	191
+ret	1385	section	211
+ret	1386	section	95
+ret	1387	checkpoint	6321225323eb83a3,5,08313dde6ded939f,0
+ret	1388	clear	\N
+ret	1389	label	82
+ret	1390	label	105
+ret	1391	label	122
+ret	1392	label	145
+ret	1393	text_block	187
+ret	1394	text_block	226
+ret	1395	text_block	242
+ret	1396	text_block	242
+ret	1397	status_line	263
+ret	1398	status_line	274
+ret	1399	status_line	285
+ret	1400	status_line	298
+ret	1401	status_line	312
+ret	1402	status_line	326
+ret	1403	status_line	340
+ret	1404	status_line	354
+ret	1405	checkpoint	e7cf4b4c61055454,2,005d34d9d52cb34e,0
+ret	1406	clear	\N
+ret	1407	kv	83
+ret	1408	kv	94
+ret	1409	kv	105
+ret	1410	kv	116
+ret	1411	kv	127
+ret	1412	kv	138
+ret	1413	kv	149
+ret	1414	kv	160
+ret	1415	hero	109
+ret	1416	hero	195
+ret	1417	hero	242
+ret	1418	divider	255
+ret	1419	divider	259
+ret	1420	panel_inner	7,82,227
+ret	1421	panel_inner	7,76,227
+ret	1422	panel	304
+ret	1423	panel	339
+ret	1424	panel	374
+ret	1425	panel	389
+ret	1426	checkpoint	635073a96671f680,0,cbf29ce484222325,0
 colors	0	
 cells	635073a96671f680	4492
 end	widgets_text_red
 page	controls	pro	AMBER
-ret	1438	toggle	87
-ret	1439	toggle	102
-ret	1440	toggle	117
-ret	1441	toggle	132
-ret	1442	toggle	147
-ret	1443	toggle	162
-ret	1444	stepper	179
-ret	1445	stepper	194
-ret	1446	stepper	209
-ret	1447	stepper	224
-ret	1448	stepper	239
-ret	1449	button	256
-ret	1450	button	256
-ret	1451	button	256
-ret	1452	button	271
-ret	1453	button	286
-ret	1454	button	301
-ret	1455	buttons	318
-ret	1456	buttons	333
-ret	1457	buttons	348
-ret	1458	buttons	348
-ret	1459	buttons	363
-ret	1460	checkpoint	cfedcda223a3010e,23,afc432519bf5f6b6,0
-ret	1461	clear	\N
-ret	1462	options	97
-ret	1463	options	132
-ret	1464	options	162
-ret	1465	options	190
-ret	1466	options	217
-ret	1467	options	260
-ret	1468	options	307
-ret	1469	options	340
-ret	1470	options	357
-ret	1471	options	387
-ret	1472	options	415
-ret	1473	options	427
-ret	1474	checkpoint	f22fb8eba71a6809,37,8800f24e7d5799da,0
+ret	1428	toggle	87
+ret	1429	toggle	102
+ret	1430	toggle	117
+ret	1431	toggle	132
+ret	1432	toggle	147
+ret	1433	toggle	162
+ret	1434	stepper	179
+ret	1435	stepper	194
+ret	1436	stepper	209
+ret	1437	stepper	224
+ret	1438	stepper	239
+ret	1439	button	256
+ret	1440	button	256
+ret	1441	button	256
+ret	1442	button	271
+ret	1443	button	286
+ret	1444	button	301
+ret	1445	buttons	318
+ret	1446	buttons	333
+ret	1447	buttons	348
+ret	1448	buttons	348
+ret	1449	buttons	363
+ret	1450	checkpoint	cfedcda223a3010e,23,afc432519bf5f6b6,0
+ret	1451	clear	\N
+ret	1452	options	97
+ret	1453	options	132
+ret	1454	options	162
+ret	1455	options	190
+ret	1456	options	217
+ret	1457	options	260
+ret	1458	options	307
+ret	1459	options	340
+ret	1460	options	357
+ret	1461	options	387
+ret	1462	options	415
+ret	1463	options	427
+ret	1464	checkpoint	f22fb8eba71a6809,37,8800f24e7d5799da,0
 colors	0	
 hit	1	81	63	15	option:THEME:STANDARD
 hit	64	81	33	15	option:THEME:VFD
@@ -1635,36 +1625,36 @@ hit	120	411	120	15	option::MS
 cells	f22fb8eba71a6809	6902
 end	controls
 page	sliders	pro	AMBER
-ret	1476	slider	97
-ret	1477	slider	155
-ret	1478	slider	180
-ret	1479	slider	210
-ret	1480	slider	254
-ret	1481	slider	280
-ret	1482	meter	304
-ret	1483	meter	326
-ret	1484	meter	348
-ret	1485	interval_slider	372
-ret	1486	interval_slider	397
-ret	1487	interval_slider	422
-ret	1488	interval_slider	93
-ret	1489	checkpoint	e9681f789b8df4f6,16,11c22a70f5b45e17,0
-ret	1490	clear	\N
-ret	1491	field	98
-ret	1492	field	131
-ret	1493	field	148
-ret	1494	field	168
-ret	1495	field	188
-ret	1496	field	221
-ret	1497	field	251
-ret	1498	menu_button	79
-ret	1499	menu_button	159
-ret	1500	menu_button	199
-ret	1501	step_button	\N
-ret	1502	step_button	\N
-ret	1503	step_button	\N
-ret	1504	step_button	\N
-ret	1505	checkpoint	0e889c8a1012d509,11,f1705d6fb80aa7c6,0
+ret	1466	slider	97
+ret	1467	slider	155
+ret	1468	slider	180
+ret	1469	slider	210
+ret	1470	slider	254
+ret	1471	slider	280
+ret	1472	meter	304
+ret	1473	meter	326
+ret	1474	meter	348
+ret	1475	interval_slider	372
+ret	1476	interval_slider	397
+ret	1477	interval_slider	422
+ret	1478	interval_slider	93
+ret	1479	checkpoint	e9681f789b8df4f6,16,11c22a70f5b45e17,0
+ret	1480	clear	\N
+ret	1481	field	98
+ret	1482	field	131
+ret	1483	field	148
+ret	1484	field	168
+ret	1485	field	188
+ret	1486	field	221
+ret	1487	field	251
+ret	1488	menu_button	79
+ret	1489	menu_button	159
+ret	1490	menu_button	199
+ret	1491	step_button	\N
+ret	1492	step_button	\N
+ret	1493	step_button	\N
+ret	1494	step_button	\N
+ret	1495	checkpoint	0e889c8a1012d509,11,f1705d6fb80aa7c6,0
 colors	0	
 hit	3	82	235	15	field:RULE NAME
 hit	3	115	235	15	field:ANDROID IP (HOTSPOT GATEWAY)
@@ -1680,133 +1670,133 @@ hit	22	271	15	15	step:+
 cells	0e889c8a1012d509	5364
 end	sliders
 page	packets	pro	AMBER
-ret	1507	packet_row	108
-ret	1508	packet_row	137
-ret	1509	packet_row	188
-ret	1510	packet_row	217
-ret	1511	packet_row	246
-ret	1512	packet_row	297
-ret	1513	packet_row	348
-ret	1514	checkpoint	bb3fad29aab145d9,7,66ca2761509e3379,0
-ret	1515	clear	\N
-ret	1516	chart	124
-ret	1517	chart	164
-ret	1518	chart	217
-ret	1519	chart	261
-ret	1520	badge	22
-ret	1521	badge	43
-ret	1522	badge	118
-ret	1523	tag_box	28
-ret	1524	tag_box	43
-ret	1525	tag_box	76
-ret	1526	chevron	\N
-ret	1527	chevron	\N
-ret	1528	chevron_up	\N
-ret	1529	checkpoint	2b77f24062e6fb69,0,cbf29ce484222325,0
+ret	1497	packet_row	108
+ret	1498	packet_row	137
+ret	1499	packet_row	188
+ret	1500	packet_row	217
+ret	1501	packet_row	246
+ret	1502	packet_row	297
+ret	1503	packet_row	348
+ret	1504	checkpoint	bb3fad29aab145d9,7,66ca2761509e3379,0
+ret	1505	clear	\N
+ret	1506	chart	124
+ret	1507	chart	164
+ret	1508	chart	217
+ret	1509	chart	261
+ret	1510	badge	22
+ret	1511	badge	43
+ret	1512	badge	118
+ret	1513	tag_box	28
+ret	1514	tag_box	43
+ret	1515	tag_box	76
+ret	1516	chevron	\N
+ret	1517	chevron	\N
+ret	1518	chevron_up	\N
+ret	1519	checkpoint	2b77f24062e6fb69,0,cbf29ce484222325,0
 colors	0	
 cells	2b77f24062e6fb69	4011
 end	packets
 page	scrolled_0	pro	AMBER
-ret	1531	frame	\N
-ret	1532	state	0,0,72,241,396,1
-ret	1533	toggle	87
-ret	1534	toggle	83
-ret	1535	button	89
-ret	1536	button	90
-ret	1537	section	114
-ret	1538	toggle	470
-ret	1539	stepper	478
-ret	1540	tap	\N
-ret	1541	wtap	\N
-ret	1542	wtap	\N
-ret	1543	wtap	\N
-ret	1544	wtap	\N
-ret	1545	wtap	\N
-ret	1546	wtap	\N
-ret	1547	wtap	\N
-ret	1548	end_frame	\N
-ret	1549	state	0,0,0,241,524,0
-ret	1550	scrollbar	\N
+ret	1521	frame	\N
+ret	1522	state	0,0,72,241,414,1
+ret	1523	toggle	87
+ret	1524	toggle	83
+ret	1525	button	89
+ret	1526	button	90
+ret	1527	section	114
+ret	1528	toggle	488
+ret	1529	stepper	496
+ret	1530	tap	\N
+ret	1531	wtap	\N
+ret	1532	wtap	\N
+ret	1533	wtap	\N
+ret	1534	wtap	\N
+ret	1535	wtap	\N
+ret	1536	wtap	\N
+ret	1537	wtap	\N
+ret	1538	end_frame	\N
+ret	1539	state	0,0,0,241,524,0
+ret	1540	scrollbar	\N
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	3	72	235	15	toggle:FIRST ROW AT THE TOP
 hit	3	72	235	10	toggle:CROSSING THE TOP EDGE
 hit	3	73	60	15	button:TOP BTN
 hit	73	74	60	15	button:NEAR TOP
 hit	3	98	235	15	section:SECTION
-hit	3	453	235	15	toggle:LAST ROW AT THE BOTTOM
-hit	200	462	15	6	stepper:CROSSING THE BOTTOM:-
-hit	224	462	15	6	stepper:CROSSING THE BOTTOM:+
+hit	3	471	235	15	toggle:LAST ROW AT THE BOTTOM
+hit	200	480	15	6	stepper:CROSSING THE BOTTOM:-
+hit	224	480	15	6	stepper:CROSSING THE BOTTOM:+
 hit	3	172	20	5	short direct tap
 hit	33	167	20	15	short padded tap
 hit	63	72	20	15	padded at top
-hit	93	453	20	15	padded at bottom
+hit	93	471	20	15	padded at bottom
 hit	183	105	20	40	tall min
-cells	471a6f4476f459d4	5067
+cells	180ccc9198aded63	5022
 end	scrolled_0
 page	scrolled_37	pro	AMBER
-ret	1552	frame	\N
-ret	1553	state	-37,0,72,241,396,1
-ret	1554	toggle	87
-ret	1555	toggle	120
-ret	1556	button	126
-ret	1557	button	127
-ret	1558	section	151
-ret	1559	toggle	507
-ret	1560	stepper	515
-ret	1561	tap	\N
-ret	1562	wtap	\N
-ret	1563	wtap	\N
-ret	1564	wtap	\N
-ret	1565	wtap	\N
-ret	1566	wtap	\N
-ret	1567	wtap	\N
-ret	1568	wtap	\N
-ret	1569	end_frame	\N
-ret	1570	state	0,0,0,241,524,0
-ret	1571	scrollbar	\N
+ret	1542	frame	\N
+ret	1543	state	-37,0,72,241,414,1
+ret	1544	toggle	87
+ret	1545	toggle	120
+ret	1546	button	126
+ret	1547	button	127
+ret	1548	section	151
+ret	1549	toggle	525
+ret	1550	stepper	533
+ret	1551	tap	\N
+ret	1552	wtap	\N
+ret	1553	wtap	\N
+ret	1554	wtap	\N
+ret	1555	wtap	\N
+ret	1556	wtap	\N
+ret	1557	wtap	\N
+ret	1558	wtap	\N
+ret	1559	end_frame	\N
+ret	1560	state	0,0,0,241,524,0
+ret	1561	scrollbar	\N
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	3	72	235	10	toggle:CROSSING THE TOP EDGE
 hit	3	73	60	15	button:TOP BTN
 hit	73	74	60	15	button:NEAR TOP
 hit	3	98	235	15	section:SECTION
-hit	3	453	235	15	toggle:LAST ROW AT THE BOTTOM
-hit	200	462	15	6	stepper:CROSSING THE BOTTOM:-
-hit	224	462	15	6	stepper:CROSSING THE BOTTOM:+
+hit	3	471	235	15	toggle:LAST ROW AT THE BOTTOM
+hit	200	480	15	6	stepper:CROSSING THE BOTTOM:-
+hit	224	480	15	6	stepper:CROSSING THE BOTTOM:+
 hit	3	172	20	5	short direct tap
 hit	33	167	20	15	short padded tap
 hit	63	72	20	15	padded at top
-hit	93	453	20	15	padded at bottom
+hit	93	471	20	15	padded at bottom
 hit	183	105	20	40	tall min
-cells	cd6121f826f5fb26	4687
+cells	ecc93fb3e830be01	4642
 end	scrolled_37
 page	window	pro	AMBER
-ret	1632	window_end	108,445
-ret	1692	window_end	104,441
-ret	1752	window_end	103,440
-ret	1812	window_end	102,439
-ret	1870	window_end	102,438
-ret	1928	window_end	110,447
-ret	1933	window_end	105,445
-ret	1935	window_end	102,448
-ret	1938	window_end	448,448
-ret	1942	window_end	105,445
-ret	1943	push_clip	\N
-ret	2005	window_end	107,444
-ret	2006	pop_clip	\N
-ret	2007	text	171
-ret	2008	checkpoint	168c485c6e501780,0,cbf29ce484222325,0
+ret	1624	window_end	108,458
+ret	1686	window_end	104,466
+ret	1748	window_end	103,466
+ret	1810	window_end	102,465
+ret	1870	window_end	102,464
+ret	1932	window_end	110,460
+ret	1937	window_end	105,463
+ret	1939	window_end	102,466
+ret	1942	window_end	466,466
+ret	1946	window_end	105,463
+ret	1947	push_clip	\N
+ret	2009	window_end	107,457
+ret	2010	pop_clip	\N
+ret	2011	text	171
+ret	2012	checkpoint	168c485c6e501780,0,cbf29ce484222325,0
 colors	0	
 cells	168c485c6e501780	311
 end	window
 page	screen_settings_0	pro	AMBER
-ret	2047	screen_end	695
+ret	2051	screen_end	695
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	1	97	63	15	option:THEME:STANDARD
 hit	64	97	33	15	option:THEME:VFD
 hit	1	135	45	15	option:BASE COLOUR:AMBER
@@ -1825,13 +1815,14 @@ hit	3	256	235	15	toggle:SETTING TOGGLE 5
 hit	2	284	15	15	slider:BURST MS:-
 hit	224	284	15	15	slider:BURST MS:+
 hit	18	284	205	15	slider:BURST MS:bar
-cells	e50b934bf42fc9a0	12362
+hit	3	475	235	11	section:ABOUT
+cells	33947835335d1c60	12414
 end	screen_settings_0
 page	screen_settings_45	pro	AMBER
-ret	2086	screen_end	695
+ret	2090	screen_end	695
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	1	90	45	15	option:BASE COLOUR:AMBER
 hit	46	90	45	15	option:BASE COLOUR:GREEN
 hit	91	90	39	15	option:BASE COLOUR:CYAN
@@ -1849,13 +1840,14 @@ hit	2	239	15	15	slider:BURST MS:-
 hit	224	239	15	15	slider:BURST MS:+
 hit	18	239	205	15	slider:BURST MS:bar
 hit	3	430	235	15	section:ABOUT
-cells	d4385db8c6f6b0a3	12127
+hit	3	466	235	15	button:BUTTON 0
+cells	fb7b9288d3cda4f1	12685
 end	screen_settings_45
 page	screen_settings_120	pro	AMBER
-ret	2125	screen_end	695
+ret	2129	screen_end	695
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	3	76	235	15	toggle:SETTING TOGGLE 1
 hit	3	91	235	15	toggle:SETTING TOGGLE 2
 hit	3	106	235	15	toggle:SETTING TOGGLE 3
@@ -1870,13 +1862,13 @@ hit	3	406	235	15	button:BUTTON 1
 hit	3	421	235	15	button:BUTTON 2
 hit	3	436	235	15	button:BUTTON 3
 hit	3	451	235	15	button:BUTTON 4
-cells	66d7d5cccac49064	15831
+cells	59a91c665b9d79e2	16389
 end	screen_settings_120
 page	screen_settings_400	pro	AMBER
-ret	2164	screen_end	695
+ret	2168	screen_end	695
 colors	0	
-hit	3	488	40	15	start
-hit	45	488	193	15	win:settings
+hit	3	490	34	13	start
+hit	39	490	199	13	win:settings
 hit	3	75	235	15	section:ABOUT
 hit	3	111	235	15	button:BUTTON 0
 hit	3	126	235	15	button:BUTTON 1
@@ -1889,15 +1881,15 @@ hit	3	231	235	15	button:BUTTON 8
 hit	3	246	235	15	button:BUTTON 9
 hit	3	261	235	15	button:BUTTON 10
 hit	3	276	235	15	button:BUTTON 11
-cells	f43657b50d9893ee	12972
+cells	ab93c73fe2434bd5	12931
 end	screen_settings_400
 page	screen_logs_0	pro	AMBER
-ret	2185	screen_end	599
+ret	2189	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	488	40	15	start
-hit	45	488	193	15	win:logs
+hit	3	490	34	13	start
+hit	39	490	199	13	win:logs
 hit	3	83	235	35	packet:LOG ROW 0
 hit	3	119	235	35	packet:LOG ROW 1
 hit	3	155	235	35	packet:LOG ROW 2
@@ -1908,16 +1900,16 @@ hit	3	299	235	35	packet:LOG ROW 6
 hit	3	335	235	35	packet:LOG ROW 7
 hit	3	371	235	35	packet:LOG ROW 8
 hit	3	407	235	35	packet:LOG ROW 9
-hit	3	443	235	25	packet:LOG ROW 10
-cells	1586b0b90538847a	13571
+hit	3	443	235	35	packet:LOG ROW 10
+cells	3fa9dc313278b9da	13677
 end	screen_logs_0
 page	screen_logs_60	pro	RED
-ret	2206	screen_end	599
+ret	2210	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	488	40	15	start
-hit	45	488	193	15	win:logs
+hit	3	490	34	13	start
+hit	39	490	199	13	win:logs
 hit	3	72	235	22	packet:LOG ROW 1
 hit	3	95	235	35	packet:LOG ROW 2
 hit	3	131	235	35	packet:LOG ROW 3
@@ -1929,16 +1921,16 @@ hit	3	311	235	35	packet:LOG ROW 8
 hit	3	347	235	35	packet:LOG ROW 9
 hit	3	383	235	35	packet:LOG ROW 10
 hit	3	419	235	35	packet:LOG ROW 11
-hit	3	455	235	13	packet:LOG ROW 12
-cells	fbc470d96e7adfca	13752
+hit	3	455	235	25	packet:LOG ROW 12
+cells	c6d25a83f1668ccb	14161
 end	screen_logs_60
 page	screen_logs_213	pro	AMBER
-ret	2227	screen_end	599
+ret	2231	screen_end	599
 colors	2	#0080FF,#FF4000
 hit	0	39	42	16	back
 hit	194	39	47	16	refresh
-hit	3	488	40	15	start
-hit	45	488	193	15	win:logs
+hit	3	490	34	13	start
+hit	39	490	199	13	win:logs
 hit	3	72	235	13	packet:LOG ROW 5
 hit	3	86	235	35	packet:LOG ROW 6
 hit	3	122	235	35	packet:LOG ROW 7
@@ -1948,26 +1940,22 @@ hit	3	230	235	35	packet:LOG ROW 10
 hit	3	266	235	35	packet:LOG ROW 11
 hit	3	302	235	35	packet:LOG ROW 12
 hit	3	338	235	35	packet:LOG ROW 13
-cells	0979b15c457784b8	10874
+cells	6f4ea92cf132c4b5	10835
 end	screen_logs_213
 page	primitives	x2	AMBER
-ret	2229	state	0,0,0,207,448,0
-ret	2230	fill	\N
-ret	2231	fill	\N
-ret	2232	fill	\N
-ret	2233	fill	\N
+ret	2233	state	0,0,0,207,448,0
 ret	2234	fill	\N
 ret	2235	fill	\N
 ret	2236	fill	\N
 ret	2237	fill	\N
-ret	2238	set	\N
-ret	2239	set	\N
-ret	2240	set	\N
-ret	2241	set	\N
-ret	2242	hline	\N
-ret	2243	vline	\N
-ret	2244	hline	\N
-ret	2245	vline	\N
+ret	2238	fill	\N
+ret	2239	fill	\N
+ret	2240	fill	\N
+ret	2241	fill	\N
+ret	2242	set	\N
+ret	2243	set	\N
+ret	2244	set	\N
+ret	2245	set	\N
 ret	2246	hline	\N
 ret	2247	vline	\N
 ret	2248	hline	\N
@@ -1975,22 +1963,22 @@ ret	2249	vline	\N
 ret	2250	hline	\N
 ret	2251	vline	\N
 ret	2252	hline	\N
-ret	2253	hline	\N
-ret	2254	vline	\N
-ret	2255	hline	\N
+ret	2253	vline	\N
+ret	2254	hline	\N
+ret	2255	vline	\N
 ret	2256	hline	\N
-ret	2257	box	\N
-ret	2258	box	\N
-ret	2259	box	\N
-ret	2260	box	\N
+ret	2257	hline	\N
+ret	2258	vline	\N
+ret	2259	hline	\N
+ret	2260	hline	\N
 ret	2261	box	\N
 ret	2262	box	\N
 ret	2263	box	\N
 ret	2264	box	\N
-ret	2265	set	\N
-ret	2266	set	\N
-ret	2267	set	\N
-ret	2268	set	\N
+ret	2265	box	\N
+ret	2266	box	\N
+ret	2267	box	\N
+ret	2268	box	\N
 ret	2269	set	\N
 ret	2270	set	\N
 ret	2271	set	\N
@@ -2019,268 +2007,272 @@ ret	2293	set	\N
 ret	2294	set	\N
 ret	2295	set	\N
 ret	2296	set	\N
-ret	2297	get	1
-ret	2298	get	1
-ret	2299	get	0
-ret	2300	get	0
-ret	2301	get	0
-ret	2302	get	0
-ret	2303	get	3
-ret	2304	get	2
-ret	2305	get	2
+ret	2297	set	\N
+ret	2298	set	\N
+ret	2299	set	\N
+ret	2300	set	\N
+ret	2301	get	1
+ret	2302	get	1
+ret	2303	get	0
+ret	2304	get	0
+ret	2305	get	0
 ret	2306	get	0
-ret	2307	get	1
-ret	2308	checkpoint	387a410d69b3489d,0,cbf29ce484222325,0
-ret	2309	clear	\N
-ret	2310	checkpoint	9ccf72735ee5d065,0,cbf29ce484222325,0
-ret	2311	clear	\N
-ret	2312	fill	\N
-ret	2313	tap	\N
-ret	2314	clear	\N
-ret	2315	fill	\N
-ret	2316	checkpoint	11d044560044ab7c,0,cbf29ce484222325,0
+ret	2307	get	3
+ret	2308	get	2
+ret	2309	get	2
+ret	2310	get	0
+ret	2311	get	1
+ret	2312	checkpoint	387a410d69b3489d,0,cbf29ce484222325,0
+ret	2313	clear	\N
+ret	2314	checkpoint	9ccf72735ee5d065,0,cbf29ce484222325,0
+ret	2315	clear	\N
+ret	2316	fill	\N
+ret	2317	tap	\N
+ret	2318	clear	\N
+ret	2319	fill	\N
+ret	2320	checkpoint	11d044560044ab7c,0,cbf29ce484222325,0
 colors	0	
 cells	11d044560044ab7c	9
 end	primitives
 page	text	x2	AMBER
-ret	2318	text	129
-ret	2319	text	141
-ret	2320	text	153
-ret	2321	text	135
-ret	2322	text	147
-ret	2323	text	94
-ret	2324	text	339
-ret	2325	text	81
-ret	2326	text	99
-ret	2327	text	3
-ret	2328	text_right	127
-ret	2329	text_right	135
-ret	2330	text_right	204
-ret	2331	text_fit	63
-ret	2332	text_fit	39
-ret	2333	text_fit	15
-ret	2334	text_fit	9
-ret	2335	text_fit	9
-ret	2336	text_fit	3
-ret	2337	text_fit	3
-ret	2338	text_fit	3
-ret	2339	text_fit	33
+ret	2322	text	129
+ret	2323	text	141
+ret	2324	text	153
+ret	2325	text	135
+ret	2326	text	147
+ret	2327	text	94
+ret	2328	text	339
+ret	2329	text	81
+ret	2330	text	99
+ret	2331	text	3
+ret	2332	text_right	127
+ret	2333	text_right	135
+ret	2334	text_right	204
+ret	2335	text_fit	63
+ret	2336	text_fit	39
+ret	2337	text_fit	15
+ret	2338	text_fit	9
+ret	2339	text_fit	9
 ret	2340	text_fit	3
-ret	2341	text_fit	51
-ret	2342	text_fit	51
-ret	2343	text_fit	39
-ret	2344	text_fit	99
-ret	2345	text_fit	75
-ret	2346	text_fit	33
-ret	2347	text_fit	27
-ret	2348	checkpoint	6bfd9885fa4ebfdf,0,cbf29ce484222325,0
-ret	2349	clear	\N
-ret	2350	paragraph	92
-ret	2351	paragraph	140
-ret	2352	paragraph	210
-ret	2353	paragraph	291
-ret	2354	paragraph	372
-ret	2355	paragraph	420
-ret	2356	paragraph	710
-ret	2357	paragraph	566
-ret	2358	paragraph	566
-ret	2359	paragraph	566
-ret	2360	checkpoint	6adce16ab207881b,0,cbf29ce484222325,0
-ret	2361	clear	\N
-ret	2362	inverted	25
-ret	2363	inverted	43
-ret	2364	inverted	85
-ret	2365	inverted	115
-ret	2366	inverted	66
-ret	2367	inverted	48
-ret	2368	inverted	82
-ret	2369	inverted	136
-ret	2370	inverted	150
-ret	2371	inverted	265
-ret	2372	alarm	51
-ret	2373	alarm	111
-ret	2374	alarm	3
-ret	2375	alarm	42
-ret	2376	checkpoint	2edb7d7b79a9829d,0,cbf29ce484222325,0
+ret	2341	text_fit	3
+ret	2342	text_fit	3
+ret	2343	text_fit	33
+ret	2344	text_fit	3
+ret	2345	text_fit	51
+ret	2346	text_fit	51
+ret	2347	text_fit	39
+ret	2348	text_fit	99
+ret	2349	text_fit	75
+ret	2350	text_fit	33
+ret	2351	text_fit	27
+ret	2352	checkpoint	6bfd9885fa4ebfdf,0,cbf29ce484222325,0
+ret	2353	clear	\N
+ret	2354	paragraph	92
+ret	2355	paragraph	140
+ret	2356	paragraph	210
+ret	2357	paragraph	291
+ret	2358	paragraph	372
+ret	2359	paragraph	420
+ret	2360	paragraph	710
+ret	2361	paragraph	566
+ret	2362	paragraph	566
+ret	2363	paragraph	566
+ret	2364	checkpoint	6adce16ab207881b,0,cbf29ce484222325,0
+ret	2365	clear	\N
+ret	2366	inverted	25
+ret	2367	inverted	43
+ret	2368	inverted	85
+ret	2369	inverted	115
+ret	2370	inverted	66
+ret	2371	inverted	48
+ret	2372	inverted	82
+ret	2373	inverted	136
+ret	2374	inverted	150
+ret	2375	inverted	265
+ret	2376	alarm	51
+ret	2377	alarm	111
+ret	2378	alarm	3
+ret	2379	alarm	42
+ret	2380	checkpoint	2edb7d7b79a9829d,0,cbf29ce484222325,0
 colors	0	
 cells	2edb7d7b79a9829d	4256
 end	text
 page	text_red	x2	RED
-ret	2378	text	129
-ret	2379	text	141
-ret	2380	text	153
-ret	2381	text	135
-ret	2382	text	147
-ret	2383	text	94
-ret	2384	text	339
-ret	2385	text	81
-ret	2386	text	99
-ret	2387	text	3
-ret	2388	text_right	127
-ret	2389	text_right	135
-ret	2390	text_right	204
-ret	2391	text_fit	63
-ret	2392	text_fit	39
-ret	2393	text_fit	15
-ret	2394	text_fit	9
-ret	2395	text_fit	9
-ret	2396	text_fit	3
-ret	2397	text_fit	3
-ret	2398	text_fit	3
-ret	2399	text_fit	33
+ret	2382	text	129
+ret	2383	text	141
+ret	2384	text	153
+ret	2385	text	135
+ret	2386	text	147
+ret	2387	text	94
+ret	2388	text	339
+ret	2389	text	81
+ret	2390	text	99
+ret	2391	text	3
+ret	2392	text_right	127
+ret	2393	text_right	135
+ret	2394	text_right	204
+ret	2395	text_fit	63
+ret	2396	text_fit	39
+ret	2397	text_fit	15
+ret	2398	text_fit	9
+ret	2399	text_fit	9
 ret	2400	text_fit	3
-ret	2401	text_fit	51
-ret	2402	text_fit	51
-ret	2403	text_fit	39
-ret	2404	text_fit	99
-ret	2405	text_fit	75
-ret	2406	text_fit	33
-ret	2407	text_fit	27
-ret	2408	checkpoint	6bfd9885fa4ebfdf,0,cbf29ce484222325,0
-ret	2409	clear	\N
-ret	2410	paragraph	92
-ret	2411	paragraph	140
-ret	2412	paragraph	210
-ret	2413	paragraph	291
-ret	2414	paragraph	372
-ret	2415	paragraph	420
-ret	2416	paragraph	710
-ret	2417	paragraph	566
-ret	2418	paragraph	566
-ret	2419	paragraph	566
-ret	2420	checkpoint	6adce16ab207881b,0,cbf29ce484222325,0
-ret	2421	clear	\N
-ret	2422	inverted	25
-ret	2423	inverted	43
-ret	2424	inverted	85
-ret	2425	inverted	115
-ret	2426	inverted	66
-ret	2427	inverted	48
-ret	2428	inverted	82
-ret	2429	inverted	136
-ret	2430	inverted	150
-ret	2431	inverted	265
-ret	2432	alarm	51
-ret	2433	alarm	111
-ret	2434	alarm	3
-ret	2435	alarm	42
-ret	2436	checkpoint	0c995629705c2c29,0,cbf29ce484222325,0
+ret	2401	text_fit	3
+ret	2402	text_fit	3
+ret	2403	text_fit	33
+ret	2404	text_fit	3
+ret	2405	text_fit	51
+ret	2406	text_fit	51
+ret	2407	text_fit	39
+ret	2408	text_fit	99
+ret	2409	text_fit	75
+ret	2410	text_fit	33
+ret	2411	text_fit	27
+ret	2412	checkpoint	6bfd9885fa4ebfdf,0,cbf29ce484222325,0
+ret	2413	clear	\N
+ret	2414	paragraph	92
+ret	2415	paragraph	140
+ret	2416	paragraph	210
+ret	2417	paragraph	291
+ret	2418	paragraph	372
+ret	2419	paragraph	420
+ret	2420	paragraph	710
+ret	2421	paragraph	566
+ret	2422	paragraph	566
+ret	2423	paragraph	566
+ret	2424	checkpoint	6adce16ab207881b,0,cbf29ce484222325,0
+ret	2425	clear	\N
+ret	2426	inverted	25
+ret	2427	inverted	43
+ret	2428	inverted	85
+ret	2429	inverted	115
+ret	2430	inverted	66
+ret	2431	inverted	48
+ret	2432	inverted	82
+ret	2433	inverted	136
+ret	2434	inverted	150
+ret	2435	inverted	265
+ret	2436	alarm	51
+ret	2437	alarm	111
+ret	2438	alarm	3
+ret	2439	alarm	42
+ret	2440	checkpoint	0c995629705c2c29,0,cbf29ce484222325,0
 colors	0	
 cells	0c995629705c2c29	6231
 end	text_red
 page	indicators	x2	AMBER
-ret	2438	led_bar	32
-ret	2439	led_bar	40
-ret	2440	led_bar	48
-ret	2441	led_bar	56
-ret	2442	led_bar	64
-ret	2443	led_bar	72
-ret	2444	led_bar	80
-ret	2445	led_bar	88
-ret	2446	led_bar	96
-ret	2447	led_bar	104
-ret	2448	led_bar	112
-ret	2449	led_bar	120
-ret	2450	led_bar	128
-ret	2451	led_bar	136
-ret	2452	led_bar	144
-ret	2453	led_bar	144
-ret	2454	led_bar	144
-ret	2455	led_bar	144
+ret	2442	led_bar	32
+ret	2443	led_bar	40
+ret	2444	led_bar	48
+ret	2445	led_bar	56
+ret	2446	led_bar	64
+ret	2447	led_bar	72
+ret	2448	led_bar	80
+ret	2449	led_bar	88
+ret	2450	led_bar	96
+ret	2451	led_bar	104
+ret	2452	led_bar	112
+ret	2453	led_bar	120
+ret	2454	led_bar	128
+ret	2455	led_bar	136
 ret	2456	led_bar	144
 ret	2457	led_bar	144
 ret	2458	led_bar	144
 ret	2459	led_bar	144
 ret	2460	led_bar	144
 ret	2461	led_bar	144
-ret	2462	led_bar	154
-ret	2463	led_bar	154
-ret	2464	box	\N
-ret	2465	line_chart	197
-ret	2466	line_chart	198
-ret	2467	line_chart	222
-ret	2468	line_chart	222
-ret	2469	line_chart	222
-ret	2470	line_chart	246
-ret	2471	line_chart	246
-ret	2472	line_chart	246
-ret	2473	line_chart	270
-ret	2474	line_chart	251
-ret	2475	line_chart	250
-ret	2476	line_chart	270
+ret	2462	led_bar	144
+ret	2463	led_bar	144
+ret	2464	led_bar	144
+ret	2465	led_bar	144
+ret	2466	led_bar	154
+ret	2467	led_bar	154
+ret	2468	box	\N
+ret	2469	line_chart	197
+ret	2470	line_chart	198
+ret	2471	line_chart	222
+ret	2472	line_chart	222
+ret	2473	line_chart	222
+ret	2474	line_chart	246
+ret	2475	line_chart	246
+ret	2476	line_chart	246
 ret	2477	line_chart	270
-ret	2478	line_chart	270
-ret	2479	line_chart	270
-ret	2480	checkpoint	165feb57eaa6f7cd,0,cbf29ce484222325,0
+ret	2478	line_chart	251
+ret	2479	line_chart	250
+ret	2480	line_chart	270
+ret	2481	line_chart	270
+ret	2482	line_chart	270
+ret	2483	line_chart	270
+ret	2484	checkpoint	165feb57eaa6f7cd,0,cbf29ce484222325,0
 colors	0	
 cells	165feb57eaa6f7cd	5712
 end	indicators
 page	clip_taps	x2	AMBER
-ret	2482	push_clip	\N
-ret	2483	state	0,0,24,207,407,1
-ret	2484	box	\N
-ret	2485	push_clip	\N
-ret	2486	state	-5,4,29,199,32,2
-ret	2487	text	89
-ret	2488	text	89
-ret	2489	text	89
-ret	2490	text	89
+ret	2486	push_clip	\N
+ret	2487	state	0,0,24,207,407,1
+ret	2488	box	\N
+ret	2489	push_clip	\N
+ret	2490	state	-5,4,29,199,32,2
 ret	2491	text	89
 ret	2492	text	89
 ret	2493	text	89
 ret	2494	text	89
-ret	2495	fill	\N
-ret	2496	tap	\N
-ret	2497	tap	\N
-ret	2498	scroll_region	\N
-ret	2499	push_clip	\N
-ret	2500	state	-2,33,33,40,28,3
-ret	2501	fill	\N
-ret	2502	tap	\N
-ret	2503	pop_clip	\N
-ret	2504	pop_clip	\N
-ret	2505	state	0,0,24,207,407,1
-ret	2506	text	187
-ret	2507	push_clip	\N
-ret	2508	fill	\N
-ret	2509	tap	\N
-ret	2510	scroll_region	\N
-ret	2511	state	0,3,68,30,0,2
-ret	2512	pop_clip	\N
-ret	2513	push_clip	\N
-ret	2514	fill	\N
-ret	2515	tap	\N
+ret	2495	text	89
+ret	2496	text	89
+ret	2497	text	89
+ret	2498	text	89
+ret	2499	fill	\N
+ret	2500	tap	\N
+ret	2501	tap	\N
+ret	2502	scroll_region	\N
+ret	2503	push_clip	\N
+ret	2504	state	-2,33,33,40,28,3
+ret	2505	fill	\N
+ret	2506	tap	\N
+ret	2507	pop_clip	\N
+ret	2508	pop_clip	\N
+ret	2509	state	0,0,24,207,407,1
+ret	2510	text	187
+ret	2511	push_clip	\N
+ret	2512	fill	\N
+ret	2513	tap	\N
+ret	2514	scroll_region	\N
+ret	2515	state	0,3,68,30,0,2
 ret	2516	pop_clip	\N
-ret	2517	tap	\N
-ret	2518	tap	\N
+ret	2517	push_clip	\N
+ret	2518	fill	\N
 ret	2519	tap	\N
-ret	2520	scroll_region	\N
-ret	2521	scroll_region	\N
-ret	2522	hit	a
-ret	2523	scroll_region_at	outer
-ret	2524	hit	b on top
-ret	2525	scroll_region_at	outer
-ret	2526	hit	b on top
-ret	2527	scroll_region_at	inner
-ret	2528	hit	screen
+ret	2520	pop_clip	\N
+ret	2521	tap	\N
+ret	2522	tap	\N
+ret	2523	tap	\N
+ret	2524	scroll_region	\N
+ret	2525	scroll_region	\N
+ret	2526	hit	a
+ret	2527	scroll_region_at	outer
+ret	2528	hit	b on top
 ret	2529	scroll_region_at	outer
-ret	2530	hit	\N
-ret	2531	scroll_region_at	\N
-ret	2532	hit	\N
-ret	2533	scroll_region_at	\N
+ret	2530	hit	b on top
+ret	2531	scroll_region_at	inner
+ret	2532	hit	screen
+ret	2533	scroll_region_at	outer
 ret	2534	hit	\N
 ret	2535	scroll_region_at	\N
-ret	2536	hit	a
-ret	2537	scroll_region_at	inner
-ret	2538	hit	screen
-ret	2539	scroll_region_at	outer
+ret	2536	hit	\N
+ret	2537	scroll_region_at	\N
+ret	2538	hit	\N
+ret	2539	scroll_region_at	\N
 ret	2540	hit	a
-ret	2541	scroll_region_at	outer
+ret	2541	scroll_region_at	inner
 ret	2542	hit	screen
-ret	2543	scroll_region_at	inner list
-ret	2544	pop_clip	\N
-ret	2545	state	0,0,0,207,448,0
-ret	2546	checkpoint	0d23704e7441afe1,6,b40058f3e1b01247,0
+ret	2543	scroll_region_at	outer
+ret	2544	hit	a
+ret	2545	scroll_region_at	outer
+ret	2546	hit	screen
+ret	2547	scroll_region_at	inner list
+ret	2548	pop_clip	\N
+ret	2549	state	0,0,0,207,448,0
+ret	2550	checkpoint	0d23704e7441afe1,6,b40058f3e1b01247,0
 colors	0	
 hit	4	29	199	32	list
 hit	33	33	40	28	nested
@@ -2294,20 +2286,16 @@ region	inner	13	102	50	30	90
 cells	0d23704e7441afe1	2666
 end	clip_taps
 page	true_colors	x2	AMBER
-ret	2548	rgb	5
-ret	2549	rgb	5
-ret	2550	rgb	6
-ret	2551	rgb_fill	5
-ret	2552	rgb_fill	7
-ret	2553	rgb_fill	8
-ret	2554	fill	\N
-ret	2555	hline	\N
-ret	2556	led_bar	46
-ret	2557	text	91
-ret	2558	led	\N
-ret	2559	led	\N
-ret	2560	led	\N
-ret	2561	led	\N
+ret	2552	rgb	5
+ret	2553	rgb	5
+ret	2554	rgb	6
+ret	2555	rgb_fill	5
+ret	2556	rgb_fill	7
+ret	2557	rgb_fill	8
+ret	2558	fill	\N
+ret	2559	hline	\N
+ret	2560	led_bar	46
+ret	2561	text	91
 ret	2562	led	\N
 ret	2563	led	\N
 ret	2564	led	\N
@@ -2342,370 +2330,370 @@ ret	2592	led	\N
 ret	2593	led	\N
 ret	2594	led	\N
 ret	2595	led	\N
-ret	2596	checkpoint	85aa8141f656da9a,0,cbf29ce484222325,22
-ret	2597	rgb	27
-ret	2598	rgb	28
-ret	2599	rgb	29
-ret	2600	rgb	30
-ret	2601	rgb	31
-ret	2602	rgb	32
-ret	2603	rgb	33
-ret	2604	rgb	34
-ret	2605	rgb	35
-ret	2606	rgb	36
-ret	2607	rgb	37
-ret	2608	rgb	38
-ret	2609	rgb	39
-ret	2610	rgb	40
-ret	2611	rgb	41
-ret	2612	rgb	42
-ret	2613	rgb	43
-ret	2614	rgb	44
-ret	2615	rgb	45
-ret	2616	rgb	46
-ret	2617	rgb	47
-ret	2618	rgb	48
-ret	2619	rgb	49
-ret	2620	rgb	50
-ret	2621	rgb	51
-ret	2622	rgb	52
-ret	2623	rgb	53
-ret	2624	rgb	54
-ret	2625	rgb	55
-ret	2626	rgb	56
-ret	2627	rgb	57
-ret	2628	rgb	58
-ret	2629	rgb	59
-ret	2630	rgb	60
-ret	2631	rgb	61
-ret	2632	rgb	62
-ret	2633	rgb	63
-ret	2634	rgb	64
-ret	2635	rgb	65
-ret	2636	rgb	66
-ret	2637	rgb	67
-ret	2638	rgb	68
-ret	2639	rgb	69
-ret	2640	rgb	70
-ret	2641	rgb	71
-ret	2642	rgb	72
-ret	2643	rgb	73
-ret	2644	rgb	74
-ret	2645	rgb	75
-ret	2646	rgb	76
-ret	2647	rgb	77
-ret	2648	rgb	78
-ret	2649	rgb	79
-ret	2650	rgb	80
-ret	2651	rgb	81
-ret	2652	rgb	82
-ret	2653	rgb	83
-ret	2654	rgb	84
-ret	2655	rgb	85
-ret	2656	rgb	86
-ret	2657	rgb	87
-ret	2658	rgb	88
-ret	2659	rgb	89
-ret	2660	rgb	90
-ret	2661	rgb	91
-ret	2662	rgb	92
-ret	2663	rgb	93
-ret	2664	rgb	94
-ret	2665	rgb	95
-ret	2666	rgb	96
-ret	2667	rgb	97
-ret	2668	rgb	98
-ret	2669	rgb	99
-ret	2670	rgb	100
-ret	2671	rgb	101
-ret	2672	rgb	102
-ret	2673	rgb	103
-ret	2674	rgb	104
-ret	2675	rgb	105
-ret	2676	rgb	106
-ret	2677	rgb	107
-ret	2678	rgb	108
-ret	2679	rgb	109
-ret	2680	rgb	110
-ret	2681	rgb	111
-ret	2682	rgb	112
-ret	2683	rgb	113
-ret	2684	rgb	114
-ret	2685	rgb	115
-ret	2686	rgb	116
-ret	2687	rgb	117
-ret	2688	rgb	118
-ret	2689	rgb	119
-ret	2690	rgb	120
-ret	2691	rgb	121
-ret	2692	rgb	122
-ret	2693	rgb	123
-ret	2694	rgb	124
-ret	2695	rgb	125
-ret	2696	rgb	126
-ret	2697	rgb	127
-ret	2698	rgb	128
-ret	2699	rgb	129
-ret	2700	rgb	130
-ret	2701	rgb	131
-ret	2702	rgb	132
-ret	2703	rgb	133
-ret	2704	rgb	134
-ret	2705	rgb	135
-ret	2706	rgb	136
-ret	2707	rgb	137
-ret	2708	rgb	138
-ret	2709	rgb	139
-ret	2710	rgb	140
-ret	2711	rgb	141
-ret	2712	rgb	142
-ret	2713	rgb	143
-ret	2714	rgb	144
-ret	2715	rgb	145
-ret	2716	rgb	146
-ret	2717	rgb	147
-ret	2718	rgb	148
-ret	2719	rgb	149
-ret	2720	rgb	150
-ret	2721	rgb	151
-ret	2722	rgb	152
-ret	2723	rgb	153
-ret	2724	rgb	154
-ret	2725	rgb	155
-ret	2726	rgb	156
-ret	2727	rgb	157
-ret	2728	rgb	158
-ret	2729	rgb	159
-ret	2730	rgb	160
-ret	2731	rgb	161
-ret	2732	rgb	162
-ret	2733	rgb	163
-ret	2734	rgb	164
-ret	2735	rgb	165
-ret	2736	rgb	166
-ret	2737	rgb	167
-ret	2738	rgb	168
-ret	2739	rgb	169
-ret	2740	rgb	170
-ret	2741	rgb	171
-ret	2742	rgb	172
-ret	2743	rgb	173
-ret	2744	rgb	174
-ret	2745	rgb	175
-ret	2746	rgb	176
-ret	2747	rgb	177
-ret	2748	rgb	178
-ret	2749	rgb	179
-ret	2750	rgb	180
-ret	2751	rgb	181
-ret	2752	rgb	182
-ret	2753	rgb	183
-ret	2754	rgb	184
-ret	2755	rgb	185
-ret	2756	rgb	186
-ret	2757	rgb	187
-ret	2758	rgb	188
-ret	2759	rgb	189
-ret	2760	rgb	190
-ret	2761	rgb	191
-ret	2762	rgb	192
-ret	2763	rgb	193
-ret	2764	rgb	194
-ret	2765	rgb	195
-ret	2766	rgb	196
-ret	2767	rgb	197
-ret	2768	rgb	198
-ret	2769	rgb	199
-ret	2770	rgb	200
-ret	2771	rgb	201
-ret	2772	rgb	202
-ret	2773	rgb	203
-ret	2774	rgb	204
-ret	2775	rgb	205
-ret	2776	rgb	206
-ret	2777	rgb	207
-ret	2778	rgb	208
-ret	2779	rgb	209
-ret	2780	rgb	210
-ret	2781	rgb	211
-ret	2782	rgb	212
-ret	2783	rgb	213
-ret	2784	rgb	214
-ret	2785	rgb	215
-ret	2786	rgb	216
-ret	2787	rgb	217
-ret	2788	rgb	218
-ret	2789	rgb	219
-ret	2790	rgb	220
-ret	2791	rgb	221
-ret	2792	rgb	222
-ret	2793	rgb	223
-ret	2794	rgb	224
-ret	2795	rgb	225
-ret	2796	rgb	226
-ret	2797	rgb	227
-ret	2798	rgb	228
-ret	2799	rgb	229
-ret	2800	rgb	230
-ret	2801	rgb	231
-ret	2802	rgb	232
-ret	2803	rgb	233
-ret	2804	rgb	234
-ret	2805	rgb	235
-ret	2806	rgb	236
-ret	2807	rgb	237
-ret	2808	rgb	238
-ret	2809	rgb	239
-ret	2810	rgb	240
-ret	2811	rgb	241
-ret	2812	rgb	242
-ret	2813	rgb	243
-ret	2814	rgb	244
-ret	2815	rgb	245
-ret	2816	rgb	246
-ret	2817	rgb	247
-ret	2818	rgb	248
-ret	2819	rgb	249
-ret	2820	rgb	250
-ret	2821	rgb	251
-ret	2822	rgb	252
-ret	2823	rgb	253
-ret	2824	rgb	254
-ret	2825	rgb	255
-ret	2826	rgb	90
-ret	2827	rgb	91
-ret	2828	rgb	92
-ret	2829	rgb	93
-ret	2830	rgb	170
-ret	2831	rgb	171
-ret	2832	rgb	172
-ret	2833	rgb	97
-ret	2834	rgb	98
-ret	2835	rgb	99
-ret	2836	rgb	100
-ret	2837	rgb	101
-ret	2838	rgb	102
-ret	2839	rgb	103
-ret	2840	rgb	104
-ret	2841	rgb	105
-ret	2842	rgb	106
-ret	2843	rgb	107
-ret	2844	rgb	108
-ret	2845	rgb	109
-ret	2846	rgb	110
-ret	2847	rgb	111
-ret	2848	rgb	112
-ret	2849	rgb	189
-ret	2850	rgb	189
-ret	2851	rgb	94
-ret	2852	rgb	10
-ret	2853	rgb	27
-ret	2854	rgb	28
-ret	2855	rgb	5
-ret	2856	rgb	5
-ret	2857	rgb	83
-ret	2858	rgb	27
-ret	2859	rgb_fill	155
-ret	2860	checkpoint	537e1703ee0d8d3a,0,cbf29ce484222325,251
+ret	2596	led	\N
+ret	2597	led	\N
+ret	2598	led	\N
+ret	2599	led	\N
+ret	2600	checkpoint	85aa8141f656da9a,0,cbf29ce484222325,22
+ret	2601	rgb	27
+ret	2602	rgb	28
+ret	2603	rgb	29
+ret	2604	rgb	30
+ret	2605	rgb	31
+ret	2606	rgb	32
+ret	2607	rgb	33
+ret	2608	rgb	34
+ret	2609	rgb	35
+ret	2610	rgb	36
+ret	2611	rgb	37
+ret	2612	rgb	38
+ret	2613	rgb	39
+ret	2614	rgb	40
+ret	2615	rgb	41
+ret	2616	rgb	42
+ret	2617	rgb	43
+ret	2618	rgb	44
+ret	2619	rgb	45
+ret	2620	rgb	46
+ret	2621	rgb	47
+ret	2622	rgb	48
+ret	2623	rgb	49
+ret	2624	rgb	50
+ret	2625	rgb	51
+ret	2626	rgb	52
+ret	2627	rgb	53
+ret	2628	rgb	54
+ret	2629	rgb	55
+ret	2630	rgb	56
+ret	2631	rgb	57
+ret	2632	rgb	58
+ret	2633	rgb	59
+ret	2634	rgb	60
+ret	2635	rgb	61
+ret	2636	rgb	62
+ret	2637	rgb	63
+ret	2638	rgb	64
+ret	2639	rgb	65
+ret	2640	rgb	66
+ret	2641	rgb	67
+ret	2642	rgb	68
+ret	2643	rgb	69
+ret	2644	rgb	70
+ret	2645	rgb	71
+ret	2646	rgb	72
+ret	2647	rgb	73
+ret	2648	rgb	74
+ret	2649	rgb	75
+ret	2650	rgb	76
+ret	2651	rgb	77
+ret	2652	rgb	78
+ret	2653	rgb	79
+ret	2654	rgb	80
+ret	2655	rgb	81
+ret	2656	rgb	82
+ret	2657	rgb	83
+ret	2658	rgb	84
+ret	2659	rgb	85
+ret	2660	rgb	86
+ret	2661	rgb	87
+ret	2662	rgb	88
+ret	2663	rgb	89
+ret	2664	rgb	90
+ret	2665	rgb	91
+ret	2666	rgb	92
+ret	2667	rgb	93
+ret	2668	rgb	94
+ret	2669	rgb	95
+ret	2670	rgb	96
+ret	2671	rgb	97
+ret	2672	rgb	98
+ret	2673	rgb	99
+ret	2674	rgb	100
+ret	2675	rgb	101
+ret	2676	rgb	102
+ret	2677	rgb	103
+ret	2678	rgb	104
+ret	2679	rgb	105
+ret	2680	rgb	106
+ret	2681	rgb	107
+ret	2682	rgb	108
+ret	2683	rgb	109
+ret	2684	rgb	110
+ret	2685	rgb	111
+ret	2686	rgb	112
+ret	2687	rgb	113
+ret	2688	rgb	114
+ret	2689	rgb	115
+ret	2690	rgb	116
+ret	2691	rgb	117
+ret	2692	rgb	118
+ret	2693	rgb	119
+ret	2694	rgb	120
+ret	2695	rgb	121
+ret	2696	rgb	122
+ret	2697	rgb	123
+ret	2698	rgb	124
+ret	2699	rgb	125
+ret	2700	rgb	126
+ret	2701	rgb	127
+ret	2702	rgb	128
+ret	2703	rgb	129
+ret	2704	rgb	130
+ret	2705	rgb	131
+ret	2706	rgb	132
+ret	2707	rgb	133
+ret	2708	rgb	134
+ret	2709	rgb	135
+ret	2710	rgb	136
+ret	2711	rgb	137
+ret	2712	rgb	138
+ret	2713	rgb	139
+ret	2714	rgb	140
+ret	2715	rgb	141
+ret	2716	rgb	142
+ret	2717	rgb	143
+ret	2718	rgb	144
+ret	2719	rgb	145
+ret	2720	rgb	146
+ret	2721	rgb	147
+ret	2722	rgb	148
+ret	2723	rgb	149
+ret	2724	rgb	150
+ret	2725	rgb	151
+ret	2726	rgb	152
+ret	2727	rgb	153
+ret	2728	rgb	154
+ret	2729	rgb	155
+ret	2730	rgb	156
+ret	2731	rgb	157
+ret	2732	rgb	158
+ret	2733	rgb	159
+ret	2734	rgb	160
+ret	2735	rgb	161
+ret	2736	rgb	162
+ret	2737	rgb	163
+ret	2738	rgb	164
+ret	2739	rgb	165
+ret	2740	rgb	166
+ret	2741	rgb	167
+ret	2742	rgb	168
+ret	2743	rgb	169
+ret	2744	rgb	170
+ret	2745	rgb	171
+ret	2746	rgb	172
+ret	2747	rgb	173
+ret	2748	rgb	174
+ret	2749	rgb	175
+ret	2750	rgb	176
+ret	2751	rgb	177
+ret	2752	rgb	178
+ret	2753	rgb	179
+ret	2754	rgb	180
+ret	2755	rgb	181
+ret	2756	rgb	182
+ret	2757	rgb	183
+ret	2758	rgb	184
+ret	2759	rgb	185
+ret	2760	rgb	186
+ret	2761	rgb	187
+ret	2762	rgb	188
+ret	2763	rgb	189
+ret	2764	rgb	190
+ret	2765	rgb	191
+ret	2766	rgb	192
+ret	2767	rgb	193
+ret	2768	rgb	194
+ret	2769	rgb	195
+ret	2770	rgb	196
+ret	2771	rgb	197
+ret	2772	rgb	198
+ret	2773	rgb	199
+ret	2774	rgb	200
+ret	2775	rgb	201
+ret	2776	rgb	202
+ret	2777	rgb	203
+ret	2778	rgb	204
+ret	2779	rgb	205
+ret	2780	rgb	206
+ret	2781	rgb	207
+ret	2782	rgb	208
+ret	2783	rgb	209
+ret	2784	rgb	210
+ret	2785	rgb	211
+ret	2786	rgb	212
+ret	2787	rgb	213
+ret	2788	rgb	214
+ret	2789	rgb	215
+ret	2790	rgb	216
+ret	2791	rgb	217
+ret	2792	rgb	218
+ret	2793	rgb	219
+ret	2794	rgb	220
+ret	2795	rgb	221
+ret	2796	rgb	222
+ret	2797	rgb	223
+ret	2798	rgb	224
+ret	2799	rgb	225
+ret	2800	rgb	226
+ret	2801	rgb	227
+ret	2802	rgb	228
+ret	2803	rgb	229
+ret	2804	rgb	230
+ret	2805	rgb	231
+ret	2806	rgb	232
+ret	2807	rgb	233
+ret	2808	rgb	234
+ret	2809	rgb	235
+ret	2810	rgb	236
+ret	2811	rgb	237
+ret	2812	rgb	238
+ret	2813	rgb	239
+ret	2814	rgb	240
+ret	2815	rgb	241
+ret	2816	rgb	242
+ret	2817	rgb	243
+ret	2818	rgb	244
+ret	2819	rgb	245
+ret	2820	rgb	246
+ret	2821	rgb	247
+ret	2822	rgb	248
+ret	2823	rgb	249
+ret	2824	rgb	250
+ret	2825	rgb	251
+ret	2826	rgb	252
+ret	2827	rgb	253
+ret	2828	rgb	254
+ret	2829	rgb	255
+ret	2830	rgb	90
+ret	2831	rgb	91
+ret	2832	rgb	92
+ret	2833	rgb	93
+ret	2834	rgb	170
+ret	2835	rgb	171
+ret	2836	rgb	172
+ret	2837	rgb	97
+ret	2838	rgb	98
+ret	2839	rgb	99
+ret	2840	rgb	100
+ret	2841	rgb	101
+ret	2842	rgb	102
+ret	2843	rgb	103
+ret	2844	rgb	104
+ret	2845	rgb	105
+ret	2846	rgb	106
+ret	2847	rgb	107
+ret	2848	rgb	108
+ret	2849	rgb	109
+ret	2850	rgb	110
+ret	2851	rgb	111
+ret	2852	rgb	112
+ret	2853	rgb	189
+ret	2854	rgb	189
+ret	2855	rgb	94
+ret	2856	rgb	10
+ret	2857	rgb	27
+ret	2858	rgb	28
+ret	2859	rgb	5
+ret	2860	rgb	5
+ret	2861	rgb	83
+ret	2862	rgb	27
+ret	2863	rgb_fill	155
+ret	2864	checkpoint	537e1703ee0d8d3a,0,cbf29ce484222325,251
 colors	251	#FF0000,#0000FF,#00FF40,#FFB014,#0C2238,#FFFFFF,#0AC81E,#00FF00,#FFFF00,#800080,#010203,#4D0000,#4E0000,#C86432,#C86532,#C86632,#C86732,#C86832,#C86932,#C86A32,#C86B32,#C86C32,#000000,#250B03,#4A1606,#6F2109,#942C0C,#B9370F,#DE4212,#034D15,#285818,#4D631B,#726E1E,#977921,#BC8424,#E18F27,#069A2A,#2BA52D,#50B030,#75BB33,#9AC636,#BFD139,#E4DC3C,#09E73F,#2EF242,#53FD45,#780848,#9D134B,#C21E4E,#E72951,#0C3454,#313F57,#564A5A,#7B555D,#A06060,#C56B63,#EA7666,#0F8169,#348C6C,#59976F,#7EA272,#A3AD75,#C8B878,#EDC37B,#12CE7E,#37D981,#5CE484,#81EF87,#A6FA8A,#CB058D,#F01090,#151B93,#3A2696,#5F3199,#843C9C,#A9479F,#CE52A2,#F35DA5,#1868A8,#3D73AB,#627EAE,#8789B1,#AC94B4,#D19FB7,#F6AABA,#1BB5BD,#40C0C0,#65CBC3,#8AD6C6,#AFE1C9,#D4ECCC,#F9F7CF,#1E02D2,#430DD5,#6818D8,#8D23DB,#B22EDE,#D739E1,#FC44E4,#214FE7,#465AEA,#6B65ED,#9070F0,#B57BF3,#DA86F6,#FF91F9,#249CFC,#49A7FF,#6EB202,#93BD05,#B8C808,#DDD30B,#02DE0E,#27E911,#4CF414,#71FF17,#960A1A,#BB151D,#E02020,#052B23,#2A3626,#4F4129,#744C2C,#99572F,#BE6232,#E36D35,#087838,#2D833B,#528E3E,#779941,#9CA444,#C1AF47,#E6BA4A,#0BC54D,#30D050,#55DB53,#7AE656,#9FF159,#C4FC5C,#E9075F,#0E1262,#331D65,#582868,#7D336B,#A23E6E,#C74971,#EC5474,#115F77,#366A7A,#5B757D,#808080,#A58B83,#CA9686,#EFA189,#14AC8C,#39B78F,#5EC292,#83CD95,#A8D898,#CDE39B,#F2EE9E,#17F9A1,#3C04A4,#610FA7,#861AAA,#AB25AD,#D030B0,#F53BB3,#1A46B6,#3F51B9,#645CBC,#8967BF,#AE72C2,#D37DC5,#F888C8,#1D93CB,#429ECE,#67A9D1,#8CB4D4,#B1BFD7,#D6CADA,#FBD5DD,#20E0E0,#45EBE3,#6AF6E6,#8F01E9,#B40CEC,#D917EF,#FE22F2,#232DF5,#4838F8,#6D43FB,#924EFE,#B75901,#DC6404,#016F07,#267A0A,#4B850D,#709010,#959B13,#BAA616,#DFB119,#04BC1C,#29C71F,#4ED222,#73DD25,#98E828,#BDF32B,#E2FE2E,#070931,#2C1434,#511F37,#762A3A,#9B353D,#C04040,#E54B43,#0A5646,#2F6149,#546C4C,#79774F,#9E8252,#C38D55,#E89858,#0DA35B,#32AE5E,#57B961,#7CC464,#A1CF67,#C6DA6A,#EBE56D,#10F070,#35FB73,#5A0676,#7F1179,#A41C7C,#C9277F,#EE3282,#133D85,#384888,#5D538B,#825E8E,#A76991,#CC7494,#F17F97,#168A9A,#3B959D,#60A0A0,#85ABA3,#AAB6A6,#CFC1A9,#F4CCAC
 cells	537e1703ee0d8d3a	1612
 end	true_colors
 page	true_colors_reset	x2	AMBER
-ret	2862	rgb_fill	5
-ret	2863	rgb	6
-ret	2864	tap	\N
-ret	2865	scroll_region	\N
-ret	2866	clear	\N
-ret	2867	rgb	5
-ret	2868	rgb_fill	6
+ret	2866	rgb_fill	5
+ret	2867	rgb	6
+ret	2868	tap	\N
+ret	2869	scroll_region	\N
+ret	2870	clear	\N
+ret	2871	rgb	5
+ret	2872	rgb_fill	6
 colors	2	#020202,#030303
 cells	44a29f18c4681043	25
 end	true_colors_reset
 page	helpers	x2	AMBER
-ret	2870	text_width	0
-ret	2871	text_width	0
-ret	2872	text_width	0
-ret	2873	text_width	5
-ret	2874	text_width	10
-ret	2875	text_width	15
-ret	2876	text_width	11
-ret	2877	text_width	22
-ret	2878	text_width	33
-ret	2879	text_width	65
-ret	2880	text_width	130
-ret	2881	text_width	195
-ret	2882	text_width	11
-ret	2883	text_width	22
-ret	2884	text_width	33
-ret	2885	text_width	11
-ret	2886	text_width	22
-ret	2887	text_width	33
-ret	2888	text_width	47
-ret	2889	text_width	94
-ret	2890	text_width	141
-ret	2891	max_chars	0
-ret	2892	max_chars	0
-ret	2893	max_chars	0
-ret	2894	max_chars	0
+ret	2874	text_width	0
+ret	2875	text_width	0
+ret	2876	text_width	0
+ret	2877	text_width	5
+ret	2878	text_width	10
+ret	2879	text_width	15
+ret	2880	text_width	11
+ret	2881	text_width	22
+ret	2882	text_width	33
+ret	2883	text_width	65
+ret	2884	text_width	130
+ret	2885	text_width	195
+ret	2886	text_width	11
+ret	2887	text_width	22
+ret	2888	text_width	33
+ret	2889	text_width	11
+ret	2890	text_width	22
+ret	2891	text_width	33
+ret	2892	text_width	47
+ret	2893	text_width	94
+ret	2894	text_width	141
 ret	2895	max_chars	0
 ret	2896	max_chars	0
 ret	2897	max_chars	0
 ret	2898	max_chars	0
 ret	2899	max_chars	0
-ret	2900	max_chars	1
+ret	2900	max_chars	0
 ret	2901	max_chars	0
 ret	2902	max_chars	0
-ret	2903	max_chars	1
-ret	2904	max_chars	0
+ret	2903	max_chars	0
+ret	2904	max_chars	1
 ret	2905	max_chars	0
-ret	2906	max_chars	1
+ret	2906	max_chars	0
 ret	2907	max_chars	1
 ret	2908	max_chars	0
-ret	2909	max_chars	2
+ret	2909	max_chars	0
 ret	2910	max_chars	1
-ret	2911	max_chars	0
-ret	2912	max_chars	2
-ret	2913	max_chars	1
-ret	2914	max_chars	0
-ret	2915	max_chars	3
-ret	2916	max_chars	1
+ret	2911	max_chars	1
+ret	2912	max_chars	0
+ret	2913	max_chars	2
+ret	2914	max_chars	1
+ret	2915	max_chars	0
+ret	2916	max_chars	2
 ret	2917	max_chars	1
-ret	2918	max_chars	3
-ret	2919	max_chars	1
+ret	2918	max_chars	0
+ret	2919	max_chars	3
 ret	2920	max_chars	1
-ret	2921	max_chars	16
-ret	2922	max_chars	8
-ret	2923	max_chars	5
-ret	2924	max_chars	39
-ret	2925	max_chars	19
-ret	2926	max_chars	13
-ret	2927	max_chars	33
-ret	2928	max_chars	16
-ret	2929	max_chars	11
-ret	2930	fit_text	
-ret	2931	fit_text	
-ret	2932	fit_text	…
-ret	2933	fit_text	C…
-ret	2934	fit_text	CA:F…
-ret	2935	fit_text	CA:F…
-ret	2936	fit_text	CA:FE:…
-ret	2937	fit_text	CA:FE:BA:…
-ret	2938	fit_text	CA:FE:BA:BE 7F3A9C21 LONG HEX PAYLOAD
-ret	2939	fit_text	CA:…
-ret	2940	fit_text	
-ret	2941	fit_text	
-ret	2942	fit_text	…
-ret	2943	fit_text	S…
-ret	2944	fit_text	SHORT
-ret	2945	fit_text	SHORT
-ret	2946	fit_text	SHORT
-ret	2947	fit_text	SHORT
+ret	2921	max_chars	1
+ret	2922	max_chars	3
+ret	2923	max_chars	1
+ret	2924	max_chars	1
+ret	2925	max_chars	16
+ret	2926	max_chars	8
+ret	2927	max_chars	5
+ret	2928	max_chars	39
+ret	2929	max_chars	19
+ret	2930	max_chars	13
+ret	2931	max_chars	33
+ret	2932	max_chars	16
+ret	2933	max_chars	11
+ret	2934	fit_text	
+ret	2935	fit_text	
+ret	2936	fit_text	…
+ret	2937	fit_text	C…
+ret	2938	fit_text	CA:F…
+ret	2939	fit_text	CA:F…
+ret	2940	fit_text	CA:FE:…
+ret	2941	fit_text	CA:FE:BA:…
+ret	2942	fit_text	CA:FE:BA:BE 7F3A9C21 LONG HEX PAYLOAD
+ret	2943	fit_text	CA:…
+ret	2944	fit_text	
+ret	2945	fit_text	
+ret	2946	fit_text	…
+ret	2947	fit_text	S…
 ret	2948	fit_text	SHORT
-ret	2949	fit_text	SHO…
-ret	2950	fit_text	
-ret	2951	fit_text	
-ret	2952	fit_text	
-ret	2953	fit_text	
+ret	2949	fit_text	SHORT
+ret	2950	fit_text	SHORT
+ret	2951	fit_text	SHORT
+ret	2952	fit_text	SHORT
+ret	2953	fit_text	SHO…
 ret	2954	fit_text	
 ret	2955	fit_text	
 ret	2956	fit_text	
@@ -2714,557 +2702,551 @@ ret	2958	fit_text
 ret	2959	fit_text	
 ret	2960	fit_text	
 ret	2961	fit_text	
-ret	2962	fit_text	…
-ret	2963	fit_text	T…
-ret	2964	fit_text	TRAI…
-ret	2965	fit_text	TRAI…
-ret	2966	fit_text	TRAILI…
-ret	2967	fit_text	TRAILING…
-ret	2968	fit_text	TRAILING SPACES      CUT
-ret	2969	fit_text	TRA…
-ret	2970	fit_text	
-ret	2971	fit_text	
-ret	2972	fit_text	…
-ret	2973	fit_text	Ä…
-ret	2974	fit_text	ÄÖÜ…
-ret	2975	fit_text	ÄÖÜ…
-ret	2976	fit_text	ÄÖÜ é…
-ret	2977	fit_text	ÄÖÜ é ß µ…
-ret	2978	fit_text	ÄÖÜ é ß µ € 漢字 😀
+ret	2962	fit_text	
+ret	2963	fit_text	
+ret	2964	fit_text	
+ret	2965	fit_text	
+ret	2966	fit_text	…
+ret	2967	fit_text	T…
+ret	2968	fit_text	TRAI…
+ret	2969	fit_text	TRAI…
+ret	2970	fit_text	TRAILI…
+ret	2971	fit_text	TRAILING…
+ret	2972	fit_text	TRAILING SPACES      CUT
+ret	2973	fit_text	TRA…
+ret	2974	fit_text	
+ret	2975	fit_text	
+ret	2976	fit_text	…
+ret	2977	fit_text	Ä…
+ret	2978	fit_text	ÄÖÜ…
 ret	2979	fit_text	ÄÖÜ…
-ret	2980	fit_text	
-ret	2981	fit_text	
-ret	2982	fit_text	…
-ret	2983	fit_text	A…
-ret	2984	fit_text	A…
-ret	2985	fit_text	A…
-ret	2986	fit_text	A    B
-ret	2987	fit_text	A    B
-ret	2988	fit_text	A    B
+ret	2980	fit_text	ÄÖÜ é…
+ret	2981	fit_text	ÄÖÜ é ß µ…
+ret	2982	fit_text	ÄÖÜ é ß µ € 漢字 😀
+ret	2983	fit_text	ÄÖÜ…
+ret	2984	fit_text	
+ret	2985	fit_text	
+ret	2986	fit_text	…
+ret	2987	fit_text	A…
+ret	2988	fit_text	A…
 ret	2989	fit_text	A…
-ret	2990	wrap_text	
-ret	2991	wrap_text	Word,wrap,on,space,s;,SUPER,CALIF,RAGIL,ISTIC,EXPIA,LIDOC,IOUS,words,hard-,break,.,Units,go in,the,label,row.,New,line.
-ret	2992	wrap_text	Word wrap,on spaces;,SUPERCALIF,RAGILISTIC,EXPIALIDOC,IOUS words,hard-break,. Units go,in the,label row.,New line.
-ret	2993	wrap_text	Word wrap,on spaces;,SUPERCALIF,RAGILISTIC,EXPIALIDOC,IOUS words,hard-break,. Units go,in the,label row.,New line.
-ret	2994	wrap_text	Word wrap on,spaces;,SUPERCALIFRAGILI,STICEXPIALIDOCIO,US words,hard-break.,Units go in the,label row.,New line.
-ret	2995	wrap_text	Word wrap on spaces;,SUPERCALIFRAGILISTICEXP,IALIDOCIOUS words,hard-break. Units go in,the label row.,New line.
-ret	2996	wrap_text	Word wrap on spaces;,SUPERCALIFRAGILISTICEXPIALIDOCIOU,S words hard-break. Units go in,the label row.,New line.
-ret	2997	wrap_text	Word wrap on,spaces;,SUPERCALIFRAGILI,STICEXPIALIDOCIO,US words,hard-break.,Units go in the,label row.,New line.
-ret	2998	wrap_text	Word wrap,on spaces;,SUPERCALIFR,AGILISTICEX,PIALIDOCIOU,S words,hard-break.,Units go in,the label,row.,New line.
-ret	2999	wrap_text	
-ret	3000	wrap_text	Tap a,row,to,send,hold,for,the,menu,swipe,left,to,delet,e,swipe,right,to,edit
-ret	3001	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe,right to,edit
-ret	3002	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe,right to,edit
-ret	3003	wrap_text	Tap a row to,send · hold for,the menu · swipe,left to delete,swipe right to,edit
-ret	3004	wrap_text	Tap a row to send,hold for the menu,swipe left to delete,swipe right to edit
-ret	3005	wrap_text	Tap a row to send · hold for the,menu · swipe left to delete,swipe right to edit
-ret	3006	wrap_text	Tap a row to,send · hold for,the menu · swipe,left to delete,swipe right to,edit
-ret	3007	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe right,to edit
-ret	3008	wrap_text	
-ret	3009	wrap_text	Each,wake/,comma,nd,slice,in,the,1:1,inter,leave,defau,lt,30ms
-ret	3010	wrap_text	Each,wake/comma,nd slice,in the 1:1,interleave,default,30ms
-ret	3011	wrap_text	Each,wake/comma,nd slice,in the 1:1,interleave,default,30ms
-ret	3012	wrap_text	Each,wake/command,slice in the 1:1,interleave,default 30ms
-ret	3013	wrap_text	Each wake/command slice,in the 1:1 interleave,default 30ms
-ret	3014	wrap_text	Each wake/command slice in the,1:1 interleave · default 30ms
-ret	3015	wrap_text	Each,wake/command,slice in the 1:1,interleave,default 30ms
-ret	3016	wrap_text	Each,wake/comman,d slice in,the 1:1,interleave,default,30ms
-ret	3017	wrap_text	
-ret	3018	wrap_text	Inter,leave,alter,nates,the,wake,and,the,comma,nd —,susta,ined,sends,the,comma,nd,only
-ret	3019	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
-ret	3020	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
-ret	3021	wrap_text	Interleave,alternates the,wake and the,command —,sustained sends,the command only
-ret	3022	wrap_text	Interleave alternates,the wake and the,command — sustained,sends the command only
-ret	3023	wrap_text	Interleave alternates the wake,and the command — sustained sends,the command only
-ret	3024	wrap_text	Interleave,alternates the,wake and the,command —,sustained sends,the command only
-ret	3025	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
-ret	3026	wrap_text	
-ret	3027	wrap_text	A,very,long,sente,nce –,with,an en,dash,–,that,keeps,going,until,it,wraps,more,than,once
-ret	3028	wrap_text	A very,long,sentence –,with an en,dash –,that keeps,going,until it,wraps more,than once
-ret	3029	wrap_text	A very,long,sentence –,with an en,dash –,that keeps,going,until it,wraps more,than once
-ret	3030	wrap_text	A very long,sentence – with,an en dash –,that keeps going,until it wraps,more than once
-ret	3031	wrap_text	A very long sentence –,with an en dash – that,keeps going until it,wraps more than once
-ret	3032	wrap_text	A very long sentence – with an en,dash – that keeps going until it,wraps more than once
-ret	3033	wrap_text	A very long,sentence – with,an en dash –,that keeps going,until it wraps,more than once
-ret	3034	wrap_text	A very long,sentence –,with an en,dash – that,keeps going,until it,wraps more,than once
-ret	3035	wrap_text	
-ret	3036	wrap_text	No br,eak h,ere\,,but,here,we,break,and,here,we,break,again
-ret	3037	wrap_text	No break h,ere\, but,here we,break and,here we,break,again
-ret	3038	wrap_text	No break h,ere\, but,here we,break and,here we,break,again
-ret	3039	wrap_text	No break here\,,but here we,break and here,we break again
-ret	3040	wrap_text	No break here\, but here,we break and here we,break again
-ret	3041	wrap_text	No break here\, but here we break,and here we break again
-ret	3042	wrap_text	No break here\,,but here we,break and here,we break again
-ret	3043	wrap_text	No break he,re\, but,here we,break and,here we,break again
-ret	3044	wrap_text	
-ret	3045	wrap_text	leadi,ng,and,repea,ted,space,s
-ret	3046	wrap_text	leading,and,repeated,spaces
-ret	3047	wrap_text	leading,and,repeated,spaces
-ret	3048	wrap_text	leading and,repeated spaces
-ret	3049	wrap_text	leading and repeated,spaces
-ret	3050	wrap_text	leading and repeated spaces
-ret	3051	wrap_text	leading and,repeated spaces
-ret	3052	wrap_text	leading and,repeated,spaces
-ret	3053	wrap_text	
-ret	3054	wrap_text	first,\e,third,after,a,blank,line,\e
-ret	3055	wrap_text	first,\e,third,after a,blank line,\e
-ret	3056	wrap_text	first,\e,third,after a,blank line,\e
-ret	3057	wrap_text	first,\e,third after a,blank line,\e
-ret	3058	wrap_text	first,\e,third after a blank,line,\e
-ret	3059	wrap_text	first,\e,third after a blank line,\e
-ret	3060	wrap_text	first,\e,third after a,blank line,\e
-ret	3061	wrap_text	first,\e,third after,a blank,line,\e
-ret	3062	wrap_text	
-ret	3063	wrap_text	start,s,with,a dot,then,more,and a,trail,ing,dot
-ret	3064	wrap_text	starts,with a dot,then more,and a,trailing,dot
-ret	3065	wrap_text	starts,with a dot,then more,and a,trailing,dot
-ret	3066	wrap_text	starts with a,dot · then more,and a trailing,dot
-ret	3067	wrap_text	starts with a dot,then more · and a,trailing dot
-ret	3068	wrap_text	starts with a dot · then more,and a trailing dot
-ret	3069	wrap_text	starts with a,dot · then more,and a trailing,dot
-ret	3070	wrap_text	starts with,a dot,then more,and a,trailing,dot
-ret	3071	wrap_text	
-ret	3072	wrap_text	ABCDE,FGHIJ,KLMNO,PQRST,UVWXY,ZABCD,EFGHI,JKLMN,OPQRS,TUVWX,YZ012,34567,89
-ret	3073	wrap_text	ABCDEFGHIJ,KLMNOPQRST,UVWXYZABCD,EFGHIJKLMN,OPQRSTUVWX,YZ01234567,89
-ret	3074	wrap_text	ABCDEFGHIJ,KLMNOPQRST,UVWXYZABCD,EFGHIJKLMN,OPQRSTUVWX,YZ01234567,89
-ret	3075	wrap_text	ABCDEFGHIJKLMNOP,QRSTUVWXYZABCDEF,GHIJKLMNOPQRSTUV,WXYZ0123456789
-ret	3076	wrap_text	ABCDEFGHIJKLMNOPQRSTUVW,XYZABCDEFGHIJKLMNOPQRST,UVWXYZ0123456789
-ret	3077	wrap_text	ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFG,HIJKLMNOPQRSTUVWXYZ0123456789
-ret	3078	wrap_text	ABCDEFGHIJKLMNOP,QRSTUVWXYZABCDEF,GHIJKLMNOPQRSTUV,WXYZ0123456789
-ret	3079	wrap_text	ABCDEFGHIJK,LMNOPQRSTUV,WXYZABCDEFG,HIJKLMNOPQR,STUVWXYZ012,3456789
-ret	3080	wrap_text	
-ret	3081	wrap_text	x · —,y
-ret	3082	wrap_text	x · — · y
-ret	3083	wrap_text	x · — · y
-ret	3084	wrap_text	x · — · y
-ret	3085	wrap_text	x · — · y
+ret	2990	fit_text	A    B
+ret	2991	fit_text	A    B
+ret	2992	fit_text	A    B
+ret	2993	fit_text	A…
+ret	2994	wrap_text	
+ret	2995	wrap_text	Word,wrap,on,space,s;,SUPER,CALIF,RAGIL,ISTIC,EXPIA,LIDOC,IOUS,words,hard-,break,.,Units,go in,the,label,row.,New,line.
+ret	2996	wrap_text	Word wrap,on spaces;,SUPERCALIF,RAGILISTIC,EXPIALIDOC,IOUS words,hard-break,. Units go,in the,label row.,New line.
+ret	2997	wrap_text	Word wrap,on spaces;,SUPERCALIF,RAGILISTIC,EXPIALIDOC,IOUS words,hard-break,. Units go,in the,label row.,New line.
+ret	2998	wrap_text	Word wrap on,spaces;,SUPERCALIFRAGILI,STICEXPIALIDOCIO,US words,hard-break.,Units go in the,label row.,New line.
+ret	2999	wrap_text	Word wrap on spaces;,SUPERCALIFRAGILISTICEXP,IALIDOCIOUS words,hard-break. Units go in,the label row.,New line.
+ret	3000	wrap_text	Word wrap on spaces;,SUPERCALIFRAGILISTICEXPIALIDOCIOU,S words hard-break. Units go in,the label row.,New line.
+ret	3001	wrap_text	Word wrap on,spaces;,SUPERCALIFRAGILI,STICEXPIALIDOCIO,US words,hard-break.,Units go in the,label row.,New line.
+ret	3002	wrap_text	Word wrap,on spaces;,SUPERCALIFR,AGILISTICEX,PIALIDOCIOU,S words,hard-break.,Units go in,the label,row.,New line.
+ret	3003	wrap_text	
+ret	3004	wrap_text	Tap a,row,to,send,hold,for,the,menu,swipe,left,to,delet,e,swipe,right,to,edit
+ret	3005	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe,right to,edit
+ret	3006	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe,right to,edit
+ret	3007	wrap_text	Tap a row to,send · hold for,the menu · swipe,left to delete,swipe right to,edit
+ret	3008	wrap_text	Tap a row to send,hold for the menu,swipe left to delete,swipe right to edit
+ret	3009	wrap_text	Tap a row to send · hold for the,menu · swipe left to delete,swipe right to edit
+ret	3010	wrap_text	Tap a row to,send · hold for,the menu · swipe,left to delete,swipe right to,edit
+ret	3011	wrap_text	Tap a row,to send,hold for,the menu,swipe left,to delete,swipe right,to edit
+ret	3012	wrap_text	
+ret	3013	wrap_text	Each,wake/,comma,nd,slice,in,the,1:1,inter,leave,defau,lt,30ms
+ret	3014	wrap_text	Each,wake/comma,nd slice,in the 1:1,interleave,default,30ms
+ret	3015	wrap_text	Each,wake/comma,nd slice,in the 1:1,interleave,default,30ms
+ret	3016	wrap_text	Each,wake/command,slice in the 1:1,interleave,default 30ms
+ret	3017	wrap_text	Each wake/command slice,in the 1:1 interleave,default 30ms
+ret	3018	wrap_text	Each wake/command slice in the,1:1 interleave · default 30ms
+ret	3019	wrap_text	Each,wake/command,slice in the 1:1,interleave,default 30ms
+ret	3020	wrap_text	Each,wake/comman,d slice in,the 1:1,interleave,default,30ms
+ret	3021	wrap_text	
+ret	3022	wrap_text	Inter,leave,alter,nates,the,wake,and,the,comma,nd —,susta,ined,sends,the,comma,nd,only
+ret	3023	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
+ret	3024	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
+ret	3025	wrap_text	Interleave,alternates the,wake and the,command —,sustained sends,the command only
+ret	3026	wrap_text	Interleave alternates,the wake and the,command — sustained,sends the command only
+ret	3027	wrap_text	Interleave alternates the wake,and the command — sustained sends,the command only
+ret	3028	wrap_text	Interleave,alternates the,wake and the,command —,sustained sends,the command only
+ret	3029	wrap_text	Interleave,alternates,the wake,and the,command —,sustained,sends the,command,only
+ret	3030	wrap_text	
+ret	3031	wrap_text	A,very,long,sente,nce –,with,an en,dash,–,that,keeps,going,until,it,wraps,more,than,once
+ret	3032	wrap_text	A very,long,sentence –,with an en,dash –,that keeps,going,until it,wraps more,than once
+ret	3033	wrap_text	A very,long,sentence –,with an en,dash –,that keeps,going,until it,wraps more,than once
+ret	3034	wrap_text	A very long,sentence – with,an en dash –,that keeps going,until it wraps,more than once
+ret	3035	wrap_text	A very long sentence –,with an en dash – that,keeps going until it,wraps more than once
+ret	3036	wrap_text	A very long sentence – with an en,dash – that keeps going until it,wraps more than once
+ret	3037	wrap_text	A very long,sentence – with,an en dash –,that keeps going,until it wraps,more than once
+ret	3038	wrap_text	A very long,sentence –,with an en,dash – that,keeps going,until it,wraps more,than once
+ret	3039	wrap_text	
+ret	3040	wrap_text	No br,eak h,ere\,,but,here,we,break,and,here,we,break,again
+ret	3041	wrap_text	No break h,ere\, but,here we,break and,here we,break,again
+ret	3042	wrap_text	No break h,ere\, but,here we,break and,here we,break,again
+ret	3043	wrap_text	No break here\,,but here we,break and here,we break again
+ret	3044	wrap_text	No break here\, but here,we break and here we,break again
+ret	3045	wrap_text	No break here\, but here we break,and here we break again
+ret	3046	wrap_text	No break here\,,but here we,break and here,we break again
+ret	3047	wrap_text	No break he,re\, but,here we,break and,here we,break again
+ret	3048	wrap_text	
+ret	3049	wrap_text	leadi,ng,and,repea,ted,space,s
+ret	3050	wrap_text	leading,and,repeated,spaces
+ret	3051	wrap_text	leading,and,repeated,spaces
+ret	3052	wrap_text	leading and,repeated spaces
+ret	3053	wrap_text	leading and repeated,spaces
+ret	3054	wrap_text	leading and repeated spaces
+ret	3055	wrap_text	leading and,repeated spaces
+ret	3056	wrap_text	leading and,repeated,spaces
+ret	3057	wrap_text	
+ret	3058	wrap_text	first,\e,third,after,a,blank,line,\e
+ret	3059	wrap_text	first,\e,third,after a,blank line,\e
+ret	3060	wrap_text	first,\e,third,after a,blank line,\e
+ret	3061	wrap_text	first,\e,third after a,blank line,\e
+ret	3062	wrap_text	first,\e,third after a blank,line,\e
+ret	3063	wrap_text	first,\e,third after a blank line,\e
+ret	3064	wrap_text	first,\e,third after a,blank line,\e
+ret	3065	wrap_text	first,\e,third after,a blank,line,\e
+ret	3066	wrap_text	
+ret	3067	wrap_text	start,s,with,a dot,then,more,and a,trail,ing,dot
+ret	3068	wrap_text	starts,with a dot,then more,and a,trailing,dot
+ret	3069	wrap_text	starts,with a dot,then more,and a,trailing,dot
+ret	3070	wrap_text	starts with a,dot · then more,and a trailing,dot
+ret	3071	wrap_text	starts with a dot,then more · and a,trailing dot
+ret	3072	wrap_text	starts with a dot · then more,and a trailing dot
+ret	3073	wrap_text	starts with a,dot · then more,and a trailing,dot
+ret	3074	wrap_text	starts with,a dot,then more,and a,trailing,dot
+ret	3075	wrap_text	
+ret	3076	wrap_text	ABCDE,FGHIJ,KLMNO,PQRST,UVWXY,ZABCD,EFGHI,JKLMN,OPQRS,TUVWX,YZ012,34567,89
+ret	3077	wrap_text	ABCDEFGHIJ,KLMNOPQRST,UVWXYZABCD,EFGHIJKLMN,OPQRSTUVWX,YZ01234567,89
+ret	3078	wrap_text	ABCDEFGHIJ,KLMNOPQRST,UVWXYZABCD,EFGHIJKLMN,OPQRSTUVWX,YZ01234567,89
+ret	3079	wrap_text	ABCDEFGHIJKLMNOP,QRSTUVWXYZABCDEF,GHIJKLMNOPQRSTUV,WXYZ0123456789
+ret	3080	wrap_text	ABCDEFGHIJKLMNOPQRSTUVW,XYZABCDEFGHIJKLMNOPQRST,UVWXYZ0123456789
+ret	3081	wrap_text	ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFG,HIJKLMNOPQRSTUVWXYZ0123456789
+ret	3082	wrap_text	ABCDEFGHIJKLMNOP,QRSTUVWXYZABCDEF,GHIJKLMNOPQRSTUV,WXYZ0123456789
+ret	3083	wrap_text	ABCDEFGHIJK,LMNOPQRSTUV,WXYZABCDEFG,HIJKLMNOPQR,STUVWXYZ012,3456789
+ret	3084	wrap_text	
+ret	3085	wrap_text	x · —,y
 ret	3086	wrap_text	x · — · y
 ret	3087	wrap_text	x · — · y
 ret	3088	wrap_text	x · — · y
-ret	3089	wrap_text	
-ret	3090	wrap_text	word,—
-ret	3091	wrap_text	word —
-ret	3092	wrap_text	word —
-ret	3093	wrap_text	word —
-ret	3094	wrap_text	word —
+ret	3089	wrap_text	x · — · y
+ret	3090	wrap_text	x · — · y
+ret	3091	wrap_text	x · — · y
+ret	3092	wrap_text	x · — · y
+ret	3093	wrap_text	
+ret	3094	wrap_text	word,—
 ret	3095	wrap_text	word —
 ret	3096	wrap_text	word —
 ret	3097	wrap_text	word —
-ret	3098	wrap_text	
-ret	3099	wrap_text	µ°,Δ±·×÷,→←,…✓²³Ω,≤≥≈,‘’“”,lower,case:,gjpqy
-ret	3100	wrap_text	µ° Δ±·×÷,→← …✓²³Ω,≤≥≈ ‘’“”,lower,case:,gjpqy
-ret	3101	wrap_text	µ° Δ±·×÷,→← …✓²³Ω,≤≥≈ ‘’“”,lower,case:,gjpqy
-ret	3102	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈ ‘’“”,lower case:,gjpqy
-ret	3103	wrap_text	µ° Δ±·×÷ →← …✓²³Ω ≤≥≈,‘’“” lower case: gjpqy
-ret	3104	wrap_text	µ° Δ±·×÷ →← …✓²³Ω ≤≥≈ ‘’“” lower,case: gjpqy
-ret	3105	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈ ‘’“”,lower case:,gjpqy
-ret	3106	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈,‘’“” lower,case: gjpqy
-ret	3107	token_lines	A · B,C
-ret	3108	token_lines	A · B · C
-ret	3109	token_lines	A · B · C
-ret	3110	token_lines	A · B · C
-ret	3111	token_lines	SWIPE…,SWIPE…,HOLD…,TAP T…
-ret	3112	token_lines	SWIPE LEFT TO D…,SWIPE RIGHT TO…,HOLD FOR THE ME…,TAP TO SEND
-ret	3113	token_lines	SWIPE LEFT TO DELETE,SWIPE RIGHT TO EDIT,HOLD FOR THE MENU · TAP TO SEND
-ret	3114	token_lines	SWIPE LEF…
-ret	3115	token_lines	ONE
-ret	3116	token_lines	ONE
-ret	3117	token_lines	ONE
-ret	3118	token_lines	ONE
-ret	3119	token_lines	
-ret	3120	token_lines	
-ret	3121	token_lines	
-ret	3122	token_lines	
-ret	3123	token_lines	LEADI…
-ret	3124	token_lines	LEADING
-ret	3125	token_lines	LEADING
-ret	3126	token_lines	 · LEADING
-ret	3127	token_lines	A VER…,B
-ret	3128	token_lines	A VERY LONG TOK…,B
-ret	3129	token_lines	A VERY LONG TOKEN THAT DOES NOT…,B
-ret	3130	token_lines	A VERY LO…
-ret	3131	upper	SCAN
-ret	3132	upper	CROSS-FADE: RED / BLUE
-ret	3133	upper	µS BURST
-ret	3134	upper	STRAßE
-ret	3135	upper	CAFÉ ÉLAN
-ret	3136	upper	Ǆ Ǆ
-ret	3137	upper	MIXED 123 ÄÖÜ
-ret	3138	upper	
-ret	3139	upper	ALREADY UPPER
-ret	3140	cx	11
-ret	3141	cx	15
-ret	3142	cx	-10
-ret	3143	cx	38
-ret	3144	cx	3
-ret	3145	cx	-9
-ret	3146	round	0
-ret	3147	round	1
-ret	3148	round	2
-ret	3149	round	3
-ret	3150	round	-1
-ret	3151	round	-2
-ret	3152	round	-3
-ret	3153	round	1
-ret	3154	round	0
-ret	3155	round	0
-ret	3156	round	123
-ret	3157	round	7
-ret	3158	round	-8
-ret	3159	interval_stop	0
-ret	3160	interval_text	0.5
-ret	3161	interval_stop	0
-ret	3162	interval_text	0.4
-ret	3163	interval_stop	1
-ret	3164	interval_text	0.8
-ret	3165	interval_stop	1
-ret	3166	interval_text	1.0
-ret	3167	interval_stop	2
-ret	3168	interval_text	1.3
-ret	3169	interval_stop	5
-ret	3170	interval_text	3.0
-ret	3171	interval_stop	5
-ret	3172	interval_text	2.9
-ret	3173	interval_stop	24
-ret	3174	interval_text	12.3
-ret	3175	interval_stop	59
-ret	3176	interval_text	29.8
-ret	3177	interval_stop	60
-ret	3178	interval_text	30.0
-ret	3179	interval_stop	60
-ret	3180	interval_text	45.0
-ret	3181	interval_stop	0
-ret	3182	interval_text	1.0
-ret	3183	interval_stop	0
-ret	3184	interval_text	0.0
+ret	3098	wrap_text	word —
+ret	3099	wrap_text	word —
+ret	3100	wrap_text	word —
+ret	3101	wrap_text	word —
+ret	3102	wrap_text	
+ret	3103	wrap_text	µ°,Δ±·×÷,→←,…✓²³Ω,≤≥≈,‘’“”,lower,case:,gjpqy
+ret	3104	wrap_text	µ° Δ±·×÷,→← …✓²³Ω,≤≥≈ ‘’“”,lower,case:,gjpqy
+ret	3105	wrap_text	µ° Δ±·×÷,→← …✓²³Ω,≤≥≈ ‘’“”,lower,case:,gjpqy
+ret	3106	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈ ‘’“”,lower case:,gjpqy
+ret	3107	wrap_text	µ° Δ±·×÷ →← …✓²³Ω ≤≥≈,‘’“” lower case: gjpqy
+ret	3108	wrap_text	µ° Δ±·×÷ →← …✓²³Ω ≤≥≈ ‘’“” lower,case: gjpqy
+ret	3109	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈ ‘’“”,lower case:,gjpqy
+ret	3110	wrap_text	µ° Δ±·×÷ →←,…✓²³Ω ≤≥≈,‘’“” lower,case: gjpqy
+ret	3111	token_lines	A · B,C
+ret	3112	token_lines	A · B · C
+ret	3113	token_lines	A · B · C
+ret	3114	token_lines	A · B · C
+ret	3115	token_lines	SWIPE…,SWIPE…,HOLD…,TAP T…
+ret	3116	token_lines	SWIPE LEFT TO D…,SWIPE RIGHT TO…,HOLD FOR THE ME…,TAP TO SEND
+ret	3117	token_lines	SWIPE LEFT TO DELETE,SWIPE RIGHT TO EDIT,HOLD FOR THE MENU · TAP TO SEND
+ret	3118	token_lines	SWIPE LEF…
+ret	3119	token_lines	ONE
+ret	3120	token_lines	ONE
+ret	3121	token_lines	ONE
+ret	3122	token_lines	ONE
+ret	3123	token_lines	
+ret	3124	token_lines	
+ret	3125	token_lines	
+ret	3126	token_lines	
+ret	3127	token_lines	LEADI…
+ret	3128	token_lines	LEADING
+ret	3129	token_lines	LEADING
+ret	3130	token_lines	 · LEADING
+ret	3131	token_lines	A VER…,B
+ret	3132	token_lines	A VERY LONG TOK…,B
+ret	3133	token_lines	A VERY LONG TOKEN THAT DOES NOT…,B
+ret	3134	token_lines	A VERY LO…
+ret	3135	upper	SCAN
+ret	3136	upper	CROSS-FADE: RED / BLUE
+ret	3137	upper	µS BURST
+ret	3138	upper	STRAßE
+ret	3139	upper	CAFÉ ÉLAN
+ret	3140	upper	Ǆ Ǆ
+ret	3141	upper	MIXED 123 ÄÖÜ
+ret	3142	upper	
+ret	3143	upper	ALREADY UPPER
+ret	3144	cx	11
+ret	3145	cx	15
+ret	3146	cx	-10
+ret	3147	cx	38
+ret	3148	cx	3
+ret	3149	cx	-9
+ret	3150	round	0
+ret	3151	round	1
+ret	3152	round	2
+ret	3153	round	3
+ret	3154	round	-1
+ret	3155	round	-2
+ret	3156	round	-3
+ret	3157	round	1
+ret	3158	round	0
+ret	3159	round	0
+ret	3160	round	123
+ret	3161	round	7
+ret	3162	round	-8
+ret	3163	interval_stop	0
+ret	3164	interval_text	0.5
+ret	3165	interval_stop	0
+ret	3166	interval_text	0.4
+ret	3167	interval_stop	1
+ret	3168	interval_text	0.8
+ret	3169	interval_stop	1
+ret	3170	interval_text	1.0
+ret	3171	interval_stop	2
+ret	3172	interval_text	1.3
+ret	3173	interval_stop	5
+ret	3174	interval_text	3.0
+ret	3175	interval_stop	5
+ret	3176	interval_text	2.9
+ret	3177	interval_stop	24
+ret	3178	interval_text	12.3
+ret	3179	interval_stop	59
+ret	3180	interval_text	29.8
+ret	3181	interval_stop	60
+ret	3182	interval_text	30.0
+ret	3183	interval_stop	60
+ret	3184	interval_text	45.0
 ret	3185	interval_stop	0
-ret	3186	interval_text	0.7
-ret	3187	interval_text	0.1
-ret	3188	interval_text	2.5
-ret	3189	interval_text	3.3
-ret	3190	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
-ret	3191	alarm_inverted	0
-ret	3192	palette	#090909,#3CFF6E,#CEFFDB,#309249,#FF5028
-ret	3193	alarm_inverted	0
-ret	3194	palette	#090909,#30E8FF,#CBF9FF,#298691,#FF5028
+ret	3186	interval_text	1.0
+ret	3187	interval_stop	0
+ret	3188	interval_text	0.0
+ret	3189	interval_stop	0
+ret	3190	interval_text	0.7
+ret	3191	interval_text	0.1
+ret	3192	interval_text	2.5
+ret	3193	interval_text	3.3
+ret	3194	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
 ret	3195	alarm_inverted	0
-ret	3196	palette	#090909,#4CA0FF,#D2E7FF,#335D8D,#FF5028
+ret	3196	palette	#090909,#3CFF6E,#CEFFDB,#309249,#FF5028
 ret	3197	alarm_inverted	0
-ret	3198	palette	#090909,#FF4030,#FFCFCB,#892921,#FF5028
-ret	3199	alarm_inverted	1
-ret	3200	palette	#090909,#F0F0F0,#FBFBFB,#8E8E8E,#FF5028
+ret	3198	palette	#090909,#30E8FF,#CBF9FF,#298691,#FF5028
+ret	3199	alarm_inverted	0
+ret	3200	palette	#090909,#4CA0FF,#D2E7FF,#335D8D,#FF5028
 ret	3201	alarm_inverted	0
-ret	3202	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
-ret	3203	alarm_inverted	0
-ret	3204	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
+ret	3202	palette	#090909,#FF4030,#FFCFCB,#892921,#FF5028
+ret	3203	alarm_inverted	1
+ret	3204	palette	#090909,#F0F0F0,#FBFBFB,#8E8E8E,#FF5028
 ret	3205	alarm_inverted	0
-ret	3206	palette	#090909,#FF8800,#FFE1BF,#8D520D,#FF5028
-ret	3207	alarm_inverted	1
-ret	3208	palette	#090909,#808080,#DFDFDF,#4C4C4C,#FF5028
+ret	3206	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
+ret	3207	alarm_inverted	0
+ret	3208	palette	#090909,#FFB014,#FFE8C4,#966428,#FF5028
 ret	3209	alarm_inverted	0
-ret	3210	palette	#090909,#000000,#BFBFBF,#000000,#FF5028
-ret	3211	alarm_inverted	0
-ret	3212	palette	#090909,#FFFFFF,#FFFFFF,#969696,#FF5028
+ret	3210	palette	#090909,#FF8800,#FFE1BF,#8D520D,#FF5028
+ret	3211	alarm_inverted	1
+ret	3212	palette	#090909,#808080,#DFDFDF,#4C4C4C,#FF5028
 ret	3213	alarm_inverted	0
-ret	3214	palette	#090909,#FF0000,#FFBFBF,#850505,#FF5028
-ret	3215	alarm_inverted	1
-ret	3216	palette	#090909,#FF0030,#FFBFCB,#85051D,#FF5028
-ret	3217	alarm_inverted	1
-ret	3218	palette	#090909,#FF0040,#FFBFCF,#850525,#FF5028
-ret	3219	alarm_inverted	0
-ret	3220	palette	#090909,#FF00FF,#FFBFFF,#860686,#FF5028
-ret	3221	alarm_inverted	0
-ret	3222	palette	#090909,#123456,#C4CCD5,#0D1E2F,#FF5028
+ret	3214	palette	#090909,#000000,#BFBFBF,#000000,#FF5028
+ret	3215	alarm_inverted	0
+ret	3216	palette	#090909,#FFFFFF,#FFFFFF,#969696,#FF5028
+ret	3217	alarm_inverted	0
+ret	3218	palette	#090909,#FF0000,#FFBFBF,#850505,#FF5028
+ret	3219	alarm_inverted	1
+ret	3220	palette	#090909,#FF0030,#FFBFCB,#85051D,#FF5028
+ret	3221	alarm_inverted	1
+ret	3222	palette	#090909,#FF0040,#FFBFCF,#850525,#FF5028
 ret	3223	alarm_inverted	0
-ret	3224	palette	#090909,#3CFF6E,#CEFFDB,#309249,#FF5028
+ret	3224	palette	#090909,#FF00FF,#FFBFFF,#860686,#FF5028
 ret	3225	alarm_inverted	0
-ret	3226	palette	#090909,#30E8FF,#CBF9FF,#298691,#FF5028
+ret	3226	palette	#090909,#123456,#C4CCD5,#0D1E2F,#FF5028
 ret	3227	alarm_inverted	0
-ret	3228	palette	#090909,#FF5028,#FFD3C9,#8A321E,#FF5028
-ret	3229	alarm_inverted	1
-ret	3230	palette	#090909,#7F7F80,#DFDFDF,#4B4B4B,#FF5028
+ret	3228	palette	#090909,#3CFF6E,#CEFFDB,#309249,#FF5028
+ret	3229	alarm_inverted	0
+ret	3230	palette	#090909,#30E8FF,#CBF9FF,#298691,#FF5028
 ret	3231	alarm_inverted	0
-ret	3232	metrics	5,9,7,6,11
-ret	3233	metrics	10,18,14,12,20
-ret	3234	metrics	15,27,21,18,29
-ret	3235	constants	3,13,3,14,2,11,10,3,8,11,15,13,4,13,45,6,5,5,60,6,5,5,251,10
-ret	3236	group_top	-5
-ret	3237	group_top	0
-ret	3238	group_top	57
-ret	3239	group_top	58
-ret	3240	group_top	62
-ret	3241	group_top	399
-ret	3242	layout	207,448,24,431,3,203,201,15,26,26,30,44,54,58,402,416,399,396,338,13,39,4
-ret	3243	x	3
-ret	3244	x	23
-ret	3245	x	53
-ret	3246	x	70
-ret	3247	x	104
-ret	3248	x	128
-ret	3249	x	154
-ret	3250	x	204
-ret	3251	x	-17
-ret	3252	x	244
-ret	3253	split	3,201
-ret	3254	split	3,97,106,98
-ret	3255	split	3,64,71,64,139,65
-ret	3256	split	10,22,36,22,62,22,88,22
-ret	3257	split	3,40,43,40,83,40,123,40,163,41
-ret	3258	split	3,-3,6,-3,9,-3,12,-3,15,-3,18,-3,21,2
-ret	3259	split	0,-1,5,0
-ret	3260	tab_cell	4,402,39,13
-ret	3261	tab_cell	44,402,39,13
-ret	3262	tab_cell	84,402,39,13
-ret	3263	tab_cell	124,402,39,13
-ret	3264	tab_cell	164,402,39,13
-ret	3265	tab_cell	4,416,39,13
-ret	3266	tab_cell	44,416,39,13
-ret	3267	tab_cell	84,416,39,13
-ret	3268	tab_cell	124,416,39,13
-ret	3269	tab_cell	164,416,39,13
-ret	3270	tab_label	SCAN
-ret	3271	tab_label	TX
-ret	3272	tab_label	WAND
-ret	3273	tab_label	AUTO
-ret	3274	tab_label	LINK
-ret	3275	tab_label	LOGS
-ret	3276	tab_label	IMAGIN
-ret	3277	tab_label	DIAG
-ret	3278	tab_label	LAB
-ret	3279	tab_label	SETUP
-ret	3280	tab_key	scan
-ret	3281	tab_key	scan
-ret	3282	tab_key	settings
-ret	3283	tab_key	settings
-ret	3284	tab_key	settings
-ret	3285	tab_key	lab
-ret	3286	tab_key	\N
-ret	3287	tab_key	\N
-ret	3288	tab_key	tx
+ret	3232	palette	#090909,#FF5028,#FFD3C9,#8A321E,#FF5028
+ret	3233	alarm_inverted	1
+ret	3234	palette	#090909,#7F7F80,#DFDFDF,#4B4B4B,#FF5028
+ret	3235	alarm_inverted	0
+ret	3236	metrics	5,9,7,6,11
+ret	3237	metrics	10,18,14,12,20
+ret	3238	metrics	15,27,21,18,29
+ret	3239	constants	3,13,3,14,2,11,10,3,8,11,15,13,4,13,45,6,5,5,60,6,5,5,251,10
+ret	3240	group_top	-5
+ret	3241	group_top	0
+ret	3242	group_top	57
+ret	3243	group_top	58
+ret	3244	group_top	62
+ret	3245	group_top	417
+ret	3246	layout	207,448,24,431,3,203,201,15,26,26,30,44,54,58,418,417,414,356,13,39,4
+ret	3247	x	3
+ret	3248	x	23
+ret	3249	x	53
+ret	3250	x	70
+ret	3251	x	104
+ret	3252	x	128
+ret	3253	x	154
+ret	3254	x	204
+ret	3255	x	-17
+ret	3256	x	244
+ret	3257	split	3,201
+ret	3258	split	3,97,106,98
+ret	3259	split	3,64,71,64,139,65
+ret	3260	split	10,22,36,22,62,22,88,22
+ret	3261	split	3,40,43,40,83,40,123,40,163,41
+ret	3262	split	3,-3,6,-3,9,-3,12,-3,15,-3,18,-3,21,2
+ret	3263	split	0,-1,5,0
+ret	3264	tab_label	SCAN
+ret	3265	tab_label	TX
+ret	3266	tab_label	WAND
+ret	3267	tab_label	AUTO
+ret	3268	tab_label	LINK
+ret	3269	tab_label	LOGS
+ret	3270	tab_label	IMAGIN
+ret	3271	tab_label	DIAG
+ret	3272	tab_label	LAB
+ret	3273	tab_label	SETUP
+ret	3274	tab_key	scan
+ret	3275	tab_key	scan
+ret	3276	tab_key	settings
+ret	3277	tab_key	settings
+ret	3278	tab_key	settings
+ret	3279	tab_key	lab
+ret	3280	tab_key	\N
+ret	3281	tab_key	\N
+ret	3282	tab_key	tx
 colors	0	
 cells	bb2b03958b605025	0
 end	helpers
 page	chrome	x2	AMBER
-ret	3290	frame	\N
-ret	3291	state	0,0,58,207,338,1
-ret	3292	end_frame	\N
-ret	3293	checkpoint	4fc69c69ee040015,2,499bf2153a3c2f45,0
-ret	3294	clear	\N
-ret	3295	frame	\N
-ret	3296	state	0,0,58,207,338,1
-ret	3297	end_frame	\N
-ret	3298	checkpoint	c4ae804474302f62,2,b44c8bb74b6aba0e,0
-ret	3299	clear	\N
-ret	3300	frame	\N
-ret	3301	state	0,0,58,207,338,1
-ret	3302	end_frame	\N
-ret	3303	checkpoint	286bcdf0724ceee1,4,cdff34170e5ba1fa,0
-ret	3304	clear	\N
-ret	3305	frame	\N
-ret	3306	state	0,0,58,207,338,1
-ret	3307	end_frame	\N
-ret	3308	checkpoint	f971a22e2aa9d434,3,6bb093903a7ce726,0
-ret	3309	clear	\N
-ret	3310	frame	\N
-ret	3311	state	0,0,58,207,338,1
-ret	3312	end_frame	\N
-ret	3313	checkpoint	42f12943d76dc1ee,3,9a53a70e325f4d28,0
-ret	3314	clear	\N
-ret	3315	frame	\N
-ret	3316	state	0,0,58,207,338,1
-ret	3317	end_frame	\N
-ret	3318	checkpoint	31fd9a2822542ffc,2,5c2c607a3e60be57,0
-ret	3319	clear	\N
-ret	3320	frame	\N
-ret	3321	state	-12,0,58,207,338,1
-ret	3322	end_frame	\N
-ret	3323	checkpoint	00a5cedf459dfaef,3,a2a60da50356e5d9,0
-ret	3324	clear	\N
-ret	3325	frame	\N
-ret	3326	state	0,0,58,207,338,1
-ret	3327	end_frame	\N
-ret	3328	checkpoint	9b805da4dc07d71a,3,54bd941876fce94a,0
-ret	3329	clear	\N
-ret	3330	frame	\N
-ret	3331	state	0,0,58,207,338,1
-ret	3332	end_frame	\N
-ret	3333	checkpoint	a7e6dc23004c9a4f,2,dff776af61c00beb,0
-ret	3334	clear	\N
-ret	3335	frame	\N
-ret	3336	state	0,0,58,207,338,1
-ret	3337	end_frame	\N
-ret	3338	checkpoint	fa9dd7c38b2712d3,2,b4162021c18df5a1,0
-ret	3339	clear	\N
-ret	3340	frame	\N
-ret	3341	state	0,0,58,207,338,1
-ret	3342	end_frame	\N
-ret	3343	checkpoint	a0d08e5fe56e0f54,3,53a8e70a97345c7c,0
-ret	3344	clear	\N
-ret	3345	frame	\N
-ret	3346	end_frame	\N
+ret	3284	frame	\N
+ret	3285	state	0,0,58,207,356,1
+ret	3286	end_frame	\N
+ret	3287	checkpoint	fdfded07513380b1,2,5ad1262eb8180834,0
+ret	3288	clear	\N
+ret	3289	frame	\N
+ret	3290	state	0,0,58,207,356,1
+ret	3291	end_frame	\N
+ret	3292	checkpoint	fd83fe8c0f71c974,2,6bb9679608ec3563,0
+ret	3293	clear	\N
+ret	3294	frame	\N
+ret	3295	state	0,0,58,207,356,1
+ret	3296	end_frame	\N
+ret	3297	checkpoint	dcb58b0c18c41adf,4,8a681e37a6e85977,0
+ret	3298	clear	\N
+ret	3299	frame	\N
+ret	3300	state	0,0,58,207,356,1
+ret	3301	end_frame	\N
+ret	3302	checkpoint	53683b8bb4b926da,3,cd5f5215988617c3,0
+ret	3303	clear	\N
+ret	3304	frame	\N
+ret	3305	state	0,0,58,207,356,1
+ret	3306	end_frame	\N
+ret	3307	checkpoint	9f8102497d327b00,3,40169fefd9ff4275,0
+ret	3308	clear	\N
+ret	3309	frame	\N
+ret	3310	state	0,0,58,207,356,1
+ret	3311	end_frame	\N
+ret	3312	checkpoint	85419baf478bdbb6,2,ab9c88d7c452b32a,0
+ret	3313	clear	\N
+ret	3314	frame	\N
+ret	3315	state	-12,0,58,207,356,1
+ret	3316	end_frame	\N
+ret	3317	checkpoint	50be8421cd714f55,3,971e98d35eba91ba,0
+ret	3318	clear	\N
+ret	3319	frame	\N
+ret	3320	state	0,0,58,207,356,1
+ret	3321	end_frame	\N
+ret	3322	checkpoint	e73c8ce740867776,3,ee2caf60715967f7,0
+ret	3323	clear	\N
+ret	3324	frame	\N
+ret	3325	state	0,0,58,207,356,1
+ret	3326	end_frame	\N
+ret	3327	checkpoint	067fe0cf5beaf38d,2,f743812760e5447c,0
+ret	3328	clear	\N
+ret	3329	frame	\N
+ret	3330	state	0,0,58,207,356,1
+ret	3331	end_frame	\N
+ret	3332	checkpoint	ff6a1be9908bede7,2,0ef3b454fc9231b8,0
+ret	3333	clear	\N
+ret	3334	frame	\N
+ret	3335	state	0,0,58,207,356,1
+ret	3336	end_frame	\N
+ret	3337	checkpoint	00e43a907e1dee40,3,5f28efe8d514ea41,0
+ret	3338	clear	\N
+ret	3339	frame	\N
+ret	3340	end_frame	\N
 colors	0	
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	3	416	40	15	start
-hit	45	416	159	15	win:lab
-cells	36093ad439e73913	2002
+hit	3	418	34	13	start
+hit	39	418	165	13	win:lab
+cells	94a23f8095859251	1940
 end	chrome
 page	chrome_red	x2	RED
-ret	3348	frame	\N
-ret	3349	state	0,0,58,207,338,1
-ret	3350	end_frame	\N
-ret	3351	checkpoint	286bcdf0724ceee1,4,cdff34170e5ba1fa,0
-ret	3352	clear	\N
-ret	3353	frame	\N
-ret	3354	state	0,0,58,207,338,1
-ret	3355	end_frame	\N
-ret	3356	checkpoint	106d79d8c80f9069,3,6bb093903a7ce726,0
-ret	3357	clear	\N
-ret	3358	frame	\N
-ret	3359	state	0,0,58,207,338,1
-ret	3360	end_frame	\N
-ret	3361	checkpoint	e0ada8cdb5cdd4a6,3,05d0bdce2ed33b1c,0
-ret	3362	clear	\N
-ret	3363	frame	\N
-ret	3364	state	0,0,58,207,338,1
-ret	3365	end_frame	\N
-ret	3366	checkpoint	31fd9a2822542ffc,2,5c2c607a3e60be57,0
-ret	3367	clear	\N
-ret	3368	frame	\N
-ret	3369	end_frame	\N
+ret	3342	frame	\N
+ret	3343	state	0,0,58,207,356,1
+ret	3344	end_frame	\N
+ret	3345	checkpoint	dcb58b0c18c41adf,4,8a681e37a6e85977,0
+ret	3346	clear	\N
+ret	3347	frame	\N
+ret	3348	state	0,0,58,207,356,1
+ret	3349	end_frame	\N
+ret	3350	checkpoint	ccc7cf2f67aee023,3,cd5f5215988617c3,0
+ret	3351	clear	\N
+ret	3352	frame	\N
+ret	3353	state	0,0,58,207,356,1
+ret	3354	end_frame	\N
+ret	3355	checkpoint	3d3d81d35b928db8,3,84bff0a44bbbb411,0
+ret	3356	clear	\N
+ret	3357	frame	\N
+ret	3358	state	0,0,58,207,356,1
+ret	3359	end_frame	\N
+ret	3360	checkpoint	85419baf478bdbb6,2,ab9c88d7c452b32a,0
+ret	3361	clear	\N
+ret	3362	frame	\N
+ret	3363	end_frame	\N
 colors	0	
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	3	416	40	15	start
-hit	45	416	159	15	win:lab
-cells	36093ad439e73913	2002
+hit	3	418	34	13	start
+hit	39	418	165	13	win:lab
+cells	94a23f8095859251	1940
 end	chrome_red
 page	header_bits	x2	AMBER
+ret	3365	header	44
+ret	3366	checkpoint	892a0ec2c36aa49f,0,cbf29ce484222325,0
+ret	3367	clear	\N
+ret	3368	header	44
+ret	3369	checkpoint	a82713e963d106fb,1,40388ce656f704aa,0
+ret	3370	clear	\N
 ret	3371	header	44
-ret	3372	checkpoint	892a0ec2c36aa49f,0,cbf29ce484222325,0
+ret	3372	checkpoint	8295961a65fb72ed,2,6a02590fc3acbb2c,0
 ret	3373	clear	\N
 ret	3374	header	44
-ret	3375	checkpoint	a82713e963d106fb,1,40388ce656f704aa,0
+ret	3375	checkpoint	4a5f7ef3c60489be,0,cbf29ce484222325,0
 ret	3376	clear	\N
 ret	3377	header	44
-ret	3378	checkpoint	8295961a65fb72ed,2,6a02590fc3acbb2c,0
+ret	3378	checkpoint	23f1e8b2ce568238,1,69b096a0c10ab23a,0
 ret	3379	clear	\N
-ret	3380	header	44
-ret	3381	checkpoint	4a5f7ef3c60489be,0,cbf29ce484222325,0
+ret	3380	telemetry	58
+ret	3381	checkpoint	ab7c681af9bbe260,0,cbf29ce484222325,0
 ret	3382	clear	\N
-ret	3383	header	44
-ret	3384	checkpoint	23f1e8b2ce568238,1,69b096a0c10ab23a,0
+ret	3383	telemetry	58
+ret	3384	checkpoint	696cda9780170c0b,0,cbf29ce484222325,0
 ret	3385	clear	\N
 ret	3386	telemetry	58
-ret	3387	checkpoint	ab7c681af9bbe260,0,cbf29ce484222325,0
+ret	3387	checkpoint	75dae327ca6eecdc,0,cbf29ce484222325,0
 ret	3388	clear	\N
 ret	3389	telemetry	58
-ret	3390	checkpoint	696cda9780170c0b,0,cbf29ce484222325,0
+ret	3390	checkpoint	55b9c289d2171a08,0,cbf29ce484222325,0
 ret	3391	clear	\N
 ret	3392	telemetry	58
-ret	3393	checkpoint	75dae327ca6eecdc,0,cbf29ce484222325,0
+ret	3393	checkpoint	01d77cc374231f3e,0,cbf29ce484222325,0
 ret	3394	clear	\N
 ret	3395	telemetry	58
-ret	3396	checkpoint	55b9c289d2171a08,0,cbf29ce484222325,0
+ret	3396	checkpoint	8e56f8065fbf67f6,0,cbf29ce484222325,0
 ret	3397	clear	\N
 ret	3398	telemetry	58
-ret	3399	checkpoint	01d77cc374231f3e,0,cbf29ce484222325,0
+ret	3399	checkpoint	cf35ce5134e947de,0,cbf29ce484222325,0
 ret	3400	clear	\N
-ret	3401	telemetry	58
-ret	3402	checkpoint	8e56f8065fbf67f6,0,cbf29ce484222325,0
+ret	3401	tab_bar	\N
+ret	3402	checkpoint	a86767b8c2f1d5ba,2,856c6a4a99b91d14,0
 ret	3403	clear	\N
-ret	3404	telemetry	58
-ret	3405	checkpoint	cf35ce5134e947de,0,cbf29ce484222325,0
+ret	3404	tab_bar	\N
+ret	3405	checkpoint	0ad102ca224f4197,2,a27cf71809b78c43,0
 ret	3406	clear	\N
 ret	3407	tab_bar	\N
-ret	3408	checkpoint	f1bec7ff880c9c56,2,499bf2153a3c2f45,0
+ret	3408	checkpoint	7c7696d0b8f0e999,2,e4d68abafa77a351,0
 ret	3409	clear	\N
 ret	3410	tab_bar	\N
-ret	3411	checkpoint	dec690bb1f7c21a9,2,b44c8bb74b6aba0e,0
+ret	3411	checkpoint	004cbee68c8d3395,2,acafbfba648fcf22,0
 ret	3412	clear	\N
 ret	3413	tab_bar	\N
-ret	3414	checkpoint	799dd8129e13a5fb,2,4746d085f546bc20,0
+ret	3414	checkpoint	ad3836236d454575,2,cc3285c44c3710cb,0
 ret	3415	clear	\N
 ret	3416	tab_bar	\N
-ret	3417	checkpoint	f56367ed7887cc3b,2,046c9576c6089623,0
+ret	3417	checkpoint	464f47d2dce0a11d,2,d637ccf3a5f3c80a,0
 ret	3418	clear	\N
 ret	3419	tab_bar	\N
-ret	3420	checkpoint	2018fddd3cb8a0e7,2,aee2bf49664539e2,0
+ret	3420	checkpoint	8a3a699165dc5ea7,2,aec0389204a5daa5,0
 ret	3421	clear	\N
 ret	3422	tab_bar	\N
-ret	3423	checkpoint	34b35903640392d7,2,5c2c607a3e60be57,0
+ret	3423	checkpoint	653608962b558c50,2,6c991e85583be0aa,0
 ret	3424	clear	\N
 ret	3425	tab_bar	\N
-ret	3426	checkpoint	eb92b2ac69a2f2a1,2,1feb88d8d2937d9a,0
+ret	3426	checkpoint	40b0684e74d1abcd,2,d00dbb0eb9b118dc,0
 ret	3427	clear	\N
 ret	3428	tab_bar	\N
-ret	3429	checkpoint	caead7b15270d454,2,14daaf16cb45af9b,0
+ret	3429	checkpoint	260bc83699934308,2,cf8faf7d75632698,0
 ret	3430	clear	\N
 ret	3431	tab_bar	\N
-ret	3432	checkpoint	e21763a21933528f,2,dff776af61c00beb,0
-ret	3433	clear	\N
-ret	3434	tab_bar	\N
-ret	3435	checkpoint	c5f81c0600e3641c,2,b4162021c18df5a1,0
-ret	3436	clear	\N
-ret	3437	tab_bar	\N
+ret	3432	tab_bar	\N
+ret	3433	checkpoint	14c6c25137979c4a,5,71c3935edb2c5e17,0
+ret	3434	clear	\N
+ret	3435	tab_bar	\N
+ret	3436	checkpoint	5ac0bfb0ba21541b,4,522ab337cdfddedd,0
+ret	3437	clear	\N
 ret	3438	tab_bar	\N
-ret	3439	checkpoint	1ead6394fb776a22,5,2c9e8a807c73c23b,0
+ret	3439	checkpoint	64f562b4664a0aa9,5,4d1ceda50c76e94d,0
 ret	3440	clear	\N
 ret	3441	tab_bar	\N
-ret	3442	checkpoint	6d7f6643729c8a31,4,058ac399e59ff09d,0
+ret	3442	checkpoint	1de7d92ce1d68cde,5,c19fec149f1fc6c1,0
 ret	3443	clear	\N
-ret	3444	tab_bar	\N
-ret	3445	checkpoint	142f497e08f8b03f,5,e90181b5b7025981,0
-ret	3446	clear	\N
-ret	3447	tab_bar	\N
-ret	3448	checkpoint	dd3cc18eb6fa3828,5,627bd55e8ee5a30d,0
-ret	3449	clear	\N
-ret	3450	scrollbar	\N
+ret	3444	scrollbar	\N
+ret	3445	scrollbar	\N
+ret	3446	checkpoint	e8e723d55db46da8,0,cbf29ce484222325,0
+ret	3447	clear	\N
+ret	3448	scrollbar	\N
+ret	3449	checkpoint	6d8dfd62f16f49d8,0,cbf29ce484222325,0
+ret	3450	clear	\N
 ret	3451	scrollbar	\N
-ret	3452	checkpoint	b4922446ca5a5026,0,cbf29ce484222325,0
+ret	3452	checkpoint	472f9ac0b3936dfc,0,cbf29ce484222325,0
 ret	3453	clear	\N
 ret	3454	scrollbar	\N
-ret	3455	checkpoint	52c2b33fda48bc8e,0,cbf29ce484222325,0
+ret	3455	checkpoint	721918917c3ce5fc,0,cbf29ce484222325,0
 ret	3456	clear	\N
 ret	3457	scrollbar	\N
-ret	3458	checkpoint	ad25cec99365fc5e,0,cbf29ce484222325,0
+ret	3458	checkpoint	16d63952c097a0c4,0,cbf29ce484222325,0
 ret	3459	clear	\N
 ret	3460	scrollbar	\N
-ret	3461	checkpoint	7100474f05bbbecb,0,cbf29ce484222325,0
+ret	3461	checkpoint	644823af0d5f73d4,0,cbf29ce484222325,0
 ret	3462	clear	\N
-ret	3463	scrollbar	\N
-ret	3464	checkpoint	3c5ed5ee1dc37fef,0,cbf29ce484222325,0
-ret	3465	clear	\N
-ret	3466	scrollbar	\N
-ret	3467	checkpoint	4c56ef291fdee406,0,cbf29ce484222325,0
-ret	3468	clear	\N
-ret	3469	list_scrollbar	\N
-ret	3470	list_scrollbar	\N
-ret	3471	list_scrollbar	\N
-ret	3472	list_scrollbar	\N
-ret	3473	list_scrollbar	\N
-ret	3474	checkpoint	a51f489b327007c0,0,cbf29ce484222325,0
+ret	3463	list_scrollbar	\N
+ret	3464	list_scrollbar	\N
+ret	3465	list_scrollbar	\N
+ret	3466	list_scrollbar	\N
+ret	3467	list_scrollbar	\N
+ret	3468	checkpoint	a51f489b327007c0,0,cbf29ce484222325,0
 colors	0	
 cells	a51f489b327007c0	213
 end	header_bits
 page	alarms	x2	AMBER
-ret	3476	header	44
-ret	3477	alarm	63
-ret	3478	alarm	139
-ret	3479	alarm_text	62
-ret	3480	alarm_text	204
-ret	3481	alarm_text	3
-ret	3482	status_line	115
-ret	3483	status_line	126
-ret	3484	status_line	139
-ret	3485	kv	151
-ret	3486	kv	162
-ret	3487	meter	184
-ret	3488	button	199
-ret	3489	button	199
-ret	3490	button	199
-ret	3491	buttons	215
-ret	3492	packet_row	252
+ret	3470	header	44
+ret	3471	alarm	63
+ret	3472	alarm	139
+ret	3473	alarm_text	62
+ret	3474	alarm_text	204
+ret	3475	alarm_text	3
+ret	3476	status_line	115
+ret	3477	status_line	126
+ret	3478	status_line	139
+ret	3479	kv	151
+ret	3480	kv	162
+ret	3481	meter	184
+ret	3482	button	199
+ret	3483	button	199
+ret	3484	button	199
+ret	3485	buttons	215
+ret	3486	packet_row	252
 colors	0	
 hit	0	25	42	16	back
 hit	172	25	35	16	err
@@ -3279,23 +3261,23 @@ hit	3	216	201	35	packet:ERROR ROW
 cells	a10fc5b9b8ff5190	6977
 end	alarms
 page	alarms	x2	RED
-ret	3494	header	44
-ret	3495	alarm	63
-ret	3496	alarm	139
-ret	3497	alarm_text	66
-ret	3498	alarm_text	204
-ret	3499	alarm_text	3
-ret	3500	status_line	115
-ret	3501	status_line	126
-ret	3502	status_line	139
-ret	3503	kv	151
-ret	3504	kv	162
-ret	3505	meter	184
-ret	3506	button	199
-ret	3507	button	199
-ret	3508	button	199
-ret	3509	buttons	215
-ret	3510	packet_row	252
+ret	3488	header	44
+ret	3489	alarm	63
+ret	3490	alarm	139
+ret	3491	alarm_text	66
+ret	3492	alarm_text	204
+ret	3493	alarm_text	3
+ret	3494	status_line	115
+ret	3495	status_line	126
+ret	3496	status_line	139
+ret	3497	kv	151
+ret	3498	kv	162
+ret	3499	meter	184
+ret	3500	button	199
+ret	3501	button	199
+ret	3502	button	199
+ret	3503	buttons	215
+ret	3504	packet_row	252
 colors	0	
 hit	0	25	42	16	back
 hit	170	25	37	16	err
@@ -3310,23 +3292,23 @@ hit	3	216	201	35	packet:ERROR ROW
 cells	edd1830323af629f	13212
 end	alarms
 page	alarms	x2	#FF8800
-ret	3512	header	44
-ret	3513	alarm	63
-ret	3514	alarm	139
-ret	3515	alarm_text	66
-ret	3516	alarm_text	204
-ret	3517	alarm_text	3
-ret	3518	status_line	115
-ret	3519	status_line	126
-ret	3520	status_line	139
-ret	3521	kv	151
-ret	3522	kv	162
-ret	3523	meter	184
-ret	3524	button	199
-ret	3525	button	199
-ret	3526	button	199
-ret	3527	buttons	215
-ret	3528	packet_row	252
+ret	3506	header	44
+ret	3507	alarm	63
+ret	3508	alarm	139
+ret	3509	alarm_text	66
+ret	3510	alarm_text	204
+ret	3511	alarm_text	3
+ret	3512	status_line	115
+ret	3513	status_line	126
+ret	3514	status_line	139
+ret	3515	kv	151
+ret	3516	kv	162
+ret	3517	meter	184
+ret	3518	button	199
+ret	3519	button	199
+ret	3520	button	199
+ret	3521	buttons	215
+ret	3522	packet_row	252
 colors	0	
 hit	0	25	42	16	back
 hit	170	25	37	16	err
@@ -3341,23 +3323,23 @@ hit	3	216	201	35	packet:ERROR ROW
 cells	edd1830323af629f	13212
 end	alarms
 page	alarms	x2	#808080
-ret	3530	header	44
-ret	3531	alarm	63
-ret	3532	alarm	139
-ret	3533	alarm_text	62
-ret	3534	alarm_text	204
-ret	3535	alarm_text	3
-ret	3536	status_line	115
-ret	3537	status_line	126
-ret	3538	status_line	139
-ret	3539	kv	151
-ret	3540	kv	162
-ret	3541	meter	184
-ret	3542	button	199
-ret	3543	button	199
-ret	3544	button	199
-ret	3545	buttons	215
-ret	3546	packet_row	252
+ret	3524	header	44
+ret	3525	alarm	63
+ret	3526	alarm	139
+ret	3527	alarm_text	62
+ret	3528	alarm_text	204
+ret	3529	alarm_text	3
+ret	3530	status_line	115
+ret	3531	status_line	126
+ret	3532	status_line	139
+ret	3533	kv	151
+ret	3534	kv	162
+ret	3535	meter	184
+ret	3536	button	199
+ret	3537	button	199
+ret	3538	button	199
+ret	3539	buttons	215
+ret	3540	packet_row	252
 colors	0	
 hit	0	25	42	16	back
 hit	172	25	35	16	err
@@ -3372,23 +3354,23 @@ hit	3	216	201	35	packet:ERROR ROW
 cells	a10fc5b9b8ff5190	6977
 end	alarms
 page	alarms	x2	CYAN
-ret	3548	header	44
-ret	3549	alarm	63
-ret	3550	alarm	139
-ret	3551	alarm_text	62
-ret	3552	alarm_text	204
-ret	3553	alarm_text	3
-ret	3554	status_line	115
-ret	3555	status_line	126
-ret	3556	status_line	139
-ret	3557	kv	151
-ret	3558	kv	162
-ret	3559	meter	184
-ret	3560	button	199
-ret	3561	button	199
-ret	3562	button	199
-ret	3563	buttons	215
-ret	3564	packet_row	252
+ret	3542	header	44
+ret	3543	alarm	63
+ret	3544	alarm	139
+ret	3545	alarm_text	62
+ret	3546	alarm_text	204
+ret	3547	alarm_text	3
+ret	3548	status_line	115
+ret	3549	status_line	126
+ret	3550	status_line	139
+ret	3551	kv	151
+ret	3552	kv	162
+ret	3553	meter	184
+ret	3554	button	199
+ret	3555	button	199
+ret	3556	button	199
+ret	3557	buttons	215
+ret	3558	packet_row	252
 colors	0	
 hit	0	25	42	16	back
 hit	172	25	35	16	err
@@ -3403,147 +3385,147 @@ hit	3	216	201	35	packet:ERROR ROW
 cells	a10fc5b9b8ff5190	6977
 end	alarms
 page	widgets_text	x2	AMBER
-ret	3566	section	71
-ret	3567	section	97
-ret	3568	section	117
-ret	3569	section	137
-ret	3570	section	157
-ret	3571	section	177
-ret	3572	section	197
-ret	3573	section	81
-ret	3574	checkpoint	51b071c0637711ba,5,b1f6c4f726189dec,0
-ret	3575	clear	\N
-ret	3576	label	68
-ret	3577	label	91
-ret	3578	label	108
-ret	3579	label	131
-ret	3580	text_block	173
-ret	3581	text_block	212
-ret	3582	text_block	228
-ret	3583	text_block	228
-ret	3584	status_line	249
-ret	3585	status_line	260
-ret	3586	status_line	271
-ret	3587	status_line	284
-ret	3588	status_line	298
-ret	3589	status_line	312
-ret	3590	status_line	326
-ret	3591	status_line	340
-ret	3592	checkpoint	3514a765ae7f5e38,2,eb674646096e023a,0
-ret	3593	clear	\N
-ret	3594	kv	69
-ret	3595	kv	80
-ret	3596	kv	91
-ret	3597	kv	102
-ret	3598	kv	113
-ret	3599	kv	124
-ret	3600	kv	135
-ret	3601	kv	146
-ret	3602	hero	95
-ret	3603	hero	181
-ret	3604	hero	228
-ret	3605	divider	241
-ret	3606	divider	245
-ret	3607	panel_inner	7,68,193
-ret	3608	panel_inner	7,62,193
-ret	3609	panel	290
-ret	3610	panel	325
-ret	3611	panel	360
-ret	3612	panel	375
-ret	3613	checkpoint	94e75679b8713de4,0,cbf29ce484222325,0
+ret	3560	section	71
+ret	3561	section	97
+ret	3562	section	117
+ret	3563	section	137
+ret	3564	section	157
+ret	3565	section	177
+ret	3566	section	197
+ret	3567	section	81
+ret	3568	checkpoint	51b071c0637711ba,5,b1f6c4f726189dec,0
+ret	3569	clear	\N
+ret	3570	label	68
+ret	3571	label	91
+ret	3572	label	108
+ret	3573	label	131
+ret	3574	text_block	173
+ret	3575	text_block	212
+ret	3576	text_block	228
+ret	3577	text_block	228
+ret	3578	status_line	249
+ret	3579	status_line	260
+ret	3580	status_line	271
+ret	3581	status_line	284
+ret	3582	status_line	298
+ret	3583	status_line	312
+ret	3584	status_line	326
+ret	3585	status_line	340
+ret	3586	checkpoint	3514a765ae7f5e38,2,eb674646096e023a,0
+ret	3587	clear	\N
+ret	3588	kv	69
+ret	3589	kv	80
+ret	3590	kv	91
+ret	3591	kv	102
+ret	3592	kv	113
+ret	3593	kv	124
+ret	3594	kv	135
+ret	3595	kv	146
+ret	3596	hero	95
+ret	3597	hero	181
+ret	3598	hero	228
+ret	3599	divider	241
+ret	3600	divider	245
+ret	3601	panel_inner	7,68,193
+ret	3602	panel_inner	7,62,193
+ret	3603	panel	290
+ret	3604	panel	325
+ret	3605	panel	360
+ret	3606	panel	375
+ret	3607	checkpoint	94e75679b8713de4,0,cbf29ce484222325,0
 colors	0	
 cells	94e75679b8713de4	4042
 end	widgets_text
 page	widgets_text_red	x2	RED
-ret	3615	section	71
-ret	3616	section	97
-ret	3617	section	117
-ret	3618	section	137
-ret	3619	section	157
-ret	3620	section	177
-ret	3621	section	197
-ret	3622	section	81
-ret	3623	checkpoint	51b071c0637711ba,5,b1f6c4f726189dec,0
-ret	3624	clear	\N
-ret	3625	label	68
-ret	3626	label	91
-ret	3627	label	108
-ret	3628	label	131
-ret	3629	text_block	173
-ret	3630	text_block	212
-ret	3631	text_block	228
-ret	3632	text_block	228
-ret	3633	status_line	249
-ret	3634	status_line	260
-ret	3635	status_line	271
-ret	3636	status_line	284
-ret	3637	status_line	298
-ret	3638	status_line	312
-ret	3639	status_line	326
-ret	3640	status_line	340
-ret	3641	checkpoint	3514a765ae7f5e38,2,eb674646096e023a,0
-ret	3642	clear	\N
-ret	3643	kv	69
-ret	3644	kv	80
-ret	3645	kv	91
-ret	3646	kv	102
-ret	3647	kv	113
-ret	3648	kv	124
-ret	3649	kv	135
-ret	3650	kv	146
-ret	3651	hero	95
-ret	3652	hero	181
-ret	3653	hero	228
-ret	3654	divider	241
-ret	3655	divider	245
-ret	3656	panel_inner	7,68,193
-ret	3657	panel_inner	7,62,193
-ret	3658	panel	290
-ret	3659	panel	325
-ret	3660	panel	360
-ret	3661	panel	375
-ret	3662	checkpoint	94e75679b8713de4,0,cbf29ce484222325,0
+ret	3609	section	71
+ret	3610	section	97
+ret	3611	section	117
+ret	3612	section	137
+ret	3613	section	157
+ret	3614	section	177
+ret	3615	section	197
+ret	3616	section	81
+ret	3617	checkpoint	51b071c0637711ba,5,b1f6c4f726189dec,0
+ret	3618	clear	\N
+ret	3619	label	68
+ret	3620	label	91
+ret	3621	label	108
+ret	3622	label	131
+ret	3623	text_block	173
+ret	3624	text_block	212
+ret	3625	text_block	228
+ret	3626	text_block	228
+ret	3627	status_line	249
+ret	3628	status_line	260
+ret	3629	status_line	271
+ret	3630	status_line	284
+ret	3631	status_line	298
+ret	3632	status_line	312
+ret	3633	status_line	326
+ret	3634	status_line	340
+ret	3635	checkpoint	3514a765ae7f5e38,2,eb674646096e023a,0
+ret	3636	clear	\N
+ret	3637	kv	69
+ret	3638	kv	80
+ret	3639	kv	91
+ret	3640	kv	102
+ret	3641	kv	113
+ret	3642	kv	124
+ret	3643	kv	135
+ret	3644	kv	146
+ret	3645	hero	95
+ret	3646	hero	181
+ret	3647	hero	228
+ret	3648	divider	241
+ret	3649	divider	245
+ret	3650	panel_inner	7,68,193
+ret	3651	panel_inner	7,62,193
+ret	3652	panel	290
+ret	3653	panel	325
+ret	3654	panel	360
+ret	3655	panel	375
+ret	3656	checkpoint	94e75679b8713de4,0,cbf29ce484222325,0
 colors	0	
 cells	94e75679b8713de4	4042
 end	widgets_text_red
 page	controls	x2	AMBER
-ret	3664	toggle	73
-ret	3665	toggle	88
-ret	3666	toggle	103
-ret	3667	toggle	118
-ret	3668	toggle	133
-ret	3669	toggle	148
-ret	3670	stepper	165
-ret	3671	stepper	180
-ret	3672	stepper	195
-ret	3673	stepper	210
-ret	3674	stepper	225
-ret	3675	button	242
-ret	3676	button	242
-ret	3677	button	242
-ret	3678	button	257
-ret	3679	button	272
-ret	3680	button	287
-ret	3681	buttons	304
-ret	3682	buttons	319
-ret	3683	buttons	334
-ret	3684	buttons	334
-ret	3685	buttons	349
-ret	3686	checkpoint	e4a5bbc8ff456689,23,ee17e0b85dac61bb,0
-ret	3687	clear	\N
-ret	3688	options	83
-ret	3689	options	118
-ret	3690	options	148
-ret	3691	options	176
-ret	3692	options	203
-ret	3693	options	246
-ret	3694	options	293
-ret	3695	options	326
-ret	3696	options	343
-ret	3697	options	373
-ret	3698	options	401
-ret	3699	options	413
-ret	3700	checkpoint	35996efd763c87a9,37,a631f984c28e4dec,0
+ret	3658	toggle	73
+ret	3659	toggle	88
+ret	3660	toggle	103
+ret	3661	toggle	118
+ret	3662	toggle	133
+ret	3663	toggle	148
+ret	3664	stepper	165
+ret	3665	stepper	180
+ret	3666	stepper	195
+ret	3667	stepper	210
+ret	3668	stepper	225
+ret	3669	button	242
+ret	3670	button	242
+ret	3671	button	242
+ret	3672	button	257
+ret	3673	button	272
+ret	3674	button	287
+ret	3675	buttons	304
+ret	3676	buttons	319
+ret	3677	buttons	334
+ret	3678	buttons	334
+ret	3679	buttons	349
+ret	3680	checkpoint	e4a5bbc8ff456689,23,ee17e0b85dac61bb,0
+ret	3681	clear	\N
+ret	3682	options	83
+ret	3683	options	118
+ret	3684	options	148
+ret	3685	options	176
+ret	3686	options	203
+ret	3687	options	246
+ret	3688	options	293
+ret	3689	options	326
+ret	3690	options	343
+ret	3691	options	373
+ret	3692	options	401
+ret	3693	options	413
+ret	3694	checkpoint	35996efd763c87a9,37,a631f984c28e4dec,0
 colors	0	
 hit	1	67	63	15	option:THEME:STANDARD
 hit	64	67	33	15	option:THEME:VFD
@@ -3585,36 +3567,36 @@ hit	103	397	103	15	option::MS
 cells	35996efd763c87a9	6848
 end	controls
 page	sliders	x2	AMBER
-ret	3702	slider	83
-ret	3703	slider	141
-ret	3704	slider	166
-ret	3705	slider	196
-ret	3706	slider	240
-ret	3707	slider	266
-ret	3708	meter	290
-ret	3709	meter	312
-ret	3710	meter	334
-ret	3711	interval_slider	358
-ret	3712	interval_slider	383
-ret	3713	interval_slider	408
-ret	3714	interval_slider	79
-ret	3715	checkpoint	ed475443568b9a2c,16,c2aab05341896244,0
-ret	3716	clear	\N
-ret	3717	field	84
-ret	3718	field	117
-ret	3719	field	134
-ret	3720	field	154
-ret	3721	field	174
-ret	3722	field	207
-ret	3723	field	237
-ret	3724	menu_button	79
-ret	3725	menu_button	159
-ret	3726	menu_button	199
-ret	3727	step_button	\N
-ret	3728	step_button	\N
-ret	3729	step_button	\N
-ret	3730	step_button	\N
-ret	3731	checkpoint	8860fe61608d7fa9,11,ae80c0405312b2ed,0
+ret	3696	slider	83
+ret	3697	slider	141
+ret	3698	slider	166
+ret	3699	slider	196
+ret	3700	slider	240
+ret	3701	slider	266
+ret	3702	meter	290
+ret	3703	meter	312
+ret	3704	meter	334
+ret	3705	interval_slider	358
+ret	3706	interval_slider	383
+ret	3707	interval_slider	408
+ret	3708	interval_slider	79
+ret	3709	checkpoint	ed475443568b9a2c,16,c2aab05341896244,0
+ret	3710	clear	\N
+ret	3711	field	84
+ret	3712	field	117
+ret	3713	field	134
+ret	3714	field	154
+ret	3715	field	174
+ret	3716	field	207
+ret	3717	field	237
+ret	3718	menu_button	79
+ret	3719	menu_button	159
+ret	3720	menu_button	199
+ret	3721	step_button	\N
+ret	3722	step_button	\N
+ret	3723	step_button	\N
+ret	3724	step_button	\N
+ret	3725	checkpoint	8860fe61608d7fa9,11,ae80c0405312b2ed,0
 colors	0	
 hit	3	68	201	15	field:RULE NAME
 hit	3	101	201	15	field:ANDROID IP (HOTSPOT GATEWAY)
@@ -3630,133 +3612,133 @@ hit	22	257	15	15	step:+
 cells	8860fe61608d7fa9	5024
 end	sliders
 page	packets	x2	AMBER
-ret	3733	packet_row	94
-ret	3734	packet_row	123
-ret	3735	packet_row	174
-ret	3736	packet_row	203
-ret	3737	packet_row	232
-ret	3738	packet_row	283
-ret	3739	packet_row	334
-ret	3740	checkpoint	2b197296cbe96f75,7,ca8e94a8da5a2c9d,0
-ret	3741	clear	\N
-ret	3742	chart	110
-ret	3743	chart	150
-ret	3744	chart	203
-ret	3745	chart	247
-ret	3746	badge	22
-ret	3747	badge	43
-ret	3748	badge	118
-ret	3749	tag_box	28
-ret	3750	tag_box	43
-ret	3751	tag_box	76
-ret	3752	chevron	\N
-ret	3753	chevron	\N
-ret	3754	chevron_up	\N
-ret	3755	checkpoint	6b3115cddda2b254,0,cbf29ce484222325,0
+ret	3727	packet_row	94
+ret	3728	packet_row	123
+ret	3729	packet_row	174
+ret	3730	packet_row	203
+ret	3731	packet_row	232
+ret	3732	packet_row	283
+ret	3733	packet_row	334
+ret	3734	checkpoint	2b197296cbe96f75,7,ca8e94a8da5a2c9d,0
+ret	3735	clear	\N
+ret	3736	chart	110
+ret	3737	chart	150
+ret	3738	chart	203
+ret	3739	chart	247
+ret	3740	badge	22
+ret	3741	badge	43
+ret	3742	badge	118
+ret	3743	tag_box	28
+ret	3744	tag_box	43
+ret	3745	tag_box	76
+ret	3746	chevron	\N
+ret	3747	chevron	\N
+ret	3748	chevron_up	\N
+ret	3749	checkpoint	6b3115cddda2b254,0,cbf29ce484222325,0
 colors	0	
 cells	6b3115cddda2b254	3645
 end	packets
 page	scrolled_0	x2	AMBER
-ret	3757	frame	\N
-ret	3758	state	0,0,58,207,338,1
-ret	3759	toggle	73
-ret	3760	toggle	69
-ret	3761	button	75
-ret	3762	button	76
-ret	3763	section	100
-ret	3764	toggle	398
-ret	3765	stepper	406
-ret	3766	tap	\N
+ret	3751	frame	\N
+ret	3752	state	0,0,58,207,356,1
+ret	3753	toggle	73
+ret	3754	toggle	69
+ret	3755	button	75
+ret	3756	button	76
+ret	3757	section	100
+ret	3758	toggle	416
+ret	3759	stepper	424
+ret	3760	tap	\N
+ret	3761	wtap	\N
+ret	3762	wtap	\N
+ret	3763	wtap	\N
+ret	3764	wtap	\N
+ret	3765	wtap	\N
+ret	3766	wtap	\N
 ret	3767	wtap	\N
-ret	3768	wtap	\N
-ret	3769	wtap	\N
-ret	3770	wtap	\N
-ret	3771	wtap	\N
-ret	3772	wtap	\N
-ret	3773	wtap	\N
-ret	3774	end_frame	\N
-ret	3775	state	0,0,0,207,448,0
-ret	3776	scrollbar	\N
+ret	3768	end_frame	\N
+ret	3769	state	0,0,0,207,448,0
+ret	3770	scrollbar	\N
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	3	58	201	15	toggle:FIRST ROW AT THE TOP
 hit	3	58	201	10	toggle:CROSSING THE TOP EDGE
 hit	3	59	60	15	button:TOP BTN
 hit	73	60	60	15	button:NEAR TOP
 hit	3	84	201	15	section:SECTION
-hit	3	381	201	15	toggle:LAST ROW AT THE BOTTOM
-hit	166	390	15	6	stepper:CROSSING THE BOTTOM:-
-hit	190	390	15	6	stepper:CROSSING THE BOTTOM:+
+hit	3	399	201	15	toggle:LAST ROW AT THE BOTTOM
+hit	166	408	15	6	stepper:CROSSING THE BOTTOM:-
+hit	190	408	15	6	stepper:CROSSING THE BOTTOM:+
 hit	3	158	20	5	short direct tap
 hit	33	153	20	15	short padded tap
 hit	63	58	20	15	padded at top
-hit	93	381	20	15	padded at bottom
+hit	93	399	20	15	padded at bottom
 hit	183	91	20	40	tall min
-cells	cf20c415a20633cc	4773
+cells	1daddce911b2832a	4727
 end	scrolled_0
 page	scrolled_37	x2	AMBER
-ret	3778	frame	\N
-ret	3779	state	-37,0,58,207,338,1
-ret	3780	toggle	73
-ret	3781	toggle	106
-ret	3782	button	112
-ret	3783	button	113
-ret	3784	section	137
-ret	3785	toggle	435
-ret	3786	stepper	443
-ret	3787	tap	\N
+ret	3772	frame	\N
+ret	3773	state	-37,0,58,207,356,1
+ret	3774	toggle	73
+ret	3775	toggle	106
+ret	3776	button	112
+ret	3777	button	113
+ret	3778	section	137
+ret	3779	toggle	453
+ret	3780	stepper	461
+ret	3781	tap	\N
+ret	3782	wtap	\N
+ret	3783	wtap	\N
+ret	3784	wtap	\N
+ret	3785	wtap	\N
+ret	3786	wtap	\N
+ret	3787	wtap	\N
 ret	3788	wtap	\N
-ret	3789	wtap	\N
-ret	3790	wtap	\N
-ret	3791	wtap	\N
-ret	3792	wtap	\N
-ret	3793	wtap	\N
-ret	3794	wtap	\N
-ret	3795	end_frame	\N
-ret	3796	state	0,0,0,207,448,0
-ret	3797	scrollbar	\N
+ret	3789	end_frame	\N
+ret	3790	state	0,0,0,207,448,0
+ret	3791	scrollbar	\N
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	3	58	201	10	toggle:CROSSING THE TOP EDGE
 hit	3	59	60	15	button:TOP BTN
 hit	73	60	60	15	button:NEAR TOP
 hit	3	84	201	15	section:SECTION
-hit	3	381	201	15	toggle:LAST ROW AT THE BOTTOM
-hit	166	390	15	6	stepper:CROSSING THE BOTTOM:-
-hit	190	390	15	6	stepper:CROSSING THE BOTTOM:+
+hit	3	399	201	15	toggle:LAST ROW AT THE BOTTOM
+hit	166	408	15	6	stepper:CROSSING THE BOTTOM:-
+hit	190	408	15	6	stepper:CROSSING THE BOTTOM:+
 hit	3	158	20	5	short direct tap
 hit	33	153	20	15	short padded tap
 hit	63	58	20	15	padded at top
-hit	93	381	20	15	padded at bottom
+hit	93	399	20	15	padded at bottom
 hit	183	91	20	40	tall min
-cells	4e1f7dbed8199c32	4393
+cells	e44d48eb5f872e5c	4347
 end	scrolled_37
 page	window	x2	AMBER
-ret	3848	window_end	94,366
-ret	3898	window_end	90,375
-ret	3948	window_end	89,374
-ret	4000	window_end	88,373
-ret	4050	window_end	88,372
-ret	4100	window_end	96,368
-ret	4105	window_end	91,373
-ret	4107	window_end	88,376
-ret	4110	window_end	376,376
-ret	4114	window_end	91,373
-ret	4115	push_clip	\N
-ret	4177	window_end	93,365
-ret	4178	pop_clip	\N
-ret	4179	text	171
-ret	4180	checkpoint	ed977052ff43aa30,0,cbf29ce484222325,0
+ret	3844	window_end	94,392
+ret	3898	window_end	90,388
+ret	3952	window_end	89,387
+ret	4006	window_end	88,386
+ret	4058	window_end	88,385
+ret	4110	window_end	96,394
+ret	4115	window_end	91,391
+ret	4117	window_end	88,394
+ret	4120	window_end	394,394
+ret	4124	window_end	91,391
+ret	4125	push_clip	\N
+ret	4187	window_end	93,391
+ret	4188	pop_clip	\N
+ret	4189	text	171
+ret	4190	checkpoint	ed977052ff43aa30,0,cbf29ce484222325,0
 colors	0	
 cells	ed977052ff43aa30	311
 end	window
 page	screen_settings_0	x2	AMBER
-ret	4219	screen_end	681
+ret	4229	screen_end	681
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	1	83	63	15	option:THEME:STANDARD
 hit	64	83	33	15	option:THEME:VFD
 hit	1	121	45	15	option:BASE COLOUR:AMBER
@@ -3775,13 +3757,13 @@ hit	3	242	201	15	toggle:SETTING TOGGLE 5
 hit	2	270	15	15	slider:BURST MS:-
 hit	190	270	15	15	slider:BURST MS:+
 hit	18	270	171	15	slider:BURST MS:bar
-cells	28203bf66f145ce0	10530
+cells	87bb803247a8dadb	10923
 end	screen_settings_0
 page	screen_settings_45	x2	AMBER
-ret	4258	screen_end	681
+ret	4268	screen_end	681
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	1	76	45	15	option:BASE COLOUR:AMBER
 hit	46	76	45	15	option:BASE COLOUR:GREEN
 hit	91	76	39	15	option:BASE COLOUR:CYAN
@@ -3798,13 +3780,13 @@ hit	3	197	201	15	toggle:SETTING TOGGLE 5
 hit	2	225	15	15	slider:BURST MS:-
 hit	190	225	15	15	slider:BURST MS:+
 hit	18	225	171	15	slider:BURST MS:bar
-cells	e94118daecd8fc4a	10532
+cells	13a52414494aa783	10921
 end	screen_settings_45
 page	screen_settings_120	x2	AMBER
-ret	4297	screen_end	681
+ret	4307	screen_end	681
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	3	62	201	15	toggle:SETTING TOGGLE 1
 hit	3	77	201	15	toggle:SETTING TOGGLE 2
 hit	3	92	201	15	toggle:SETTING TOGGLE 3
@@ -3815,13 +3797,14 @@ hit	190	150	15	15	slider:BURST MS:+
 hit	18	150	171	15	slider:BURST MS:bar
 hit	3	341	201	15	section:ABOUT
 hit	3	377	201	15	button:BUTTON 0
-cells	ab3dab9eea038cba	10492
+hit	3	392	201	15	button:BUTTON 1
+cells	1e240b849d3a8af0	10972
 end	screen_settings_120
 page	screen_settings_400	x2	AMBER
-ret	4336	screen_end	681
+ret	4346	screen_end	681
 colors	0	
-hit	3	416	40	15	start
-hit	45	416	159	15	win:settings
+hit	3	418	34	13	start
+hit	39	418	165	13	win:settings
 hit	3	61	201	15	section:ABOUT
 hit	3	97	201	15	button:BUTTON 0
 hit	3	112	201	15	button:BUTTON 1
@@ -3834,15 +3817,15 @@ hit	3	217	201	15	button:BUTTON 8
 hit	3	232	201	15	button:BUTTON 9
 hit	3	247	201	15	button:BUTTON 10
 hit	3	262	201	15	button:BUTTON 11
-cells	3a8ef37243fcab92	11462
+cells	d39ac38dcd683e81	11419
 end	screen_settings_400
 page	screen_logs_0	x2	AMBER
-ret	4357	screen_end	585
+ret	4367	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	3	416	40	15	start
-hit	45	416	159	15	win:logs
+hit	3	418	34	13	start
+hit	39	418	165	13	win:logs
 hit	3	69	201	35	packet:LOG ROW 0
 hit	3	105	201	35	packet:LOG ROW 1
 hit	3	141	201	35	packet:LOG ROW 2
@@ -3852,15 +3835,16 @@ hit	3	249	201	35	packet:LOG ROW 5
 hit	3	285	201	35	packet:LOG ROW 6
 hit	3	321	201	35	packet:LOG ROW 7
 hit	3	357	201	35	packet:LOG ROW 8
-cells	b71de31255b498f4	10937
+hit	3	393	201	21	packet:LOG ROW 9
+cells	c6b645c5814858b9	11771
 end	screen_logs_0
 page	screen_logs_60	x2	RED
-ret	4378	screen_end	585
+ret	4388	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	3	416	40	15	start
-hit	45	416	159	15	win:logs
+hit	3	418	34	13	start
+hit	39	418	165	13	win:logs
 hit	3	58	201	22	packet:LOG ROW 1
 hit	3	81	201	35	packet:LOG ROW 2
 hit	3	117	201	35	packet:LOG ROW 3
@@ -3870,16 +3854,16 @@ hit	3	225	201	35	packet:LOG ROW 6
 hit	3	261	201	35	packet:LOG ROW 7
 hit	3	297	201	35	packet:LOG ROW 8
 hit	3	333	201	35	packet:LOG ROW 9
-hit	3	369	201	25	packet:LOG ROW 10
-cells	2ffe1fc427c27331	11304
+hit	3	369	201	35	packet:LOG ROW 10
+cells	f77181c92a8a3e6d	11408
 end	screen_logs_60
 page	screen_logs_213	x2	AMBER
-ret	4399	screen_end	585
+ret	4409	screen_end	585
 colors	2	#0080FF,#FF4000
 hit	0	25	42	16	back
 hit	160	25	47	16	refresh
-hit	3	416	40	15	start
-hit	45	416	159	15	win:logs
+hit	3	418	34	13	start
+hit	39	418	165	13	win:logs
 hit	3	58	201	13	packet:LOG ROW 5
 hit	3	72	201	35	packet:LOG ROW 6
 hit	3	108	201	35	packet:LOG ROW 7
@@ -3889,5 +3873,5 @@ hit	3	216	201	35	packet:LOG ROW 10
 hit	3	252	201	35	packet:LOG ROW 11
 hit	3	288	201	35	packet:LOG ROW 12
 hit	3	324	201	35	packet:LOG ROW 13
-cells	b86b40fc55aa4cb0	10052
+cells	d62944b7cd5146b1	10011
 end	screen_logs_213

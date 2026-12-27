@@ -317,7 +317,7 @@ private struct MMTaskBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Menu {
                 ForEach(MainTab.allCases) { (item: MainTab) in
                     Button {
@@ -327,30 +327,28 @@ private struct MMTaskBar: View {
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 13, weight: .bold))
-                    Text("START")
-                        .font(.system(size: 14, weight: .heavy))
-                }
-                .foregroundColor(MMTheme.navy)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(MMTheme.cyan)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                Text("MENU")
+                    .font(.system(size: 12, weight: .heavy))
+                    .lineLimit(1)
+                    .foregroundColor(MMTheme.navy)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(MMTheme.cyan)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             ForEach(shown) { (item: MainTab) in
                 let active: Bool = item == selection
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Image(systemName: item.icon)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text(item.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .foregroundColor(active ? MMTheme.navy : MMTheme.cyan)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
                 .frame(maxWidth: .infinity)
                 .background(active ? MMTheme.cyan : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -362,10 +360,10 @@ private struct MMTaskBar: View {
                 .onTapGesture { selection = item }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
-        .background(MMTheme.panel)
+        .background(MMTheme.panel.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
         }

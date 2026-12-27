@@ -47,7 +47,7 @@ class VFDLayout(val cols: Int, val rows: Int, val safeTop: Int, safeBottom: Int)
     val contentTop: Int = headerRule + 4
 
     val tabH: Int = VFDW.tabH
-    /** Top rows of tab-bar row 1 and row 2. */
+    /** Top row of the one taskbar row (flush to the bottom of the drawable area). */
     val tabRows: List<Int>
     val tabRule: Int
     /** Exclusive. */
@@ -57,10 +57,11 @@ class VFDLayout(val cols: Int, val rows: Int, val safeTop: Int, safeBottom: Int)
     val tabLeft: Int
 
     init {
-        val row2: Int = safeEnd - 2 - VFDW.tabH
-        val row1: Int = row2 - VFDW.tabH - 1
-        tabRows = listOf(row1, row2)
-        tabRule = row1 - 3
+        // One thin taskbar row flush to the bottom of the drawable area. The chrome is clipped to
+        // safeEnd, so the bar sits as low as it can draw, just above the home-indicator strip.
+        val barRow: Int = safeEnd - VFDW.tabH
+        tabRows = listOf(barRow)
+        tabRule = barRow - 1
         contentBottom = tabRule - 3
         contentH = contentBottom - contentTop
         val cellW: Int = VFDMath.floorDiv(width - (VFDW.tabCols - 1), VFDW.tabCols)
@@ -92,14 +93,6 @@ class VFDLayout(val cols: Int, val rows: Int, val safeTop: Int, safeBottom: Int)
         return out
     }
 
-    /** Cell of tab `index` (0..9). */
-    fun tabCell(index: Int): VFDRect {
-        val row: Int = VFDMath.floorDiv(index, VFDW.tabCols)
-        val col: Int = VFDMath.floorMod(index, VFDW.tabCols)
-        val c: Int = tabLeft + col * (tabCellW + 1)
-        val r: Int = if (row <= 0) tabRows[0] else tabRows[1]
-        return VFDRect(c, r, tabCellW, tabH)
-    }
 
     /** Label for a tab key, or its short form when it does not fit the cell with 2 cells of
      *  padding each side (SETTINGS -> SETUP). */
@@ -490,7 +483,7 @@ object VFDW {
         val r: Int = L.tabRows.last()
         val h: Int = L.tabH
         fb.hline(L.left, r - 3, L.width, VFDInk.dim)
-        val start = "START"
+        val start = "MENU"
         val startW: Int = VFDText.width(start) + 10
         fb.fill(L.left, r, startW, h, VFDInk.highlight)
         fb.text(L.left + 5, r + ctrlText, start, VFDSize.small, VFDInk.unlit)

@@ -1730,7 +1730,9 @@ final class VFDRenderer: ObservableObject {
         let shownRows: Int = min(max(1, m.items.count), maxRows)
         let listH: Int = shownRows * rowH
         let panelH: Int = head + listH + foot
-        let top: Int = L.contentTop + max(2, (L.contentH - panelH) / 2)
+        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
+        // the MENU button at the bottom-left, rather than floating centred in the content region.
+        let top: Int = max(L.contentTop + 2, L.contentBottom - panelH)
         let inner = VFDW.panelInner(c, top, w, title: hasTitle)
         let listTop: Int = inner.r
         let contentRows: Int = m.items.count * rowH

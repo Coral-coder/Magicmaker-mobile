@@ -267,7 +267,7 @@ private fun layoutValues(L: VFDLayout): List<Int> {
     return listOf(
         L.cols, L.rows, L.safeTop, L.safeEnd, L.left, L.right, L.width, L.tapRows,
         L.headerTop, L.titleRow, L.headerTextRow, L.telemetryRow, L.headerRule, L.contentTop,
-        L.tabRows[0], L.tabRows[1], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft,
+        L.tabRows[0], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft,
     )
 }
 
@@ -428,10 +428,6 @@ private class Checker {
                     flat.add(s.w)
                 }
                 return Ret.Text(encInts(flat))
-            }
-            "tab_cell" -> {
-                val t: VFDRect = L.tabCell(a.int(0))
-                return Ret.Text(encInts(listOf(t.c, t.r, t.w, t.h)))
             }
             "tab_label" -> return Ret.Text(esc(L.tabLabel(a.str(0))))
             "tab_key" -> return retStr(VFDW.tabKey(a.str(0)))
