@@ -305,6 +305,8 @@ private struct MMTaskBar: View {
     /// The last four tabs visited, most recent first; drawn as window buttons with the current tab
     /// active. Fewer than four show until four distinct tabs have been visited.
     var recent: [MainTab] = []
+    /// Bumped each time the MENU menu opens, to play the Starlight flourish over the button.
+    @State private var flourish: Int = 0
 
     private var shown: [MainTab] {
         let base: [MainTab] = recent.isEmpty ? [selection] : recent
@@ -317,7 +319,7 @@ private struct MMTaskBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Menu {
                 ForEach(MainTab.allCases) { (item: MainTab) in
                     Button {
@@ -327,30 +329,30 @@ private struct MMTaskBar: View {
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 13, weight: .bold))
-                    Text("START")
-                        .font(.system(size: 14, weight: .heavy))
-                }
-                .foregroundColor(MMTheme.navy)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(MMTheme.cyan)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                Text("MENU")
+                    .font(.system(size: 12, weight: .heavy))
+                    .lineLimit(1)
+                    .foregroundColor(MMTheme.navy)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(MMTheme.cyan)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay { StarlightFlourish(trigger: flourish).allowsHitTesting(false) }
             }
+            .simultaneousGesture(TapGesture().onEnded { flourish += 1 })
             ForEach(shown) { (item: MainTab) in
                 let active: Bool = item == selection
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Image(systemName: item.icon)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text(item.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .foregroundColor(active ? MMTheme.navy : MMTheme.cyan)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
                 .frame(maxWidth: .infinity)
                 .background(active ? MMTheme.cyan : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -362,12 +364,55 @@ private struct MMTaskBar: View {
                 .onTapGesture { selection = item }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
-        .background(MMTheme.panel)
+        .background(MMTheme.panel.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
+        }
+    }
+}
+
+/// A short Starlight sparkle and glow flourish, played once each time `trigger` changes. Reuses the
+/// app's own Starlight glow colour. Quick and subtle (about 0.7s), never a constant animation.
+struct StarlightFlourish: View {
+    var trigger: Int
+    var tint: Color = starlightGlowColor(4)
+    @State private var phase: Double = 0
+
+    private static let points: [CGPoint] = [
+        CGPoint(x: 0.20, y: 0.32), CGPoint(x: 0.44, y: 0.14), CGPoint(x: 0.68, y: 0.40),
+        CGPoint(x: 0.32, y: 0.64), CGPoint(x: 0.80, y: 0.66), CGPoint(x: 0.56, y: 0.82),
+    ]
+
+    var body: some View {
+        GeometryReader { geo in
+            let twinkle: Double = sin(min(max(phase, 0), 1) * Double.pi)
+            ZStack {
+                RadialGradient(
+                    gradient: Gradient(colors: [tint.opacity(0.5 * (1 - phase)), Color.clear]),
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: max(1, geo.size.width) * (0.35 + 0.5 * phase)
+                )
+                ForEach(0..<StarlightFlourish.points.count, id: \.self) { i in
+                    let p: CGPoint = StarlightFlourish.points[i]
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 3, height: 3)
+                        .scaleEffect(0.2 + twinkle * 1.6)
+                        .opacity(twinkle)
+                        .shadow(color: tint, radius: 2)
+                        .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
+        .onChange(of: trigger) { _, _ in
+            phase = 0
+            withAnimation(.easeOut(duration: 0.7)) { phase = 1 }
         }
     }
 }

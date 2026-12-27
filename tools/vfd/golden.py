@@ -92,7 +92,7 @@ GOLDEN_DIR = os.path.join(HERE, "golden")
 
 LAYOUT_FIELDS = ("cols", "rows", "safe_top", "safe_end", "left", "right", "width", "tap_rows",
                  "header_top", "title_row", "header_text_row", "telemetry_row", "header_rule",
-                 "content_top", "tab_rows0", "tab_rows1", "tab_rule", "content_bottom", "content_h",
+                 "content_top", "tab_rows0", "tab_rule", "content_bottom", "content_h",
                  "tab_h", "tab_cell_w", "tab_left")
 
 # The integer constants screens use directly, as the "constants" op returns them.
@@ -159,7 +159,6 @@ OPS = {
     "layout": "",
     "x": "float",
     "split": "int int int? int?",                      # n gap c w
-    "tab_cell": "int",
     "tab_label": "str",
     "tab_key": "str",                                  # None when Python raises ValueError
     "header": "str bool str? color str?",              # title back right right_color right_tap
@@ -417,8 +416,6 @@ def _layout_values(L):
     for f in LAYOUT_FIELDS:
         if f == "tab_rows0":
             out.append(L.tab_rows[0])
-        elif f == "tab_rows1":
-            out.append(L.tab_rows[1])
         else:
             out.append(getattr(L, f))
     return out
@@ -532,8 +529,6 @@ def run_op(page, fb, op, args):
         for cc, ww in L.split(a[0], gap=a[1], c=a[2], w=a[3]):
             out += [cc, ww]
         return out
-    elif op == "tab_cell":
-        return list(L.tab_cell(a[0]))
     elif op == "tab_label":
         return L.tab_label(a[0])
     elif op == "tab_key":
@@ -1121,8 +1116,6 @@ def g_helpers(g):
     for n, gap, cc, ww in ((1, 6, None, None), (2, 6, None, None), (3, 4, None, None), (4, 4, 10, 100),
                            (5, 0, None, None), (7, 6, 3, 20), (2, 6, 0, 5)):
         g.op("split", n, gap, cc, ww)
-    for i in range(10):
-        g.op("tab_cell", i)
     for key, _ in W.TABS:
         g.op("tab_label", key)
     for t in ("scan", "SCAN", " Settings ", "SETUP", "setup", "lab", "relay", "", "Tx"):

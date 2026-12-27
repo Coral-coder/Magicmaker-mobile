@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,6 +113,7 @@ import com.magicmaker.android.ui.MapTab
 import com.magicmaker.android.ui.RelayTab
 import com.magicmaker.android.ui.ScanTab
 import com.magicmaker.android.ui.SettingsTabScreen
+import com.magicmaker.android.ui.StarlightFlourish
 import com.magicmaker.android.ui.TransmitTab
 import com.magicmaker.android.ui.WandTab
 import com.magicmaker.android.ui.techHeader
@@ -326,6 +329,12 @@ fun VFDRoot(
         renderer.goBack()
     }
 
+    // Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    var menuFlourish by remember { mutableStateOf(0) }
+    LaunchedEffect(renderer.menuShown) {
+        if (renderer.menuShown) menuFlourish++
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Canvas(
             Modifier
@@ -336,6 +345,13 @@ fun VFDRoot(
             val frame: Int = renderer.tick
             renderer.render(this, frame)
         }
+        StarlightFlourish(
+            trigger = menuFlourish,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 6.dp)
+                .size(width = 150.dp, height = 130.dp),
+        )
     }
 
     // Keyed by the request: a queued dialog is a new window (the closed one goes away first),
@@ -1561,7 +1577,9 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val shownRows: Int = minOf(maxOf(1, m.items.size), maxRows)
         val listH: Int = shownRows * rowH
         val panelH: Int = head + listH + foot
-        val top: Int = L.contentTop + maxOf(2, (L.contentH - panelH) / 2)
+        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
+        // the MENU button at the bottom-left, rather than floating centred in the content region.
+        val top: Int = maxOf(L.contentTop + 2, L.contentBottom - panelH)
         val inner: VFDPanelInner = VFDW.panelInner(c, top, w, title = hasTitle)
         val listTop: Int = inner.r
         val contentRows: Int = m.items.size * rowH

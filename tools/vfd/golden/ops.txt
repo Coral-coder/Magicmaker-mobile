@@ -1012,7 +1012,7 @@ group_top	0
 group_top	71
 group_top	72
 group_top	73
-group_top	468
+group_top	486
 layout
 x	0.0
 x	0.1
@@ -1031,16 +1031,6 @@ split	4	4	10	100
 split	5	0	\N	\N
 split	7	6	3	20
 split	2	6	0	5
-tab_cell	0
-tab_cell	1
-tab_cell	2
-tab_cell	3
-tab_cell	4
-tab_cell	5
-tab_cell	6
-tab_cell	7
-tab_cell	8
-tab_cell	9
 tab_label	scan
 tab_label	tx
 tab_label	wand
@@ -1221,23 +1211,23 @@ clear	0
 tab_bar	scan	scan,imagine,logs,link,auto
 checkpoint
 clear	0
-scrollbar	468	0
-scrollbar	469	0
+scrollbar	486	0
+scrollbar	487	0
 checkpoint
 clear	0
-scrollbar	864	0
+scrollbar	900	0
 checkpoint
 clear	0
-scrollbar	864	100
+scrollbar	900	100
 checkpoint
 clear	0
-scrollbar	864	10000
+scrollbar	900	10000
 checkpoint
 clear	0
-scrollbar	19872	37
+scrollbar	20772	37
 checkpoint
 clear	0
-scrollbar	1260	-20
+scrollbar	1314	-20
 checkpoint
 clear	0
 list_scrollbar	72	100	99	0
@@ -1535,19 +1525,19 @@ toggle	3	68	235	crossing the top edge	0	1	\N	2
 button	3	74	60	TOP BTN	0	1	\N	0
 button	73	75	60	NEAR TOP	0	1	\N	0
 section	3	95	235	SECTION	4	0	\N	\N
-toggle	3	455	235	last row at the bottom	1	1	\N	2
-stepper	3	463	235	crossing the bottom	3	1	1	1	\N	\N
+toggle	3	473	235	last row at the bottom	1	1	\N	2
+stepper	3	481	235	crossing the bottom	3	1	1	1	\N	\N
 tap	3	172	20	5	short direct tap
 wtap	33	172	20	5	short padded tap	15
 wtap	63	72	20	5	padded at top	15
-wtap	93	463	20	5	padded at bottom	15
+wtap	93	481	20	5	padded at bottom	15
 wtap	123	62	20	5	outside: cut	15
 wtap	153	122	20	5	\N	15
 wtap	153	122	20	5		15
 wtap	183	122	20	5	tall min	40
 end_frame
 state
-scrollbar	668	0
+scrollbar	686	0
 page	scrolled_37	pro	AMBER
 frame	settings	SETTINGS	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433	0	\N	1	37	\N
 state
@@ -1556,19 +1546,19 @@ toggle	3	105	235	crossing the top edge	0	1	\N	2
 button	3	111	60	TOP BTN	0	1	\N	0
 button	73	112	60	NEAR TOP	0	1	\N	0
 section	3	132	235	SECTION	4	0	\N	\N
-toggle	3	492	235	last row at the bottom	1	1	\N	2
-stepper	3	500	235	crossing the bottom	3	1	1	1	\N	\N
+toggle	3	510	235	last row at the bottom	1	1	\N	2
+stepper	3	518	235	crossing the bottom	3	1	1	1	\N	\N
 tap	3	209	20	5	short direct tap
 wtap	33	209	20	5	short padded tap	15
 wtap	63	109	20	5	padded at top	15
-wtap	93	500	20	5	padded at bottom	15
+wtap	93	518	20	5	padded at bottom	15
 wtap	123	99	20	5	outside: cut	15
 wtap	153	159	20	5	\N	15
 wtap	153	159	20	5		15
 wtap	183	159	20	5	tall min	40
 end_frame
 state
-scrollbar	705	37
+scrollbar	723	37
 page	window	pro	AMBER
 window_begin
 text	3	97	LIST ROW 00 gjpq	small	2
@@ -1629,7 +1619,9 @@ text	3	448	LIST ROW 27 gjpq	small	2
 hline	3	458	235	3	2
 text	3	461	LIST ROW 28 gjpq	small	2
 hline	3	471	235	3	2
-window_end	102	448
+text	3	474	LIST ROW 29 gjpq	small	2
+hline	3	484	235	3	2
+window_end	102	466
 window_begin
 text	3	93	LIST ROW 00 gjpq	small	2
 hline	3	103	235	3	2
@@ -1689,7 +1681,9 @@ text	3	444	LIST ROW 27 gjpq	small	2
 hline	3	454	235	3	2
 text	3	457	LIST ROW 28 gjpq	small	2
 hline	3	467	235	3	2
-window_end	102	448
+text	3	470	LIST ROW 29 gjpq	small	2
+hline	3	480	235	3	2
+window_end	102	466
 window_begin
 text	3	92	LIST ROW 00 gjpq	small	2
 hline	3	102	235	3	2
@@ -1749,7 +1743,9 @@ text	3	443	LIST ROW 27 gjpq	small	2
 hline	3	453	235	3	2
 text	3	456	LIST ROW 28 gjpq	small	2
 hline	3	466	235	3	2
-window_end	102	448
+text	3	469	LIST ROW 29 gjpq	small	2
+hline	3	479	235	3	2
+window_end	102	466
 window_begin
 text	3	91	LIST ROW 00 gjpq	small	2
 hline	3	101	235	3	2
@@ -1809,7 +1805,9 @@ text	3	442	LIST ROW 27 gjpq	small	2
 hline	3	452	235	3	2
 text	3	455	LIST ROW 28 gjpq	small	2
 hline	3	465	235	3	2
-window_end	102	448
+text	3	468	LIST ROW 29 gjpq	small	2
+hline	3	478	235	3	2
+window_end	102	466
 window_begin
 text	3	103	LIST ROW 00 gjpq	small	2
 hline	3	113	235	3	2
@@ -1867,7 +1865,9 @@ text	3	441	LIST ROW 26 gjpq	small	2
 hline	3	451	235	3	2
 text	3	454	LIST ROW 27 gjpq	small	2
 hline	3	464	235	3	2
-window_end	102	448
+text	3	467	LIST ROW 28 gjpq	small	2
+hline	3	477	235	3	2
+window_end	102	466
 window_begin
 text	3	99	LIST ROW 00 gjpq	small	2
 hline	3	109	235	3	2
@@ -1925,22 +1925,26 @@ text	3	437	LIST ROW 26 gjpq	small	2
 hline	3	447	235	3	2
 text	3	450	LIST ROW 27 gjpq	small	2
 hline	3	460	235	3	2
-window_end	102	448
+text	3	463	LIST ROW 28 gjpq	small	2
+hline	3	473	235	3	2
+text	3	476	LIST ROW 29 gjpq	small	2
+hline	3	486	235	3	2
+window_end	102	466
 window_begin
 hline	3	104	235	3	1
 text	3	122	MIDDLE	small	2
-hline	3	445	235	3	2
-window_end	102	448
+hline	3	463	235	3	2
+window_end	102	466
 window_begin
-window_end	102	448
+window_end	102	466
 window_begin
-fill	3	82	235	386	1
-window_end	102	448
+fill	3	82	235	404	1
+window_end	102	466
 window_begin
 alarm	3	98	ALARM AT THE TOP	small	1
-rgb_fill	3	445	7	7	#FF0000
-window_end	102	448
-push_clip	0	102	241	346	-40
+rgb_fill	3	463	7	7	#FF0000
+window_end	102	466
+push_clip	0	102	241	364	-40
 window_begin
 text	3	136	LIST ROW 00 gjpq	small	2
 hline	3	146	235	3	2
@@ -2002,7 +2006,7 @@ text	3	500	LIST ROW 28 gjpq	small	2
 hline	3	510	235	3	2
 text	3	513	LIST ROW 29 gjpq	small	2
 hline	3	523	235	3	2
-window_end	102	448
+window_end	102	466
 pop_clip
 text	3	102	page state after the windows	small	1
 checkpoint
@@ -3238,7 +3242,7 @@ group_top	0
 group_top	57
 group_top	58
 group_top	59
-group_top	396
+group_top	414
 layout
 x	0.0
 x	0.1
@@ -3257,16 +3261,6 @@ split	4	4	10	100
 split	5	0	\N	\N
 split	7	6	3	20
 split	2	6	0	5
-tab_cell	0
-tab_cell	1
-tab_cell	2
-tab_cell	3
-tab_cell	4
-tab_cell	5
-tab_cell	6
-tab_cell	7
-tab_cell	8
-tab_cell	9
 tab_label	scan
 tab_label	tx
 tab_label	wand
@@ -3447,23 +3441,23 @@ clear	0
 tab_bar	scan	scan,imagine,logs,link,auto
 checkpoint
 clear	0
-scrollbar	396	0
-scrollbar	397	0
+scrollbar	414	0
+scrollbar	415	0
 checkpoint
 clear	0
-scrollbar	734	0
+scrollbar	770	0
 checkpoint
 clear	0
-scrollbar	734	100
+scrollbar	770	100
 checkpoint
 clear	0
-scrollbar	734	10000
+scrollbar	770	10000
 checkpoint
 clear	0
-scrollbar	16958	37
+scrollbar	17858	37
 checkpoint
 clear	0
-scrollbar	1072	-20
+scrollbar	1126	-20
 checkpoint
 clear	0
 list_scrollbar	58	100	99	0
@@ -3761,19 +3755,19 @@ toggle	3	54	201	crossing the top edge	0	1	\N	2
 button	3	60	60	TOP BTN	0	1	\N	0
 button	73	61	60	NEAR TOP	0	1	\N	0
 section	3	81	201	SECTION	4	0	\N	\N
-toggle	3	383	201	last row at the bottom	1	1	\N	2
-stepper	3	391	201	crossing the bottom	3	1	1	1	\N	\N
+toggle	3	401	201	last row at the bottom	1	1	\N	2
+stepper	3	409	201	crossing the bottom	3	1	1	1	\N	\N
 tap	3	158	20	5	short direct tap
 wtap	33	158	20	5	short padded tap	15
 wtap	63	58	20	5	padded at top	15
-wtap	93	391	20	5	padded at bottom	15
+wtap	93	409	20	5	padded at bottom	15
 wtap	123	48	20	5	outside: cut	15
 wtap	153	108	20	5	\N	15
 wtap	153	108	20	5		15
 wtap	183	108	20	5	tall min	40
 end_frame
 state
-scrollbar	596	0
+scrollbar	614	0
 page	scrolled_37	x2	AMBER
 frame	settings	SETTINGS	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433	0	\N	1	37	\N
 state
@@ -3782,19 +3776,19 @@ toggle	3	91	201	crossing the top edge	0	1	\N	2
 button	3	97	60	TOP BTN	0	1	\N	0
 button	73	98	60	NEAR TOP	0	1	\N	0
 section	3	118	201	SECTION	4	0	\N	\N
-toggle	3	420	201	last row at the bottom	1	1	\N	2
-stepper	3	428	201	crossing the bottom	3	1	1	1	\N	\N
+toggle	3	438	201	last row at the bottom	1	1	\N	2
+stepper	3	446	201	crossing the bottom	3	1	1	1	\N	\N
 tap	3	195	20	5	short direct tap
 wtap	33	195	20	5	short padded tap	15
 wtap	63	95	20	5	padded at top	15
-wtap	93	428	20	5	padded at bottom	15
+wtap	93	446	20	5	padded at bottom	15
 wtap	123	85	20	5	outside: cut	15
 wtap	153	145	20	5	\N	15
 wtap	153	145	20	5		15
 wtap	183	145	20	5	tall min	40
 end_frame
 state
-scrollbar	633	37
+scrollbar	651	37
 page	window	x2	AMBER
 window_begin
 text	3	83	LIST ROW 00 gjpq	small	2
@@ -3845,7 +3839,9 @@ text	3	369	LIST ROW 22 gjpq	small	2
 hline	3	379	201	3	2
 text	3	382	LIST ROW 23 gjpq	small	2
 hline	3	392	201	3	2
-window_end	88	376
+text	3	395	LIST ROW 24 gjpq	small	2
+hline	3	405	201	3	2
+window_end	88	394
 window_begin
 text	3	79	LIST ROW 00 gjpq	small	2
 hline	3	89	201	3	2
@@ -3895,7 +3891,11 @@ text	3	365	LIST ROW 22 gjpq	small	2
 hline	3	375	201	3	2
 text	3	378	LIST ROW 23 gjpq	small	2
 hline	3	388	201	3	2
-window_end	88	376
+text	3	391	LIST ROW 24 gjpq	small	2
+hline	3	401	201	3	2
+text	3	404	LIST ROW 25 gjpq	small	2
+hline	3	414	201	3	2
+window_end	88	394
 window_begin
 text	3	78	LIST ROW 00 gjpq	small	2
 hline	3	88	201	3	2
@@ -3945,7 +3945,11 @@ text	3	364	LIST ROW 22 gjpq	small	2
 hline	3	374	201	3	2
 text	3	377	LIST ROW 23 gjpq	small	2
 hline	3	387	201	3	2
-window_end	88	376
+text	3	390	LIST ROW 24 gjpq	small	2
+hline	3	400	201	3	2
+text	3	403	LIST ROW 25 gjpq	small	2
+hline	3	413	201	3	2
+window_end	88	394
 window_begin
 text	3	77	LIST ROW 00 gjpq	small	2
 hline	3	87	201	3	2
@@ -3997,7 +4001,9 @@ text	3	376	LIST ROW 23 gjpq	small	2
 hline	3	386	201	3	2
 text	3	389	LIST ROW 24 gjpq	small	2
 hline	3	399	201	3	2
-window_end	88	376
+text	3	402	LIST ROW 25 gjpq	small	2
+hline	3	412	201	3	2
+window_end	88	394
 window_begin
 text	3	89	LIST ROW 00 gjpq	small	2
 hline	3	99	201	3	2
@@ -4047,7 +4053,9 @@ text	3	375	LIST ROW 22 gjpq	small	2
 hline	3	385	201	3	2
 text	3	388	LIST ROW 23 gjpq	small	2
 hline	3	398	201	3	2
-window_end	88	376
+text	3	401	LIST ROW 24 gjpq	small	2
+hline	3	411	201	3	2
+window_end	88	394
 window_begin
 text	3	85	LIST ROW 00 gjpq	small	2
 hline	3	95	201	3	2
@@ -4097,22 +4105,24 @@ text	3	371	LIST ROW 22 gjpq	small	2
 hline	3	381	201	3	2
 text	3	384	LIST ROW 23 gjpq	small	2
 hline	3	394	201	3	2
-window_end	88	376
+text	3	397	LIST ROW 24 gjpq	small	2
+hline	3	407	201	3	2
+window_end	88	394
 window_begin
 hline	3	90	201	3	1
 text	3	108	MIDDLE	small	2
-hline	3	373	201	3	2
-window_end	88	376
+hline	3	391	201	3	2
+window_end	88	394
 window_begin
-window_end	88	376
+window_end	88	394
 window_begin
-fill	3	68	201	328	1
-window_end	88	376
+fill	3	68	201	346	1
+window_end	88	394
 window_begin
 alarm	3	84	ALARM AT THE TOP	small	1
-rgb_fill	3	373	7	7	#FF0000
-window_end	88	376
-push_clip	0	88	207	288	-40
+rgb_fill	3	391	7	7	#FF0000
+window_end	88	394
+push_clip	0	88	207	306	-40
 window_begin
 text	3	122	LIST ROW 00 gjpq	small	2
 hline	3	132	201	3	2
@@ -4174,7 +4184,7 @@ text	3	486	LIST ROW 28 gjpq	small	2
 hline	3	496	201	3	2
 text	3	499	LIST ROW 29 gjpq	small	2
 hline	3	509	201	3	2
-window_end	88	376
+window_end	88	394
 pop_clip
 text	3	88	page state after the windows	small	1
 checkpoint

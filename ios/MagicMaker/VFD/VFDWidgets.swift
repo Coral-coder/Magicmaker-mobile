@@ -33,7 +33,7 @@ struct VFDLayout {
     let headerRule: Int
     let contentTop: Int
     let tabH: Int
-    /// Top rows of tab-bar row 1 and row 2.
+    /// Top row of the one taskbar row (flush to the bottom of the drawable area).
     let tabRows: [Int]
     let tabRule: Int
     /// Exclusive.
@@ -68,18 +68,13 @@ struct VFDLayout {
         self.contentTop = contentTop
 
         self.tabH = VFDW.tabH
-        // As many tab-bar rows as the menu needs at tabCols per row. tabCount defaults to the
-        // reference list (VFDW.tabs: 10 -> 2 rows), so the golden output is unchanged; the app
-        // passes its own count (11 with the Droids tab -> 3 rows). Rows sit against the bottom
-        // safe area, tabH tall, one cell apart.
-        let tabRowCount: Int = max(1, VFDMath.ceilDiv(tabCount, VFDW.tabCols))
-        let bottomRowTop: Int = safeEnd - 2 - VFDW.tabH
-        var rowsTopDown: [Int] = []
-        for i in 0..<tabRowCount {
-            rowsTopDown.append(bottomRowTop - (tabRowCount - 1 - i) * (VFDW.tabH + 1))
-        }
-        self.tabRows = rowsTopDown
-        let tabRule: Int = rowsTopDown[0] - 3
+        // One thin taskbar row flush to the bottom of the drawable area. The chrome is clipped to
+        // safeEnd, so the bar sits as low as it can draw, just above the home-indicator strip.
+        // tabCount is no longer used for the row count (the taskbar is always a single row).
+        _ = tabCount
+        let barRow: Int = safeEnd - VFDW.tabH
+        self.tabRows = [barRow]
+        let tabRule: Int = barRow - 1
         self.tabRule = tabRule
         let contentBottom: Int = tabRule - 3
         self.contentBottom = contentBottom
@@ -114,15 +109,6 @@ struct VFDLayout {
             out.append((c: ci, w: wi))
         }
         return out
-    }
-
-    /// Cell of tab `index` (0...9).
-    func tabCell(_ index: Int) -> (c: Int, r: Int, w: Int, h: Int) {
-        let row: Int = VFDMath.floorDiv(index, VFDW.tabCols)
-        let col: Int = VFDMath.floorMod(index, VFDW.tabCols)
-        let c: Int = tabLeft + col * (tabCellW + 1)
-        let r: Int = tabRows[min(row, tabRows.count - 1)]
-        return (c: c, r: r, w: tabCellW, h: tabH)
     }
 
     /// Label for a tab key, or its short form when it does not fit the cell with 2 cells of
@@ -514,7 +500,7 @@ enum VFDW {
         let r: Int = L.tabRows[L.tabRows.count - 1]
         let h: Int = L.tabH
         fb.hline(L.left, r - 3, L.width, VFDInk.dim)
-        let start: String = "START"
+        let start: String = "MENU"
         let startW: Int = VFDText.width(start) + 10
         fb.fill(L.left, r, startW, h, VFDInk.highlight)
         fb.text(L.left + 5, r + VFDW.ctrlText, start, .small, VFDInk.unlit)
