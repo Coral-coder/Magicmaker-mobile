@@ -140,6 +140,8 @@ struct VFDRootView: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
     @StateObject private var renderer: VFDRenderer = VFDRenderer()
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    /// Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    @State private var menuFlourish: Int = 0
 
     init(tab: Binding<MainTab>, recent: [MainTab] = []) {
         self._tab = tab
@@ -162,6 +164,9 @@ struct VFDRootView: View {
             }
             .onChange(of: store.revision) { _, _ in
                 storeRevisionChanged()
+            }
+            .onChange(of: renderer.menuOpen) { _, open in
+                if open { menuFlourish += 1 }
             }
     }
 
@@ -205,6 +210,11 @@ struct VFDRootView: View {
             // Standard views inside the grid, in the display view's own points (same origin: both
             // fill the stack, which ignores the safe area).
             VFDEmbedLayer(embeds: renderer.embeds)
+            StarlightFlourish(trigger: menuFlourish)
+                .frame(width: 150, height: 130)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.leading, 6)
+                .allowsHitTesting(false)
         }
             .ignoresSafeArea()
             .background(Color.black)
@@ -1043,7 +1053,11 @@ final class VFDRenderer: ObservableObject {
     private var embedPublishScheduled: Bool = false
 
     // menu
-    private var menu: VFDMenuRequest?
+    private var menu: VFDMenuRequest? {
+        didSet { menuOpen = (menu != nil) }
+    }
+    /// Published so the SwiftUI layer can play the Start-menu flourish when the menu opens.
+    @Published private(set) var menuOpen: Bool = false
     private var menuScroll: Int = 0
     private var menuMax: Int = 0
     /// Row to scroll into view when the open menu is first drawn.
@@ -1119,8 +1133,6 @@ final class VFDRenderer: ObservableObject {
     }
 
     // MARK: overlays
-
-    var menuOpen: Bool { return menu != nil }
 
     /// An alert is up, or one closed and may still be animating away: new ones wait in the queue.
     private var alertBusy: Bool {

@@ -118,6 +118,8 @@ fun MMTaskBar(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    // Bumped each time the MENU menu opens, to play the Starlight flourish over the button.
+    var flourish by remember { mutableStateOf(0) }
     // Up to the four most-recently-visited tabs as window buttons (most recent first; the current
     // tab is the active one). Fewer than four show until four distinct tabs have been visited.
     val shown: List<Int> = run {
@@ -147,7 +149,10 @@ fun MMTaskBar(
                     modifier = Modifier
                         .clip(RoundedCornerShape(AppColors.Radius))
                         .background(AppColors.Cyan)
-                        .clickable(role = Role.Button) { open = true }
+                        .clickable(role = Role.Button) {
+                            open = true
+                            flourish++
+                        }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -161,6 +166,7 @@ fun MMTaskBar(
                         )
                     }
                 }
+                StarlightFlourish(trigger = flourish, modifier = Modifier.matchParentSize())
             }
             shown.forEach { index ->
                 val active: Boolean = index == selectedIndex

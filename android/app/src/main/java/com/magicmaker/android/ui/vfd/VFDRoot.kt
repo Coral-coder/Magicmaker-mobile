@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,6 +113,7 @@ import com.magicmaker.android.ui.MapTab
 import com.magicmaker.android.ui.RelayTab
 import com.magicmaker.android.ui.ScanTab
 import com.magicmaker.android.ui.SettingsTabScreen
+import com.magicmaker.android.ui.StarlightFlourish
 import com.magicmaker.android.ui.TransmitTab
 import com.magicmaker.android.ui.WandTab
 import com.magicmaker.android.ui.techHeader
@@ -326,6 +329,12 @@ fun VFDRoot(
         renderer.goBack()
     }
 
+    // Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    var menuFlourish by remember { mutableStateOf(0) }
+    LaunchedEffect(renderer.menuShown) {
+        if (renderer.menuShown) menuFlourish++
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Canvas(
             Modifier
@@ -336,6 +345,13 @@ fun VFDRoot(
             val frame: Int = renderer.tick
             renderer.render(this, frame)
         }
+        StarlightFlourish(
+            trigger = menuFlourish,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 6.dp)
+                .size(width = 150.dp, height = 130.dp),
+        )
     }
 
     // Keyed by the request: a queued dialog is a new window (the closed one goes away first),
