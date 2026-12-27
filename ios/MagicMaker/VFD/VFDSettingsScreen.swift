@@ -261,7 +261,7 @@ extension VFDSettingsScreen {
                             VFDSettingsScreen.setInterleave(ctx, next)
                         })
         let modeHint: String = interleave ? VFDSettingsCopy.interleaveHint : VFDSettingsCopy.sustainedHint
-        y = hint(fb, c, y, w, modeHint)
+        y = hint(fb, L, c, y, w, modeHint, "toggle:TX MODE")
 
         // KEEP BAND AWAKE (moved here from the Lab): the relay streams wake pings between sends.
         let awake: Bool = ctx.vm.keepAwakeActive
@@ -274,7 +274,7 @@ extension VFDSettingsScreen {
                         })
         if !ctx.vm.remoteLinkReady {
             let esp: Bool = ctx.vm.relayBackend == .esp32
-            y = hint(fb, c, y, w, esp ? (awake ? "ESP32 NOT LINKED YET — KEEP-AWAKE STARTS WHEN IT LINKS" : "ESP32 NOT LINKED — TURN IT ON AND IT STARTS WHEN THE ESP32 LINKS")
+            y = hint(fb, L, c, y, w, esp ? (awake ? "ESP32 NOT LINKED YET — KEEP-AWAKE STARTS WHEN IT LINKS" : "ESP32 NOT LINKED — TURN IT ON AND IT STARTS WHEN THE ESP32 LINKS")
                                        : "NO RELAY LINKED — KEEP-AWAKE RUNS ON THE RELAY, LINK ONE ON THE LINK TAB")
         }
         // What goes on air (PacketFilters): the same switches as the standard Settings screen.
@@ -301,7 +301,7 @@ extension VFDSettingsScreen {
                          onSelect: { (level: Int) -> Void in
                              VFDSettingsScreen.setTxPower(ctx, level)
                          })
-        y = hint(fb, c, y, w, VFDSettingsCopy.strengthHint)
+        y = hint(fb, L, c, y, w, VFDSettingsCopy.strengthHint, "option:BROADCAST STRENGTH")
 
         let wakeHint: String = "Each wake/command slice in the 1:1 interleave · default \(TransmitTiming.defaultWakeupPreludeMs)ms"
         y = timingSlider(ctx, c, y, w, title: "WAKE SLICE MS", name: "slider:WAKE SLICE", key: "wakeSlice",
@@ -342,7 +342,7 @@ extension VFDSettingsScreen {
                             ctx.scan.showControlOnly = next
                             VFDSettingsScreen.scanFilterChanged(ctx, next)
                         })
-        return hint(fb, c, y, w, VFDSettingsCopy.filterHint)
+        return hint(fb, L, c, y, w, VFDSettingsCopy.filterHint, "toggle:SCAN FILTER")
     }
 
     /// The rainbow wheel on five LEDs: what the BAND PREVIEW section plays while it is adjusted.
@@ -397,7 +397,7 @@ extension VFDSettingsScreen {
         })
         y += VFDW.ctrlH + VFDW.gap
         if style.kind == .dots {
-            return hint(fb, c, y, w, "FIVE DOTS: EACH LED AS A DISC. PICK ANOTHER STYLE TO SEE THE LIGHT SPREAD THROUGH THE PUCK.")
+            return hint(fb, L, c, y, w, "FIVE DOTS: EACH LED AS A DISC. PICK ANOTHER STYLE TO SEE THE LIGHT SPREAD THROUGH THE PUCK.")
         }
         y = VFDW.slider(fb, L, c, y, w, "SPREAD", pct(style.spread), style.spread, name: "slider:FACE SPREAD",
                         onDec: { change { (s: inout BandFaceStyle) -> Void in s.spread = step(s.spread, -0.05) } },
@@ -477,7 +477,7 @@ extension VFDSettingsScreen {
                                 onSet: { (v: Double) -> Void in change { (s: inout BandFaceStyle) -> Void in s.cut = v } })
             }
         }
-        return hint(fb, c, y, w, style.kind == .puck
+        return hint(fb, L, c, y, w, style.kind == .puck
             ? "PUCK: THE CORNER LEDS LIGHT THE RING; THE FACE IS BLACK EXCEPT WHERE THE ARTWORK LETS THE BACKLIGHT THROUGH. ANY PICTURE WORKS: ITS BRIGHT PARTS GLOW (INVERT SWAPS THAT), ITS COLOURS TINT THE LIGHT. FACE OPACITY 100 % = ONLY THE ARTWORK GLOWS. STENCIL EDGE AND CUT TURN A PHOTO INTO CLEAN SHAPES."
             : "STENCIL OFF: THE SHAPE IS AN EMBLEM LIT BY THE CENTRE LED. STENCIL ON: A LAYER OVER THE LEDS WITH THE SHAPE CUT INTO IT - THE LEDS SHOW THROUGH THE CUT AND LAYER OPACITY SETS HOW MUCH THE REST LETS THROUGH. INVERT SWAPS CUT AND LAYER. STENCIL EDGE MAKES A SOFT PICTURE A HARD STENCIL; CUT MOVES THE LINE.")
     }
@@ -619,7 +619,7 @@ extension VFDSettingsScreen {
         y = VFDW.kv(fb, L, c, y, w, "LINKS", VFDW.upper(s.summary), color: VFDInk.highlight)
         y = VFDW.kv(fb, L, c, y, w, "RECORDS", "\(s.records)", color: VFDInk.highlight)
         y = VFDW.kv(fb, L, c, y, w, "LAST SYNC", s.lastSyncText, color: VFDInk.highlight)
-        y = hint(fb, c, y, w, HubSyncStatus.caption)
+        y = hint(fb, L, c, y, w, HubSyncStatus.caption)
         return y
     }
 
@@ -645,7 +645,7 @@ extension VFDSettingsScreen {
                                      ctx.vm.setEsp32LowCutoff(options[index])
                                  }
                              })
-            y = hint(fb, c, y, w, Esp32PowerCopy.cutoffCaption)
+            y = hint(fb, L, c, y, w, Esp32PowerCopy.cutoffCaption, "option:LOW CUTOFF")
         }
         if let setting = p.radioSleep {
             let labels: [String] = Esp32PowerCopy.radioSleepLabels
@@ -741,7 +741,10 @@ extension VFDSettingsScreen {
 
     /// A dim wrapped hint under a control (as given), 1 row lower: lines every `line` rows, then
     /// gap. Returns the next free row.
-    fileprivate static func hint(_ fb: VFDFrameBuffer, _ c: Int, _ y: Int, _ w: Int, _ s: String) -> Int {
+    fileprivate static func hint(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ c: Int, _ y: Int, _ w: Int,
+                                 _ s: String, _ key: String? = nil) -> Int {
+        // Stage 2 (VFD trim): a descriptor, hidden unless info mode reveals it. Hidden costs no rows.
+        if !VFDW.revealedHint(L, key) { return y }
         let lines: [String] = wrapHint(s, w)
         if lines.isEmpty { return y }
         var i: Int = 0
@@ -859,7 +862,7 @@ extension VFDSettingsScreen {
                          ui.setBool(dragKey, true)
                      }
                  })
-        return hint(fb, c, y, w, hintText)
+        return hint(fb, L, c, y, w, hintText, name)
     }
 
     /// SettingSlider.snap: the nearest multiple of step (halves up), kept inside the range.

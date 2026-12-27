@@ -448,6 +448,11 @@ private class Checker {
                            right = a.optStr(4), rightColor = k, scroll = a.int(6), rightTap = a.optStr(7))
             }
             "end_frame" -> VFDW.endFrame(fb)
+            "ui_state" -> {
+                p.L.infoMode = a.bool(0)
+                p.L.revealed = a.optStr(1)
+                return Ret.None
+            }
             "scrollbar" -> VFDW.scrollbar(fb, L, a.int(0), scroll = a.int(1))
             "section" -> return Ret.IntV(VFDW.section(fb, L, a.int(0), a.int(1), a.int(2), a.str(3), count = a.optInt(4),
                                                       collapsed = a.optBool(5), right = a.optStr(6),

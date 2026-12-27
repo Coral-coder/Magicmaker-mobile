@@ -234,7 +234,7 @@ object VFDSettingsScreen : VFDScreen {
         })
         y += VFDW.ctrlH + VFDW.gap
         if (style.kind == BandFaceStyle.Kind.dots) {
-            return hint(fb, c, y, w, "FIVE DOTS: EACH LED AS A DISC. PICK ANOTHER STYLE TO SEE THE LIGHT SPREAD THROUGH THE PUCK.")
+            return hint(fb, L, c, y, w, "FIVE DOTS: EACH LED AS A DISC. PICK ANOTHER STYLE TO SEE THE LIGHT SPREAD THROUGH THE PUCK.")
         }
         val puck: Boolean = style.kind == BandFaceStyle.Kind.puck
         y = faceSlider(ctx, c, y, w, "SPREAD", percent(style.spread), style.spread, "slider:FACE SPREAD") { s, v ->
@@ -304,7 +304,7 @@ object VFDSettingsScreen : VFDScreen {
                 }
             }
         }
-        return hint(fb, c, y, w, if (puck) {
+        return hint(fb, L, c, y, w, if (puck) {
             "PUCK: THE CORNER LEDS LIGHT THE RING; THE FACE IS BLACK EXCEPT WHERE THE ARTWORK LETS THE BACKLIGHT THROUGH. " +
                 "ANY PICTURE WORKS: ITS BRIGHT PARTS GLOW (INVERT SWAPS THAT), ITS COLOURS TINT THE LIGHT. FACE OPACITY " +
                 "100 % = ONLY THE ARTWORK GLOWS. STENCIL EDGE AND CUT TURN A PHOTO INTO CLEAN SHAPES."
@@ -423,7 +423,7 @@ object VFDSettingsScreen : VFDScreen {
                         action = {
                             ctx.store.saveTxInterleave(!ctx.store.getTxInterleave())
                         })
-        y = hint(fb, c, y, w, if (interleave) interleaveHint else sustainedHint)
+        y = hint(fb, L, c, y, w, if (interleave) interleaveHint else sustainedHint, "toggle:TX MODE")
 
         // KEEP BAND AWAKE: this phone streams wake pings between sends. Never greyed out: the
         // switch always takes the tap, and the line under it says what it does.
@@ -434,7 +434,7 @@ object VFDSettingsScreen : VFDScreen {
                             if (next && !ctx.state.running) MagicMakerForegroundService.start(ctx.context)
                             MagicMakerForegroundService.setKeepAwake(ctx.context, next)
                         })
-        y = hint(fb, c, y, w, if (awake) keepAwakeOnHint else keepAwakeOffHint)
+        y = hint(fb, L, c, y, w, if (awake) keepAwakeOnHint else keepAwakeOffHint, "toggle:KEEP BAND AWAKE")
         // What goes on air (PacketFilters): the same switches as the standard Settings screen.
         val wakeAll: Boolean = store.getWakeAllBands()
         y = VFDW.toggle(fb, L, c, y, w, "WAKE ALL BANDS", wakeAll, name = "toggle:WAKE ALL BANDS",
@@ -460,7 +460,7 @@ object VFDSettingsScreen : VFDScreen {
                          columns = powerNames.size, onSelect = { level ->
                              ctx.store.saveTxPowerLevel(level)
                          })
-        y = hint(fb, c, y, w, strengthHint)
+        y = hint(fb, L, c, y, w, strengthHint, "option:BROADCAST STRENGTH")
 
         y = timingSlider(ctx, c, y, w, title = "WAKE SLICE MS", name = "slider:WAKE SLICE", key = "wakeSlice",
                          value = store.getWakeupPreambleMs(), low = TransmitTiming.MIN_WAKEUP_PRELUDE_MS,
@@ -497,7 +497,7 @@ object VFDSettingsScreen : VFDScreen {
                         labelColor = if (on) VFDInk.highlight else VFDInk.dim, action = {
                             ctx.store.saveShowControlOnly(!ctx.store.getShowControlOnly())
                         })
-        return hint(fb, c, y, w, filterHint)
+        return hint(fb, L, c, y, w, filterHint, "toggle:SCAN FILTER")
     }
 
     /** CLOUD DICTIONARY (Android only, the iPhone has no cloud sync): the token state, SET TOKEN (a
@@ -516,7 +516,7 @@ object VFDSettingsScreen : VFDScreen {
                          enabled = listOf(true, set), onSelect = { index ->
                              if (index == 0) promptToken(ctx) else clearToken(ctx)
                          })
-        return hint(fb, c, y, w, CLOUD_TOKEN_EXPLANATION)
+        return hint(fb, L, c, y, w, CLOUD_TOKEN_EXPLANATION)
     }
 
     /** "Cloud dictionary token" prompt (password keyboard: masked, no auto-capital, autocorrect or
@@ -582,7 +582,10 @@ object VFDSettingsScreen : VFDScreen {
 
     /** A dim wrapped hint under a control (as given), 1 row lower: lines every `line` rows, then
      *  gap. Returns the next free row. */
-    private fun hint(fb: VFDFrameBuffer, c: Int, y: Int, w: Int, s: String): Int {
+    private fun hint(fb: VFDFrameBuffer, L: VFDLayout, c: Int, y: Int, w: Int, s: String,
+                     key: String? = null): Int {
+        // Stage 2 (VFD trim): a descriptor, hidden unless info mode reveals it. Hidden costs no rows.
+        if (!VFDW.revealedHint(L, key)) return y
         val lines: List<String> = wrapHint(s, w)
         if (lines.isEmpty()) return y
         for ((i, ln) in lines.withIndex()) {
@@ -692,7 +695,7 @@ object VFDSettingsScreen : VFDScreen {
                 ui.setBool(dragKey, true)
             }
         })
-        return hint(fb, c, y, w, hintText)
+        return hint(fb, L, c, y, w, hintText, name)
     }
 
     /** SettingSlider.snap: the nearest multiple of step, kept inside the range. */

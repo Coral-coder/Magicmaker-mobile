@@ -805,6 +805,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private val sessionChange: () -> Unit = { requestRedraw() }
     private val onTab: (String) -> Unit = { key -> selectTab(key) }
     private val onStart: () -> Unit = { presentStartMenu() }
+    private val onInfo: () -> Unit = { infoMode = !infoMode; revealed = null; requestRedraw() }
     private val closeMenuAction: () -> Unit = { closeMenu() }
 
     var inputs: Inputs? = null
@@ -855,6 +856,10 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private var menuMax: Int = 0
     /** Row to scroll into view when the open menu is first drawn. */
     private var menuReveal: Int? = null
+    /** Stage 2 (VFD trim): info mode (the header "i" button) hides the dim descriptor text under
+     *  controls until the user taps a control; [revealed] is the tap key of that one control. */
+    private var infoMode: Boolean = false
+    private var revealed: String? = null
 
     // dialogs
     /** Prompts and confirms asked for while a dialog was up or closing, in order. */
@@ -1394,6 +1399,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         } else {
             onAirLine = null
         }
+        content.infoMode = infoMode
+        content.revealed = revealed
         ctx.beginFrame(fb, content, now, key)
         advanceFling(now)
 
@@ -1443,6 +1450,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private fun drawPasses(screen: VFDScreen, ctx: VFDContext, chrome: VFDChrome, fb: VFDFrameBuffer,
                            probe: VFDFrameBuffer, L: VFDLayout, content: VFDLayout, scroll: Int, base: VFDBase,
                            alarmInverted: Boolean): Int? {
+        L.infoMode = infoMode
+        L.revealed = revealed
         reset(fb, base, alarmInverted)
         val right: VFDHeaderRight? = chrome.right
         // A telemetry line wider than the screen scrolls like a ticker (the frame then draws only
@@ -1460,7 +1469,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
                    back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
                    rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab,
-                   onStart = onStart)
+                   onStart = onStart, onInfo = onInfo)
         fb.popClip()
         fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
         val depth: Int = fb.clipDepth
@@ -1770,8 +1779,40 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         }
     }
 
+    /** In info mode, a tap on a control with a descriptor (slider / toggle / option / stepper)
+     *  reveals that control's descriptor instead of acting; tabs, back, Start, the info button and
+     *  section headers still act normally. */
+    private fun isDescriptorTap(name: String): Boolean =
+        name.startsWith("slider:") || name.startsWith("toggle:") ||
+            name.startsWith("option:") || name.startsWith("stepper:")
+
+    /** Slider / stepper sub-taps (":-", ":+", ":bar") and an option's item (":ITEM" after the
+     *  label) collapse to the control's base name, so tapping any part reveals its one descriptor. */
+    private fun descriptorKey(name: String): String {
+        if (name.startsWith("slider:") || name.startsWith("stepper:")) {
+            return when {
+                name.endsWith(":-") -> name.dropLast(2)
+                name.endsWith(":+") -> name.dropLast(2)
+                name.endsWith(":bar") -> name.dropLast(4)
+                else -> name
+            }
+        }
+        if (name.startsWith("option:")) {
+            val parts: List<String> = name.split(":")
+            if (parts.size >= 3) return parts.dropLast(1).joinToString(":")
+            return name
+        }
+        return name
+    }
+
     private fun tap(t: VFDTouch, p: Offset) {
         val h: VFDHit = t.hit ?: return
+        if (infoMode && isDescriptorTap(h.name)) {
+            val key: String = descriptorKey(h.name)
+            revealed = if (revealed == key) null else key
+            requestRedraw()
+            return
+        }
         val action: (() -> Unit)? = h.action
         val drag: ((Double, Boolean) -> Unit)? = h.drag
         if (action != null) {

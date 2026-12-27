@@ -63,7 +63,7 @@ GAP = 2             # rows between stacked widgets
 LINE = 11           # small text line pitch (caps 7 + 4)
 LABEL_H = 10        # a small label line sitting above a control (caps 7 + 3)
 GROUP_GAP = 3       # extra rows above a widget that starts with a label line
-SECTION_GAP = 8     # rows of air above a section header
+SECTION_GAP = 6     # rows of air above a section header
 SECTION_H = 11      # section header: caps 7, 2 rows, 1-row rule, + 1
 TAP_ROWS = 15       # minimum tap height in rows (>= 24 pt at 3x)
 STEP_W = 13         # [-] / [+] step button: 13 x 13 cells
@@ -92,6 +92,14 @@ upper = _upper      # public names for screens (the Swift port has one helper ea
 def _group_top(L, r):
     """Row where a labelled widget starts: GROUP_GAP rows lower unless it opens the content."""
     return r + GROUP_GAP if r > L.content_top else r
+
+
+def _revealed(L, key=None):
+    """True when the descriptor should be drawn. In normal mode (info_mode False) descriptors are
+    never drawn. In info mode a keyed descriptor shows only when its control (keyed by its tap name)
+    is the revealed one; a keyless descriptor (no single control to tap) shows whenever info mode is
+    on."""
+    return L.info_mode and (key is None or L.revealed == key)
 
 
 def _cx(c, w, s, size="small"):
@@ -248,6 +256,13 @@ class Layout:
         used = self.tab_cell_w * TAB_COLS + (TAB_COLS - 1)
         self.tab_left = self.left + (self.width - used) // 2
 
+        # Stage 2 (VFD trim): "info mode" hides the dim descriptor/hint text under controls until
+        # the user taps the info button (top-right of the header) and then the control: info_mode
+        # turns the reveal on, revealed is the tap key of the one control whose hint is shown. The
+        # root view sets these per frame (golden: the "ui_state" op). Widgets and screens read them.
+        self.info_mode = False
+        self.revealed = None
+
     def x(self, frac):
         """Proportional column: left + round(frac * width)."""
         return self.left + vfd._round(frac * self.width)
@@ -312,18 +327,32 @@ def header(fb, L, title, back=False, right=None, right_tap=None):
         end = fb.text(x, small_r, "< BACK", "small", HIGHLIGHT)
         _tap(fb, 0, L.header_top - 1, end + 3, 16, "back")
         x = end + 6
-    limit = L.right
+    # Info button at the far top-right: tap "info" toggles info mode, which reveals the dim
+    # descriptor text under controls. Inverted (solid block, unlit glyph) while info mode is on.
+    info_w = text_width("i") + 6
+    info_x = L.right - info_w + 1
+    info_y = small_r - 2
+    glyph_x = info_x + (info_w - text_width("i")) // 2
+    if L.info_mode:
+        fb.fill(info_x, info_y, info_w, 11, HIGHLIGHT)
+        fb.text(glyph_x, small_r, "i", "small", UNLIT)
+    else:
+        fb.box(info_x, info_y, info_w, 11, DIM)
+        fb.text(glyph_x, small_r, "i", "small", HIGHLIGHT)
+    _tap(fb, info_x - 3, L.header_top - 1, fb.cols - info_x + 3, 16, "info")
+    right_edge = info_x - 6             # the right status and the title stop left of the info button
+    limit = right_edge
     if right:
         text, color = (right if isinstance(right, tuple) else (right, HIGHLIGHT))
         text = fit_text(_upper(text), L.width // 2)
-        start = L.right - text_width(text) + 1
+        start = right_edge - text_width(text) + 1
         if color == ALARM:
-            start = L.right - text_width(text) + 1 - (2 if fb.alarm_inverted else 0)
-            alarm_text(fb, L.right, small_r, text, right=True)
+            start = right_edge - text_width(text) + 1 - (2 if fb.alarm_inverted else 0)
+            alarm_text(fb, right_edge, small_r, text, right=True)
         else:
             fb.text(start, small_r, text, "small", color)
         if right_tap and color != DIM:          # a dim right text is a disabled button
-            fb.tap(start - 3, L.header_top - 1, fb.cols - start + 3, 16, right_tap)
+            fb.tap(start - 3, L.header_top - 1, info_x - start, 16, right_tap)
         limit = start - 8
     fb.text_fit(x, L.title_row, _upper(title), limit - x + 1, "mid", HIGHLIGHT)
     return L.telemetry_row
@@ -725,7 +754,7 @@ def slider(fb, L, c, r, w, title, value_text, frac, hint=None, enabled=True, zon
     if enabled:
         _tap(fb, bx - 2, y, bw + 4, CTRL_H, base + ":bar")
     y += CTRL_H + GAP
-    if hint:
+    if hint and _revealed(L, base):
         y = fb.paragraph(c, y + 1, hint, w, "small", DIM, LINE) + GAP
     return y
 

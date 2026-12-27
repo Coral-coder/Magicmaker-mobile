@@ -314,7 +314,7 @@ final class Page {
     let deviceKey: String
     let device: VFDDevice
     let base: VFDBase
-    let L: VFDLayout
+    var L: VFDLayout
     var fb: VFDFrameBuffer
     var lines: [String] = []
 
@@ -537,6 +537,10 @@ final class Checker {
                        right: a.optStr(4), rightColor: k, scroll: a.int(6), rightTap: a.optStr(7))
         case "end_frame":
             VFDW.endFrame(fb)
+        case "ui_state":
+            p.L.infoMode = a.bool(0)
+            p.L.revealed = a.optStr(1)
+            return .none
         case "scrollbar":
             VFDW.scrollbar(fb, L, a.int(0), scroll: a.int(1))
         case "section":

@@ -229,9 +229,14 @@ def wrap_hint(s, max_cols):
     return lines
 
 
-def hint(fb, L, c, y, w, s):
+def hint(fb, L, c, y, w, s, key=None):
     """A dim wrapped hint under a control (as given), 1 row lower, the geometry of SettingSlider's
-    hint (widgets.slider): lines every LINE rows, then GAP. Returns the next free row."""
+    hint (widgets.slider): lines every LINE rows, then GAP. Returns the next free row.
+
+    Stage 2 (VFD trim): the hint is a descriptor, hidden unless info mode is on and the control it
+    belongs to (keyed by its tap name) is the one revealed. Hidden costs no rows."""
+    if not W._revealed(L, key):
+        return y
     lines = wrap_hint(s, w)
     for i, ln in enumerate(lines):
         fb.text(c, y + 1 + i * W.LINE, ln, "small", DIM)
@@ -242,7 +247,7 @@ def slider(fb, L, c, y, w, title, value, low, high, hint_text, name):
     """SettingSlider: widgets.slider (title + value row, [-] LED bar [+]) with the hint wrapped by
     wrap_hint()."""
     y = W.slider(fb, L, c, y, w, title, value, frac(value, low, high), name=name)
-    return hint(fb, L, c, y, w, hint_text)
+    return hint(fb, L, c, y, w, hint_text, key=name)
 
 
 def appearance(fb, L, c, y, w):
@@ -269,10 +274,10 @@ def transmission(fb, L, c, y, w):
     y = W.text_block(fb, L, c, y, w, relay_note(), color=DIM)
     mode = "TX MODE: INTERLEAVE" if INTERLEAVE else "TX MODE: SUSTAINED"
     y = W.toggle(fb, L, c, y, w, mode, INTERLEAVE, label_color=HIGHLIGHT, name="toggle:TX MODE")
-    y = hint(fb, L, c, y, w, tx_mode_hint())
+    y = hint(fb, L, c, y, w, tx_mode_hint(), key="toggle:TX MODE")
     y = W.options(fb, L, c, y, w, POWER_NAMES, TX_POWER, label_text="BROADCAST STRENGTH",
                   columns=len(POWER_NAMES))
-    y = hint(fb, L, c, y, w, STRENGTH_HINT)
+    y = hint(fb, L, c, y, w, STRENGTH_HINT, key="option:BROADCAST STRENGTH")
     y = slider(fb, L, c, y, w, "WAKE SLICE MS", PREAMBLE_MS, WAKE_MIN, WAKE_MAX,
                "Each wake/command slice in the 1:1 interleave · default %dms" % WAKE_DEFAULT,
                "slider:WAKE SLICE")
@@ -290,7 +295,7 @@ def scan_filter(fb, L, c, y, w):
     on = SHOW_CONTROL_ONLY
     y = W.toggle(fb, L, c, y, w, "SHOW-CTRL" if on else "ALL RAW", on,
                  label_color=HIGHLIGHT if on else DIM, name="toggle:SCAN FILTER")
-    return hint(fb, L, c, y, w, FILTER_HINT)
+    return hint(fb, L, c, y, w, FILTER_HINT, key="toggle:SCAN FILTER")
 
 
 def background(fb, L, c, y, w):

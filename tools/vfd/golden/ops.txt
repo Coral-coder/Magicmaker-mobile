@@ -1234,6 +1234,24 @@ list_scrollbar	112	200	900	350
 list_scrollbar	112	200	900	5000
 list_scrollbar	72	50	10000	1
 checkpoint
+page	info_mode	pro	AMBER
+ui_state	1	\N
+header	INFO MODE	0	LIVE	1	\N
+telemetry	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433
+slider	3	72	235	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+ui_state	1	slider:WAKE SLICE
+slider	3	132	235	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+ui_state	1	slider:OTHER
+slider	3	212	235	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+checkpoint
+clear	0
+ui_state	0	\N
+header	INFO OFF	0	\N	1	\N
+telemetry	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433
+slider	3	72	235	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+section	3	112	235	EXPANDED	\N	0	\N	\N
+section	3	152	235	COLLAPSED	\N	1	\N	\N
+checkpoint
 page	alarms	pro	AMBER
 header	DIAG	1	ERROR	4	err
 alarm	3	72	ALARM TEXT	small	1
@@ -3447,6 +3465,24 @@ list_scrollbar	58	100	101	0
 list_scrollbar	98	200	900	350
 list_scrollbar	98	200	900	5000
 list_scrollbar	58	50	10000	1
+checkpoint
+page	info_mode	x2	AMBER
+ui_state	1	\N
+header	INFO MODE	0	LIVE	1	\N
+telemetry	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433
+slider	3	58	201	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+ui_state	1	slider:WAKE SLICE
+slider	3	118	201	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+ui_state	1	slider:OTHER
+slider	3	198	201	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+checkpoint
+clear	0
+ui_state	0	\N
+header	INFO OFF	0	\N	1	\N
+telemetry	MM/RF BLE:SCAN | RX:1284 | TX-AUTO:3 | SCAN:ON | AUTO:ARM | LOG:REC | TX:LOOP | RELAY:LINK | LIGHTS:37 | REPLAY:214/2433
+slider	3	58	201	WAKE SLICE MS	20	0.4	Each wake/command slice in the 1:1 interleave · default 30ms	1	\N	0	slider:WAKE SLICE	\N	\N
+section	3	98	201	EXPANDED	\N	0	\N	\N
+section	3	138	201	COLLAPSED	\N	1	\N	\N
 checkpoint
 page	alarms	x2	AMBER
 header	DIAG	1	ERROR	4	err

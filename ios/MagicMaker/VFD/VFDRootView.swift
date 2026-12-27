@@ -1041,6 +1041,10 @@ final class VFDRenderer: ObservableObject {
     private var menuMax: Int = 0
     /// Row to scroll into view when the open menu is first drawn.
     private var menuReveal: Int?
+    /// Stage 2 (VFD trim): info mode (the header "i" button) hides the dim descriptor text under
+    /// controls until the user taps a control; `revealed` is the tap key of that one control.
+    private var infoMode: Bool = false
+    private var revealed: String?
 
     // alerts
     /// Prompts and confirms asked for while an alert was up or still going away, in order.
@@ -1524,6 +1528,8 @@ final class VFDRenderer: ObservableObject {
         } else {
             onAirLine = nil
         }
+        content.infoMode = infoMode
+        content.revealed = revealed
         ctx.beginFrame(fb: fb, L: content, time: now, tab: key)
         advanceFling(now)
 
@@ -1559,8 +1565,11 @@ final class VFDRenderer: ObservableObject {
     /// scrollbar. Returns the screen's end row.
     /// `L` lays the chrome out, `content` the screen (shorter than `L` while the ON AIR bar shows).
     private func drawPasses(_ screen: any VFDScreen.Type, _ ctx: VFDContext, chrome: VFDChrome,
-                            fb: VFDFrameBuffer, probe: VFDFrameBuffer, L: VFDLayout, content: VFDLayout,
+                            fb: VFDFrameBuffer, probe: VFDFrameBuffer, L chromeL: VFDLayout, content: VFDLayout,
                             scroll: Int, base: VFDBase, alarmInverted: Bool) -> Int? {
+        var L: VFDLayout = chromeL
+        L.infoMode = infoMode
+        L.revealed = revealed
         VFDRenderer.reset(probe, base: base, alarmInverted: alarmInverted)
         probe.pushClip(0, 0, probe.cols, probe.rows, dy: -scroll)
         let probeDepth: Int = probe.clipDepth
@@ -1579,6 +1588,12 @@ final class VFDRenderer: ObservableObject {
         let onStart: () -> Void = { [weak self] in
             self?.presentStartMenu()
         }
+        let onInfo: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            self.infoMode.toggle()
+            self.revealed = nil
+            self.requestRedraw()
+        }
         // A telemetry line wider than the screen scrolls like a ticker (the frame then draws only
         // its rule); one that fits is drawn by the frame as before. "Fits" is the frame's own
         // layout (8-cell rules between tokens), not the ticker's wider " | " text, so a line the
@@ -1589,7 +1604,7 @@ final class VFDRenderer: ObservableObject {
         VFDW.frame(fb, L, tab: chrome.tab, title: chrome.title, telemetry: ticker ? "" : chrome.telemetry,
                    back: back != nil, right: rightText, rightColor: chrome.rightColor, scroll: scroll,
                    rightTap: nil, tabs: tabList, onBack: back, onRight: rightAction, onTab: onTab,
-                   onStart: onStart)
+                   onStart: onStart, onInfo: onInfo)
         fb.popClip()
         if ticker {
             let seconds: Double = tickerSeconds(ctx.time, cycle: tickerWidth + VFDRenderer.tickerGap)
@@ -2054,8 +2069,42 @@ final class VFDRenderer: ObservableObject {
         }
     }
 
+    /// In info mode, a tap on a control with a descriptor (slider / toggle / option / stepper)
+    /// reveals that control's descriptor instead of acting; everything else (tabs, back, Start, the
+    /// info button, section headers) still acts normally.
+    static func isDescriptorTap(_ name: String) -> Bool {
+        return name.hasPrefix("slider:") || name.hasPrefix("toggle:")
+            || name.hasPrefix("option:") || name.hasPrefix("stepper:")
+    }
+
+    /// The descriptor key for a control's tap: slider / stepper sub-taps (":-", ":+", ":bar") and an
+    /// option's item (":ITEM" after the label) collapse to the control's base name, so tapping any
+    /// part of the control reveals the one descriptor keyed to that base.
+    static func descriptorKey(_ name: String) -> String {
+        if name.hasPrefix("slider:") || name.hasPrefix("stepper:") {
+            if name.hasSuffix(":-") { return String(name.dropLast(2)) }
+            if name.hasSuffix(":+") { return String(name.dropLast(2)) }
+            if name.hasSuffix(":bar") { return String(name.dropLast(4)) }
+            return name
+        }
+        if name.hasPrefix("option:") {
+            let parts: [Substring] = name.split(separator: ":", omittingEmptySubsequences: false)
+            if parts.count >= 3 {
+                return parts.dropLast().joined(separator: ":")
+            }
+            return name
+        }
+        return name
+    }
+
     private func tap(_ t: VFDTouch, at point: CGPoint) {
         guard let h = t.hit else { return }
+        if infoMode, Self.isDescriptorTap(h.name) {
+            let key: String = Self.descriptorKey(h.name)
+            revealed = (revealed == key) ? nil : key
+            requestRedraw()
+            return
+        }
         if let action = h.action {
             action()
         } else if let drag = h.drag {

@@ -42,6 +42,12 @@ struct VFDLayout {
     let tabCellW: Int
     let tabLeft: Int
 
+    /// Stage 2 (VFD trim): "info mode" hides the dim descriptor/hint text under controls until the
+    /// user taps the info button (top-right of the header) and then the control. The root view sets
+    /// these per frame (golden: the "ui_state" op); widgets and screens read them.
+    var infoMode: Bool = false
+    var revealed: String? = nil
+
     init(cols: Int, rows: Int, safeTop: Int, safeBottom: Int, tabCount: Int = VFDW.tabs.count) {
         self.cols = cols
         self.rows = rows
@@ -175,7 +181,7 @@ enum VFDW {
     /// Extra rows above a widget that starts with a label line.
     static let groupGap: Int = 3
     /// Rows of air above a section header.
-    static let sectionGap: Int = 8
+    static let sectionGap: Int = 6
     static let sectionH: Int = 11
     /// Minimum tap height in rows.
     static let tapRows: Int = 15
@@ -230,6 +236,13 @@ enum VFDW {
     /// Row where a labelled widget starts: groupGap rows lower unless it opens the content.
     static func groupTop(_ L: VFDLayout, _ r: Int) -> Int {
         return r > L.contentTop ? r + VFDW.groupGap : r
+    }
+
+    /// True when the descriptor should be drawn. In normal mode descriptors are never drawn. In info
+    /// mode a keyed descriptor shows only when its control (keyed by its tap name) is revealed; a
+    /// keyless descriptor (no single control to tap) shows whenever info mode is on.
+    static func revealedHint(_ L: VFDLayout, _ key: String?) -> Bool {
+        return L.infoMode && (key == nil || L.revealed == key)
     }
 
     /// Column that centres s (ink) in [c, c + w).
@@ -417,7 +430,8 @@ enum VFDW {
     @discardableResult
     static func header(_ fb: VFDFrameBuffer, _ L: VFDLayout, _ title: String, back: Bool = false,
                        right: String? = nil, rightColor: UInt8 = VFDInk.highlight, rightTap: String? = nil,
-                       onBack: (() -> Void)? = nil, onRight: (() -> Void)? = nil) -> Int {
+                       onBack: (() -> Void)? = nil, onRight: (() -> Void)? = nil,
+                       onInfo: (() -> Void)? = nil) -> Int {
         var x: Int = L.left
         let smallR: Int = L.headerTextRow
         if back {
@@ -425,13 +439,28 @@ enum VFDW {
             tap(fb, 0, L.headerTop - 1, end + 3, 16, "back", action: onBack)
             x = end + 6
         }
-        var limit: Int = L.right
+        // Info button at the far top-right: tap "info" toggles info mode, which reveals the dim
+        // descriptor text under controls. Inverted (solid block, unlit glyph) while info mode is on.
+        let infoW: Int = VFDText.width("i") + 6
+        let infoX: Int = L.right - infoW + 1
+        let infoY: Int = smallR - 2
+        let glyphX: Int = infoX + VFDMath.floorDiv(infoW - VFDText.width("i"), 2)
+        if L.infoMode {
+            fb.fill(infoX, infoY, infoW, 11, VFDInk.highlight)
+            fb.text(glyphX, smallR, "i", .small, VFDInk.unlit)
+        } else {
+            fb.box(infoX, infoY, infoW, 11, VFDInk.dim)
+            fb.text(glyphX, smallR, "i", .small, VFDInk.highlight)
+        }
+        tap(fb, infoX - 3, L.headerTop - 1, fb.cols - infoX + 3, 16, "info", action: onInfo)
+        let rightEdge: Int = infoX - 6          // the right status and the title stop left of the info button
+        var limit: Int = rightEdge
         if let rawRight = nonEmpty(right) {
             let text: String = VFDText.fit(upper(rawRight), VFDMath.floorDiv(L.width, 2))
-            var start: Int = L.right - VFDText.width(text) + 1
+            var start: Int = rightEdge - VFDText.width(text) + 1
             if rightColor == VFDInk.alarm {
-                start = L.right - VFDText.width(text) + 1 - (fb.alarmInverted ? 2 : 0)
-                alarmText(fb, L.right, smallR, text, right: true)
+                start = rightEdge - VFDText.width(text) + 1 - (fb.alarmInverted ? 2 : 0)
+                alarmText(fb, rightEdge, smallR, text, right: true)
             } else {
                 fb.text(start, smallR, text, .small, rightColor)
             }
@@ -440,7 +469,7 @@ enum VFDW {
                 tapName = "right"
             }
             if let tn = tapName, rightColor != VFDInk.dim {
-                fb.tap(start - 3, L.headerTop - 1, fb.cols - start + 3, 16, name: tn, action: onRight)
+                fb.tap(start - 3, L.headerTop - 1, infoX - start, 16, name: tn, action: onRight)
             }
             limit = start - 8
         }
@@ -522,10 +551,10 @@ enum VFDW {
                       rightColor: UInt8 = VFDInk.highlight, scroll: Int = 0, rightTap: String? = nil,
                       tabs: [(key: String, label: String)]? = nil, onBack: (() -> Void)? = nil,
                       onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil,
-                      onStart: (() -> Void)? = nil) {
+                      onStart: (() -> Void)? = nil, onInfo: (() -> Void)? = nil) {
         fb.pushClip(0, L.safeTop, fb.cols, L.safeEnd - L.safeTop)
         header(fb, L, title, back: back, right: right, rightColor: rightColor, rightTap: rightTap,
-               onBack: onBack, onRight: onRight)
+               onBack: onBack, onRight: onRight, onInfo: onInfo)
         telemetry(fb, L, telemetryText)
         tabBar(fb, L, selected: tab, tabs: tabs, onSelect: onTab, onStart: onStart)
         fb.popClip()
@@ -961,7 +990,7 @@ enum VFDW {
             tap(fb, bx - 2, y, bw + 4, VFDW.ctrlH, base + ":bar", drag: drag)
         }
         y += VFDW.ctrlH + VFDW.gap
-        if let h = nonEmpty(hint) {
+        if let h = nonEmpty(hint), revealedHint(L, base) {
             y = fb.paragraph(c, y + 1, h, w, .small, VFDInk.dim, line: VFDW.line) + VFDW.gap
         }
         return y
