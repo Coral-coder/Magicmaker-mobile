@@ -1,0 +1,547 @@
+import CoreBluetooth
+import Foundation
+
+/// Direct BLE GATT client for retail MagicBand+ hardware over the Amazon AMA service (`0xFE03`).
+///
+/// Works natively on iPhone (no relay required) because MagicBand+ customization uses standard
+/// BLE GATT writes/notifications rather than manufacturer-data broadcasts.
+final class MagicBandDirectClient: NSObject, ObservableObject {
+    static let shared: MagicBandDirectClient = MagicBandDirectClient()
+
+    enum Phase: Equatable {
+        case idle
+        case bluetoothOff
+        case notAllowed
+        case scanning
+        case connecting
+        case ready
+        case busy
+        case error
+
+        var label: String {
+            switch self {
+            case .idle: return "NOT CONNECTED"
+            case .bluetoothOff: return "BLUETOOTH OFF"
+            case .notAllowed: return "NO PERMISSION"
+            case .scanning: return "SCANNING"
+            case .connecting: return "CONNECTING"
+            case .ready: return "CONNECTED"
+            case .busy: return "SENDING"
+            case .error: return "ERROR"
+            }
+        }
+    }
+
+    struct FoundBand: Identifiable, Equatable {
+        let id: UUID
+        var name: String
+        var rssi: Int
+    }
+
+    private static let pairedIdKey: String = "magicband_direct_paired_id"
+    private static let pairedNameKey: String = "magicband_direct_paired_name"
+
+    private static let amaServiceUUID = CBUUID(string: MagicBandDirectProtocol.amaServiceShortUUIDString)
+    private static let amaRxUUID = CBUUID(string: MagicBandDirectProtocol.amaRxCharUUIDString)
+    private static let amaTxUUID = CBUUID(string: MagicBandDirectProtocol.amaTxCharUUIDString)
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var discovered: [FoundBand] = []
+    @Published private(set) var pairedId: UUID? = {
+        guard let raw = UserDefaults.standard.string(forKey: MagicBandDirectClient.pairedIdKey) else { return nil }
+        return UUID(uuidString: raw)
+    }()
+    @Published private(set) var pairedName: String = UserDefaults.standard.string(forKey: MagicBandDirectClient.pairedNameKey) ?? ""
+    @Published private(set) var connectedId: UUID? = nil
+    @Published private(set) var connectedName: String = ""
+    @Published private(set) var statusText: String = ""
+    @Published private(set) var isError: Bool = false
+    @Published private(set) var bandColors: [RGB8]? = nil
+    @Published private(set) var busy: Bool = false
+
+    var isReady: Bool {
+        (phase == .ready || phase == .busy) && connectedId != nil && rxChar != nil
+    }
+
+    var hasSavedBand: Bool {
+        pairedId != nil
+    }
+
+    private struct QueuedOp {
+        let label: String
+        let envelope: Data
+    }
+
+    private var central: CBCentralManager?
+    private var peripherals: [UUID: CBPeripheral] = [:]
+    private var peripheral: CBPeripheral?
+    private var rxChar: CBCharacteristic?
+    private var txChar: CBCharacteristic?
+    private var pendingScan: Bool = false
+    private var pendingConnectId: UUID? = nil
+    private var scanTimer: Timer?
+    private var writeTimer: Timer?
+    private var nextTxnId: Int = 1
+    private var nextMsgId: Int = 1
+    private var opQueue: [QueuedOp] = []
+    private var chunkQueue: [Data] = []
+    private var currentOpLabel: String = ""
+    private var writeInFlight: Bool = false
+    private let reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
+
+    override init() {
+        super.init()
+    }
+
+    // MARK: - Public lifecycle & pairing actions
+
+    func startScan() {
+        ensureCentral()
+        pendingConnectId = nil
+        pendingScan = true
+        guard let cm = central else { return }
+        if cm.state == .poweredOn {
+            beginScanning(cm)
+        } else {
+            updateForCentralState(cm.state)
+        }
+    }
+
+    func stopScan() {
+        pendingScan = false
+        scanTimer?.invalidate()
+        scanTimer = nil
+        central?.stopScan()
+        if phase == .scanning {
+            phase = isReady ? .ready : .idle
+            if discovered.isEmpty {
+                statusText = "No MagicBand+ found — hold back button until blue pulse"
+            } else {
+                statusText = "Tap a band to pair and connect"
+            }
+            isError = false
+        }
+    }
+
+    func connect(id: UUID, name: String = "") {
+        ensureCentral()
+        stopScan()
+        pendingConnectId = id
+        if !name.isEmpty {
+            connectedName = name
+        }
+        guard let cm = central else { return }
+        if cm.state == .poweredOn {
+            beginConnect(cm, id: id)
+        } else {
+            updateForCentralState(cm.state)
+        }
+    }
+
+    func reconnectSaved() {
+        if let saved = pairedId {
+            connect(id: saved, name: pairedName)
+        } else {
+            startScan()
+        }
+    }
+
+    func disconnect() {
+        stopScan()
+        pendingConnectId = nil
+        let existing = peripheral
+        clearLink()
+        if let p = existing {
+            central?.cancelPeripheralConnection(p)
+        }
+        phase = .idle
+        statusText = "Disconnected"
+        isError = false
+    }
+
+    func forgetPaired() {
+        disconnect()
+        pairedId = nil
+        pairedName = ""
+        bandColors = nil
+        UserDefaults.standard.removeObject(forKey: Self.pairedIdKey)
+        UserDefaults.standard.removeObject(forKey: Self.pairedNameKey)
+        statusText = "Paired band forgotten"
+        isError = false
+    }
+
+    // MARK: - High-level MagicBand+ commands
+
+    func readPersonalizedColor() {
+        let env: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(messageId: nextId())
+        enqueueDirective(label: "Reading band colors", envelope: env)
+    }
+
+    func setPersonalizedColor(_ palette: MagicBandDirectProtocol.ColorPalette) {
+        let setEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, messageId: nextId())
+        enqueueDirective(label: "Palette: \(palette.name)", envelope: setEnv)
+        let getEnv: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(messageId: nextId())
+        enqueueDirective(label: "Confirming colors", envelope: getEnv)
+    }
+
+    func previewSequence(_ frames: [AnimagictotlFrame], loopCount: Int = 2, label: String = "Preview") {
+        let env: Data = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(
+            frames: frames,
+            loopCount: loopCount,
+            messageId: nextId()
+        )
+        enqueueDirective(label: "Preview: \(label)", envelope: env)
+    }
+
+    func setDefaultTheme(
+        palette: MagicBandDirectProtocol.ColorPalette,
+        frames: [AnimagictotlFrame],
+        target: MagicBandDirectProtocol.AssetTarget = .defaultTheme
+    ) {
+        let colorEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, messageId: nextId())
+        enqueueDirective(label: "Palette: \(palette.name)", envelope: colorEnv)
+        for slotId in target.slotIds {
+            if let assetEnv = MagicBandDirectProtocol.buildCustomizeAssetDirective(
+                assetId: slotId,
+                frames: frames,
+                messageId: nextId()
+            ) {
+                enqueueDirective(label: "Writing slot \(slotId)", envelope: assetEnv)
+            }
+        }
+        let playEnv: Data = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(
+            frames: frames,
+            loopCount: 1,
+            messageId: nextId()
+        )
+        enqueueDirective(label: "Playing \(palette.name)", envelope: playEnv)
+    }
+
+    // MARK: - Internal BLE management
+
+    private func ensureCentral() {
+        if central == nil {
+            central = CBCentralManager(delegate: self, queue: DispatchQueue.main)
+        }
+    }
+
+    private func nextId() -> String {
+        let s = "mm-\(nextMsgId)"
+        nextMsgId += 1
+        return s
+    }
+
+    private func clearLink() {
+        writeTimer?.invalidate()
+        writeTimer = nil
+        writeInFlight = false
+        opQueue = []
+        chunkQueue = []
+        reassembler.reset()
+        peripheral?.delegate = nil
+        peripheral = nil
+        rxChar = nil
+        txChar = nil
+        connectedId = nil
+        connectedName = ""
+        busy = false
+    }
+
+    private func updateForCentralState(_ state: CBManagerState) {
+        switch state {
+        case .poweredOff:
+            phase = .bluetoothOff
+            statusText = "Bluetooth is off"
+            isError = true
+        case .unauthorized:
+            phase = .notAllowed
+            statusText = "Bluetooth permission required in iOS Settings"
+            isError = true
+        case .unsupported:
+            phase = .error
+            statusText = "Bluetooth LE unavailable"
+            isError = true
+        default:
+            break
+        }
+    }
+
+    private func beginScanning(_ cm: CBCentralManager) {
+        pendingScan = false
+        // Include already-connected or known bands advertising/exposing AMA 0xFE03.
+        let existingConnected: [CBPeripheral] = cm.retrieveConnectedPeripherals(withServices: [Self.amaServiceUUID])
+        for p in existingConnected {
+            peripherals[p.identifier] = p
+            upsertFound(id: p.identifier, name: p.name ?? "MagicBand+", rssi: -45)
+        }
+        if let saved = pairedId {
+            let known: [CBPeripheral] = cm.retrievePeripherals(withIdentifiers: [saved])
+            for p in known {
+                peripherals[p.identifier] = p
+                let label: String = (p.name?.isEmpty == false) ? (p.name ?? "MagicBand+") : (pairedName.isEmpty ? "MagicBand+" : pairedName)
+                upsertFound(id: p.identifier, name: label, rssi: -55)
+            }
+        }
+        phase = isReady ? phase : .scanning
+        statusText = "Hold the band's back button until it pulses blue..."
+        isError = false
+        cm.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        scanTimer?.invalidate()
+        scanTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: false) { [weak self] _ in
+            self?.stopScan()
+        }
+    }
+
+    private func beginConnect(_ cm: CBCentralManager, id: UUID) {
+        pendingConnectId = nil
+        var target: CBPeripheral? = peripherals[id]
+        if target == nil {
+            let known: [CBPeripheral] = cm.retrievePeripherals(withIdentifiers: [id])
+            target = known.first
+        }
+        guard let p = target else {
+            // Fall back to scanning so we discover it fresh.
+            pendingConnectId = id
+            beginScanning(cm)
+            return
+        }
+        let existing = peripheral
+        clearLink()
+        if let old = existing, old.identifier != p.identifier {
+            cm.cancelPeripheralConnection(old)
+        }
+        peripherals[p.identifier] = p
+        peripheral = p
+        p.delegate = self
+        let display: String = (p.name?.isEmpty == false) ? (p.name ?? "MagicBand+") : (pairedName.isEmpty ? "MagicBand+" : pairedName)
+        connectedName = display
+        phase = .connecting
+        statusText = "Connecting to \(display)..."
+        isError = false
+        cm.connect(p, options: nil)
+    }
+
+    private func upsertFound(id: UUID, name: String, rssi: Int) {
+        var next: [FoundBand] = discovered.filter { $0.id != id }
+        next.append(FoundBand(id: id, name: name.isEmpty ? "MagicBand+" : name, rssi: rssi))
+        next.sort { $0.rssi > $1.rssi }
+        discovered = next
+    }
+
+    private func looksLikeMagicBand(name: String?, advertServices: [CBUUID]) -> Bool {
+        if advertServices.contains(Self.amaServiceUUID) { return true }
+        guard let raw = name else { return false }
+        let upper: String = raw.uppercased()
+        return upper.contains("MAGICBAND") || upper.hasPrefix("MGC_")
+    }
+
+    private func enqueueDirective(label: String, envelope: Data) {
+        guard isReady, peripheral != nil, rxChar != nil else {
+            statusText = "Connect a MagicBand+ in Settings first"
+            isError = true
+            return
+        }
+        opQueue.append(QueuedOp(label: label, envelope: envelope))
+        pumpQueue()
+    }
+
+    private func pumpQueue() {
+        guard let p = peripheral, let rx = rxChar else { return }
+        if writeInFlight { return }
+
+        if chunkQueue.isEmpty {
+            if opQueue.isEmpty {
+                phase = .ready
+                busy = false
+                if !currentOpLabel.isEmpty {
+                    statusText = "Done: \(currentOpLabel)"
+                }
+                isError = false
+                return
+            }
+            let nextOp: QueuedOp = opQueue.removeFirst()
+            currentOpLabel = nextOp.label
+            let tid: Int = nextTxnId
+            nextTxnId = nextTxnId >= 15 ? 1 : (nextTxnId + 1)
+            let maxLen: Int = max(20, min(244, p.maximumWriteValueLength(for: .withResponse)))
+            chunkQueue = MagicBandDirectProtocol.frameAmaStream2(
+                payload: nextOp.envelope,
+                txnId: tid,
+                maxWriteBytes: maxLen,
+                requestAck: false
+            )
+            phase = .busy
+            busy = true
+            statusText = "\(nextOp.label)..."
+            isError = false
+        }
+
+        let chunk: Data = chunkQueue.removeFirst()
+        writeInFlight = true
+        writeTimer?.invalidate()
+        writeTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+            guard let self = self, self.writeInFlight else { return }
+            self.writeInFlight = false
+            self.chunkQueue = []
+            self.opQueue = []
+            self.phase = self.rxChar != nil ? .ready : .error
+            self.busy = false
+            self.statusText = "Band did not confirm write — keep band awake and retry"
+            self.isError = true
+        }
+        p.writeValue(chunk, for: rx, type: .withResponse)
+    }
+
+    private func savePaired(id: UUID, name: String) {
+        pairedId = id
+        pairedName = name
+        UserDefaults.standard.set(id.uuidString, forKey: Self.pairedIdKey)
+        UserDefaults.standard.set(name, forKey: Self.pairedNameKey)
+    }
+}
+
+// MARK: - CBCentralManagerDelegate
+
+extension MagicBandDirectClient: CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if central.state == .poweredOn {
+            if let id = pendingConnectId {
+                beginConnect(central, id: id)
+            } else if pendingScan {
+                beginScanning(central)
+            }
+        } else {
+            updateForCentralState(central.state)
+        }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager,
+        didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any],
+        rssi RSSI: NSNumber
+    ) {
+        let services: [CBUUID] = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
+        let localName: String? = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
+        let matchesSaved: Bool = (pairedId == peripheral.identifier)
+        if !matchesSaved && !looksLikeMagicBand(name: localName, advertServices: services) {
+            return
+        }
+        peripherals[peripheral.identifier] = peripheral
+        let label: String = (localName?.isEmpty == false) ? (localName ?? "MagicBand+") : "MagicBand+"
+        upsertFound(id: peripheral.identifier, name: label, rssi: RSSI.intValue)
+        if pendingConnectId == peripheral.identifier {
+            beginConnect(central, id: peripheral.identifier)
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        statusText = "Discovering MagicBand+ services..."
+        isError = false
+        peripheral.discoverServices([Self.amaServiceUUID])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        clearLink()
+        phase = .error
+        statusText = "Connect failed: \(error?.localizedDescription ?? "unknown")"
+        isError = true
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        let hadError: Bool = error != nil
+        clearLink()
+        phase = .idle
+        statusText = hadError ? "Band disconnected — tap Reconnect" : "Disconnected"
+        isError = hadError
+    }
+}
+
+// MARK: - CBPeripheralDelegate
+
+extension MagicBandDirectClient: CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let err = error {
+            phase = .error
+            statusText = "Service discovery failed: \(err.localizedDescription)"
+            isError = true
+            return
+        }
+        guard let svc = peripheral.services?.first(where: { $0.uuid == Self.amaServiceUUID }) else {
+            phase = .error
+            statusText = "MagicBand+ control service (0xFE03) not found"
+            isError = true
+            return
+        }
+        peripheral.discoverCharacteristics([Self.amaRxUUID, Self.amaTxUUID], for: svc)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let err = error {
+            phase = .error
+            statusText = "Characteristics failed: \(err.localizedDescription)"
+            isError = true
+            return
+        }
+        let chars: [CBCharacteristic] = service.characteristics ?? []
+        rxChar = chars.first(where: { $0.uuid == Self.amaRxUUID })
+        txChar = chars.first(where: { $0.uuid == Self.amaTxUUID })
+        guard rxChar != nil, let tx = txChar else {
+            phase = .error
+            statusText = "MagicBand+ AMA characteristics missing"
+            isError = true
+            return
+        }
+        // Enabling notifications on the encrypted TX characteristic triggers iOS Bluetooth pairing.
+        statusText = "Accept Bluetooth pairing prompt if shown..."
+        peripheral.setNotifyValue(true, for: tx)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        if let err = error {
+            phase = .error
+            statusText = "Pairing required: \(err.localizedDescription)"
+            isError = true
+            return
+        }
+        let name: String = (peripheral.name?.isEmpty == false) ? (peripheral.name ?? "MagicBand+") : (connectedName.isEmpty ? "MagicBand+" : connectedName)
+        connectedId = peripheral.identifier
+        connectedName = name
+        savePaired(id: peripheral.identifier, name: name)
+        phase = .ready
+        busy = false
+        statusText = "Connected to \(name)"
+        isError = false
+        readPersonalizedColor()
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        writeTimer?.invalidate()
+        writeTimer = nil
+        writeInFlight = false
+        if let err = error {
+            chunkQueue = []
+            opQueue = []
+            phase = .ready
+            busy = false
+            statusText = "Write failed: \(err.localizedDescription)"
+            isError = true
+            return
+        }
+        pumpQueue()
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard error == nil, let data = characteristic.value else { return }
+        guard let complete = reassembler.feed(data) else { return }
+        guard let evt = MagicBandDirectProtocol.parseEnvelope(complete) else { return }
+        if evt.name == "PersonalizedColorStatus" {
+            if let colors = MagicBandDirectProtocol.parsePersonalizedColorStatus(evt.innerProtobuf) {
+                bandColors = colors
+            }
+        } else if evt.name == "Ack" {
+            statusText = "Band confirmed: \(currentOpLabel)"
+            isError = false
+        }
+    }
+}

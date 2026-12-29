@@ -99,6 +99,7 @@ jobs:
             ios/MagicMaker/Core/BandEngine.swift \
             ios/MagicMaker/Core/BandFaceSequence.swift \
             ios/MagicMaker/Core/DisneyTlv.swift \
+            ios/MagicMaker/Core/MagicBandDirectProtocol.swift \
             ios/MagicMaker/Core/MagicBandSamples.swift \
             ios/MagicMaker/Core/ReceivePipeline.swift \
             ios/MagicMaker/Core/HexUtils.swift \

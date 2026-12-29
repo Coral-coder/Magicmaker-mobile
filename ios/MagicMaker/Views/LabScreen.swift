@@ -95,6 +95,7 @@ struct LabScreen: View {
             packetFields
             LabPacketInspector(hex: hex, onHexChange: { edited in inspectorEdited(edited) })
             actionSection
+            LabBandPaletteSection(labHex: previewHex)
         }
     }
 

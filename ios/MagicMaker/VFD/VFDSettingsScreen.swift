@@ -42,6 +42,7 @@ enum VFDSettingsScreen: VFDScreen {
         y = firmware(ctx, c, y, w)
         y = hubSync(ctx, c, y, w)
         y = boardPower(ctx, c, y, w)
+        y = magicBand(ctx, c, y, w)
         y = ledStrip(ctx, c, y, w)
         y = about(ctx, c, y, w)
         return y
@@ -561,6 +562,31 @@ extension VFDSettingsScreen {
         return VFDW.button(fb, L, c, y + 4, nil, s.actionTitle, primary: true, enabled: s.actionEnabled,
                            name: "button:FIRMWARE UPDATE", action: {
                                VFDSettingsScreen.startFirmwareUpdate(ctx, confirm: confirm)
+                           })
+    }
+
+    /// MAGICBAND+ DIRECT PAIR (SettingsMagicBandSection): pair/connect over BLE GATT (0xFE03)
+    /// to unlock and set any default color palette or custom LED sequence.
+    fileprivate static func magicBand(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        let band: MagicBandDirectClient = MagicBandDirectClient.shared
+        var y: Int = VFDW.section(fb, L, c, top, w, "MAGICBAND+ DIRECT PAIR")
+        y = VFDW.textBlock(fb, L, c, y, w,
+                           "PAIR DIRECTLY WITH YOUR MAGICBAND+ OVER BLUETOOTH (0XFE03) TO UNLOCK AND SET ANY DEFAULT COLOR PALETTE OR SEQUENCE.",
+                           color: VFDInk.dim)
+        y = VFDW.kv(fb, L, c, y + 1, w, "STATUS", band.phase.label,
+                    color: band.isReady ? VFDInk.highlight : VFDInk.text)
+        let label: String = band.connectedName.isEmpty ? band.pairedName : band.connectedName
+        if !label.isEmpty {
+            y = VFDW.kv(fb, L, c, y, w, "BAND", VFDW.upper(label), color: VFDInk.text)
+        }
+        let btnTitle: String = band.isReady ? "MANAGE PAIRED BAND" : "PAIR / SETUP BAND"
+        return VFDW.button(fb, L, c, y + 2, nil, btnTitle, primary: true,
+                           name: "button:MAGICBAND PAIR", action: {
+                               ctx.sheet(id: "magicband.pair") {
+                                   MagicBandPairingSheet()
+                               }
                            })
     }
 

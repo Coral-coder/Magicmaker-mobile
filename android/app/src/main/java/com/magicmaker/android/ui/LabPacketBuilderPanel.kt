@@ -168,6 +168,8 @@ fun LabTabScreen(app: MagicMakerApp, ctx: Context, storeRev: Int = 0, labLoadTic
             )
         }
 
+        LabBandPaletteButtons(labHex = previewHex)
+
         HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
         LabControlsSection(hex = hex, onAdd = { built ->
             hex = built
@@ -246,6 +248,7 @@ fun SettingsTabScreen(app: MagicMakerApp, storeRev: Int = 0) {
         BandPreviewSettingsSection()
         MapSettingsSection()
         KeepBandAwakeSettingsSection()
+        MagicBandPairingSection()
         TransmissionSettingsSection(app.store, storeRev = storeRev)
         CloudTokenSettingsSection(app)
         AppVersionLine()
