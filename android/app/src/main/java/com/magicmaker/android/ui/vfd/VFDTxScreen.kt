@@ -505,6 +505,9 @@ object VFDTxScreen : VFDScreen {
     /** Folds or opens a group: a section through UiPrefs (shared with the standard tab), FAVOURITES
      *  or a folder through the store's own key. */
     private fun toggleCollapsed(ctx: VFDContext, group: TxGroup) {
+        // During a search everything is shown unfolded, so a header tap must not silently flip the
+        // saved fold state the user sees once the search is cleared.
+        if (ctx.ui.string(searchKey).isNotEmpty()) return
         val section: LivePacketSection? = group.section
         if (section != null) {
             val now: Set<LivePacketSection> = UiPrefs.loadCollapsedTx(ctx.context)

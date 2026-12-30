@@ -54,4 +54,10 @@ class MainActivity : ComponentActivity() {
         // Cloud dictionary: reconcile the shared packet list on every open.
         (application as? MagicMakerApp)?.store?.cloudSync(force = true)
     }
+
+    override fun onStop() {
+        super.onStop()
+        // A clean move to the background is not a crash: clear the VFD launch guard so the theme sticks.
+        com.magicmaker.android.ui.vfd.VFDSettings.shared(this).clearLaunchPending()
+    }
 }

@@ -6,7 +6,9 @@
 //
 // Pages: HOME (status + menu), LIBRARY (the hub's patterns: send / loop), PROGRAMS (keep-awake,
 // TX loop, wand loop), SCANNER (hub scanner switch, SD log, heard list), NFC (band reader),
-// DEVICES (hub, phones), SETTINGS, INFO (boot readout: flash, PSRAM, 32 kHz crystal).
+// DROID (Galaxy's Edge droid beacons: broadcast location/droid beacons, hear nearby droids,
+// connect and play sounds; see tpager_droid.h), DEVICES (hub, phones), SETTINGS, INFO (boot
+// readout: flash, PSRAM, 32 kHz crystal).
 //
 // Input: wheel = move / change a value; wheel press or Enter = select; BOOT or Backspace = back.
 // Letters on LIBRARY filter the list (by name, hex, and the colour and effect names the packet
@@ -757,13 +759,6 @@ static void tpLibAlloc() {
   if (!gTpLib) gTpLibCap = 0;
 }
 
-static int tpLibFind(const uint8_t* p, uint8_t n) {
-  for (uint16_t i = 0; i < gTpLibN; i++) {
-    if (gTpLib[i].len == n && memcmp(gTpLib[i].pkt, p, n) == 0) return i;
-  }
-  return -1;
-}
-
 // Undo the CC04 "wake all" widening: a wake record broadened from CC 03 00 01 00 to
 // CC 04 00 01 00 80 is put back to CC 03 00 01 00. Two effects: the stored packet transmits the
 // original wake ping that woke the bands 100%, and a re-heard widened copy normalises to the same
@@ -781,6 +776,53 @@ static uint8_t tpDewiden(const uint8_t* p, uint8_t n, uint8_t* out) {
     }
   }
   return j;
+}
+
+// The canonical form by which two library entries are "the same packet": de-widened (above), then
+// with the zero-length E0..E3 repeat/channel markers dropped. Those markers never change the light
+// the band plays (docs/PACKET_REFERENCE.md sections 2-3): they are a 5 s repeat guard, and RE-FIRE
+// EVERY SEND rotates the marker on each send, so one pattern is heard as E1 00 ..., E2 00 ...,
+// E3 00 ..., byte-different copies of the same look. Matching on the canonical form collapses those
+// to one entry while leaving genuinely different effects (different E9 body, colour or params)
+// distinct. 'out' needs room for n bytes (never longer than the input). Returns the canonical length.
+static uint8_t tpCanon(const uint8_t* p, uint8_t n, uint8_t* out) {
+  uint8_t tmp[sizeof(gTpLib[0].pkt)];
+  const uint8_t m = tpDewiden(p, n, tmp);
+  if (m < 2 || tmp[0] != 0x83 || tmp[1] != 0x01) { memcpy(out, tmp, m); return m; }
+  uint8_t j = 0;
+  out[j++] = tmp[0];
+  out[j++] = tmp[1];
+  uint8_t i = 2;
+  while (i < m) {
+    const uint8_t type = tmp[i];
+    if (i + 1 >= m) { out[j++] = tmp[i++]; break; }   // trailing byte with no length: keep it
+    const uint8_t lenb = tmp[i + 1];
+    if (type == 0xCF && lenb == 0x9B) {               // legacy Starlight record takes the rest
+      while (i < m) out[j++] = tmp[i++];
+      break;
+    }
+    const uint8_t vlen = (uint8_t)(lenb & 0x1F);
+    uint8_t rec = (uint8_t)(2 + vlen);
+    if ((uint16_t)i + rec > m) rec = (uint8_t)(m - i);                       // truncated: keep rest
+    if (type >= 0xE0 && type <= 0xE3 && vlen == 0) { i = (uint8_t)(i + rec); continue; }  // drop marker
+    for (uint8_t k = 0; k < rec; k++) out[j++] = tmp[i + k];
+    i = (uint8_t)(i + rec);
+  }
+  return j;
+}
+
+// Finds a stored entry that is the same packet as p (length n), comparing the canonical form so a
+// re-heard copy that differs only by the CC04 widening or a rotated E0..E3 marker matches the one
+// already shown. p is the de-widened packet from tpLibTake; tpCanon's de-widening is idempotent.
+static int tpLibFind(const uint8_t* p, uint8_t n) {
+  uint8_t qc[sizeof(gTpLib[0].pkt)];
+  const uint8_t qn = tpCanon(p, n, qc);
+  for (uint16_t i = 0; i < gTpLibN; i++) {
+    uint8_t ec[sizeof(gTpLib[0].pkt)];
+    const uint8_t en = tpCanon(gTpLib[i].pkt, gTpLib[i].len, ec);
+    if (en == qn && memcmp(ec, qc, qn) == 0) return (int)i;
+  }
+  return -1;
 }
 
 static void tpLibTake(const DbEntry& e) {
@@ -869,8 +911,11 @@ static int64_t tpWall(uint32_t now) {
   return gClock.wallMs(now, &w) ? w : -1;
 }
 
+static void droidOnHeard(const uint8_t* b, uint8_t n, int8_t rssi, const uint8_t* addr);  // tpager_droid.h
+
 static void tpOnHeard(const HsHeard& h, bool show, bool learned) {
   const uint32_t now = millis();
+  droidOnHeard(h.bytes, h.len, h.rssi, h.addr);  // picks droid beacons into the nearby-droids list
   int at = -1;
   for (uint8_t i = 0; i < gTpHeardN; i++) {
     if (gTpHeard[i].len == h.len && memcmp(gTpHeard[i].bytes, h.bytes, h.len) == 0) { at = i; break; }
@@ -972,11 +1017,11 @@ static void tpCountService(uint32_t now) {
 
 // ---- UI state ------------------------------------------------------------------------------------
 enum TpPage : uint8_t { TP_HOME = 0, TP_LIBRARY, TP_LAB, TP_IMAGINE, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_DEVICES, TP_SETTINGS, TP_INFO,
-                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK, TP_MUSIC };
+                        TP_ACTION, TP_WIFI, TP_NETS, TP_NETSCAN, TP_TEXT, TP_UPDASK, TP_MUSIC, TP_DROID };
 // HOME's lines and the page each opens (2.9 order: library, imagine, lab, devices, settings first).
-static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DEVICES", "SETTINGS", "MUSIC", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
-static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DEVICES, TP_SETTINGS, TP_MUSIC, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
-static const uint8_t TP_MENU_N = 10;
+static const char* const TP_MENU[] = {"LIBRARY", "IMAGINE", "LAB", "DROID", "DEVICES", "SETTINGS", "MUSIC", "PROGRAMS", "SCANNER", "NFC READER", "INFO"};
+static const uint8_t TP_MENU_PAGE[] = {TP_LIBRARY, TP_IMAGINE, TP_LAB, TP_DROID, TP_DEVICES, TP_SETTINGS, TP_MUSIC, TP_PROGRAMS, TP_SCANNER, TP_NFC, TP_INFO};
+static const uint8_t TP_MENU_N = 11;
 
 static uint8_t  gTpPage = TP_HOME;
 static uint8_t  gTpBack = TP_HOME;      // ACTION returns here
@@ -1193,11 +1238,17 @@ static void tpStar(uint8_t row, uint8_t col, uint8_t phase) {
   if (c[0] != ' ') tpdPut(row, col, c, TPC_ACCENT);
 }
 
-static void tpListRow(uint8_t row, bool sel, const char* text) {
+static void tpListRow(uint8_t row, bool sel, const char* text, bool miniGap = false) {
   char buf[TPD_COLS + 1];
   const char cur = !sel ? ' ' : (gTp.fx ? ((gTpFxTick >> 1) & 1 ? '+' : '*') : '>');  // the wand's tip
   snprintf(buf, sizeof(buf), "%c%s", cur, text);
   tpdLine(row, buf, sel ? TPC_SEL : TPC_NORMAL);
+  // Library rows carry a mini pattern picture in the last TPD_MINI_N cells. Stop the selection bar
+  // one cell short of it so the highlight never sits behind the band animation and a blank gap cell
+  // keeps the two apart; the mini's own dark cells then show the plain row background, not the
+  // highlight colour.
+  if (miniGap && sel && row < TPD_ROWS)
+    for (uint8_t c = (uint8_t)(TPD_COLS - TPD_MINI_N - 1); c < TPD_COLS; c++) gTpdAttr[row][c] = TPC_NORMAL;
 }
 
 static void tpScrollTo(int16_t sel, int16_t rows) {
@@ -1641,6 +1692,9 @@ static void tpDrawHome() {
   hubScanCounts(&heard, &show, nullptr);
   if (hubScanEnabled()) tpdLinef(3, TPC_NORMAL, "SCAN ON  HEARD %lu  NEW %lu", (unsigned long)show, (unsigned long)hubScanLearned());
   else tpdLine(3, "SCAN OFF", TPC_DIM);
+  // The DROID page's continuous beacon keeps going off-page, so show it here too.
+  if (advDroidBeaconOn()) tpdRight(2, advDroidBeaconOnAir() ? "DROID ON AIR" : "DROID NO AIR",
+                                   advDroidBeaconOnAir() ? TPC_GOOD : TPC_WARN);
   // Rows 4..9 show six of the menu's entries; the window follows the selection.
   static const int16_t kRows = 6;
   static int16_t top = 0;
@@ -1696,7 +1750,7 @@ static void tpDrawLibrary() {
     // ">K V LABEL" in 29 columns, one blank, then the mini picture in the last TPD_MINI_N.
     snprintf(text, sizeof(text), "%s %c %-.25s", tpKindName(e.kind), vOnly ? 'V' : ' ',
              e.label[0] ? e.label : (e.desc[0] ? e.desc : hex));
-    tpListRow((uint8_t)(1 + r), sel, text);
+    tpListRow((uint8_t)(1 + r), sel, text, true);  // keep the selection bar clear of the mini picture
     if (vOnly && !sel) tpdPut((uint8_t)(1 + r), 3, "V", TPC_WARN);
     tpMiniShow((uint8_t)(1 + r), m);
   }
@@ -1813,7 +1867,8 @@ enum : uint8_t { ST_THEME = 0, ST_FX, ST_CENTRE, ST_OVSIZE, ST_OVSOFT, ST_PREV, 
                  ST_REV, ST_VIBE, ST_SCAN, ST_SREST, ST_WCOUNT, ST_TXCOUNT, ST_TXCOUNTSEC, ST_MUSVOL, ST_BTSLEEP, ST_SD, ST_WAKE, ST_CMD, ST_STAR, ST_PWR, ST_IL, ST_LOOP,
                  ST_LIBSAVE, ST_LIBLOAD, ST_NETS, ST_AUTOUPD, ST_AUTOOTA, ST_UPDNOW, ST_OTA, ST_WIFI, ST_OFF, ST_N };
 static void tpSettingText(uint8_t i, char* b, size_t n) {
-  static const char* const PWR[4] = {"-12 DBM", "-6 DBM", "0 DBM", "+9 DBM"};
+  // Named levels, weakest to strongest. The radio's BEACON_POWER[4] maps these to -12, -6, 0, +9 dBm.
+  static const char* const PWR[4] = {"LOW", "MEDIUM", "HIGH", "EXTREME"};
   switch (i) {
     case ST_THEME: snprintf(b, n, "THEME           %s", TPD_THEMES[gTp.theme].name); break;
     case ST_FX: snprintf(b, n, "SPARKLE & MAGIC %s", gTp.fx ? "ON" : "OFF"); break;
@@ -2414,9 +2469,13 @@ static void tpTxCountDraw() {
   if (gTxcPhase == 1 || gTxcPhase == 2) tpdLine(8, "   BOOT OR BACKSPACE = CANCEL", TPC_DIM);
 }
 
+static void tpSetHubScan(bool on);          // defined below; the DROID page turns the scanner on
+#include "tpager_droid.h"
+
 static void tpDraw() {
   if (tpTxCountActive()) { tpTxCountDraw(); tpdFlush(); return; }
   switch (gTpPage) {
+    case TP_DROID: droidDraw(); break;
     case TP_MUSIC: tpDrawMusic(); break;
     case TP_LIBRARY: tpDrawLibrary(); break;
     case TP_LAB: tpDrawLab(); break;
@@ -2444,6 +2503,7 @@ static void tpGo(uint8_t page) {
   gTpPage = page;
   gTpSel = 0;
   gTpTop = 0;
+  if (page == TP_DROID) gDroidView = DV_MENU;
   if (page == TP_MUSIC) {
     if (gTpSafe) tpToast("SAFE START: SD OFF");
     else { musScan(); if (musCurrent() >= 0) gTpSel = musCurrent(); }
@@ -2639,6 +2699,7 @@ static void tpSettingPress(uint8_t i, uint32_t now) {
 
 static void tpSelect(uint32_t now) {
   switch (gTpPage) {
+    case TP_DROID: droidPress(now); break;
     case TP_NETS:
       if (gTpSel == NW_ADD) { gNetForgetArm = -1; tpGo(TP_NETSCAN); netScanStart(); }
       else if (gTpSel == NW_CHECK) netCheckNow(now);
@@ -2738,6 +2799,7 @@ static void tpSelect(uint32_t now) {
 static void tpBackKey() {
   if (gTpEditing) { gTpEditing = false; gTpDirty = true; return; }
   if (gTpFavAssign) { gTpFavAssign = false; gTpDirty = true; return; }
+  if (gTpPage == TP_DROID) { if (droidBack()) return; tpGo(TP_HOME); return; }
   if (gTpPage == TP_WIFI) { tpWifiStop(); tpGo(TP_SETTINGS); gTpSel = ST_WIFI; return; }
   if (gTpPage == TP_TEXT) { memset(gNetTxt, 0, sizeof(gNetTxt)); netScanEnd(); tpGo(TP_NETSCAN); netScanStart(); return; }
   if (gTpPage == TP_NETSCAN) { netScanEnd(); tpGo(TP_NETS); return; }
@@ -2768,6 +2830,7 @@ static void tpBackKey() {
 
 static int tpItemCount() {
   switch (gTpPage) {
+    case TP_DROID: return droidCount();
     case TP_HOME: return TP_MENU_N;
     case TP_MUSIC: return musCount();
     case TP_LIBRARY: { int c = 0; tpLibView(-1, &c); return c; }
@@ -3090,6 +3153,7 @@ static bool tpLoop(uint32_t now) {
   sdlService(now, gEngine.timedJob());
   tpCountService(now);
   tpTxCountService(now);
+  droidService(now);
   musService(now);
   sdbService(now, gEngine.timedJob(), gTpSafe);
 
@@ -3097,7 +3161,7 @@ static bool tpLoop(uint32_t now) {
   // so a mid-flight band transmit or a near-flat battery can't be cut off by the reboot the update ends with.
   {
     const bool txBusy = gEngine.timedJob() || gEngine.program == RELAY_PROG_TX_LOOP || gEngine.program == RELAY_PROG_WAND_LOOP;
-    const bool battOk = gTpPower.pct < 0 || gTpPower.pct >= 15;  // unknown is allowed through
+    const bool battOk = gTpPower.pct < 0 || gTpPower.pct >= 15 || tpOnUsb();  // unknown, >=15%, or on USB
     gOtaAutoArm = gTp.autoOta && gTpBoot.otaOk && !txBusy && battOk && !tpTxCountActive();
   }
 

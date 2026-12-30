@@ -2,4 +2,7 @@
 <paths>
     <!-- OTA downloads land in cacheDir/updates and are shared with the installer. -->
     <cache-path name="updates" path="updates/" />
+    <!-- Recording CSVs (scan_sessions) shared from the Logs tab: external first, internal fallback. -->
+    <external-files-path name="scan_sessions_ext" path="scan_sessions/" />
+    <files-path name="scan_sessions_int" path="scan_sessions/" />
 </paths>

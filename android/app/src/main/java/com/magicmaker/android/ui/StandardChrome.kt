@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.magicmaker.android.core.TxQuick
 import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
@@ -97,6 +101,95 @@ private fun GridTabCell(item: GridTabItem, selected: Boolean, onClick: () -> Uni
             overflow = TextOverflow.Clip, modifier = Modifier.padding(horizontal = 2.dp),
         )
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/**
+ * Windows-style taskbar for the standard theme: a START button that opens a menu of every tab, and
+ * the current tab shown as the active window. Replaces the tab grid for stage 1 of the nav rework;
+ * MMGridTabBar stays defined for later stages.
+ */
+@Composable
+fun MMTaskBar(
+    tabs: List<GridTabItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    recent: List<Int> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    // Bumped each time the MENU menu opens, to play the Starlight flourish over the button.
+    var flourish by remember { mutableStateOf(0) }
+    // Up to the four most-recently-visited tabs as window buttons (most recent first; the current
+    // tab is the active one). Fewer than four show until four distinct tabs have been visited.
+    val shown: List<Int> = run {
+        val base: List<Int> = if (recent.isNotEmpty()) recent else listOf(selectedIndex)
+        val out = ArrayList<Int>()
+        for (i in base) {
+            if (i in tabs.indices && i !in out) out.add(i)
+            if (out.size == 4) break
+        }
+        if (out.isEmpty() && selectedIndex in tabs.indices) out.add(selectedIndex)
+        out
+    }
+    Column(modifier.fillMaxWidth().background(AppColors.Panel)) {
+        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = AppDimens.pad, vertical = AppDimens.gap),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                Text(
+                    "MENU",
+                    style = techLabel().copy(fontSize = 11.sp),
+                    color = AppColors.Navy,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AppColors.Radius))
+                        .background(AppColors.Cyan)
+                        .clickable(role = Role.Button) {
+                            open = true
+                            flourish++
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    tabs.forEachIndexed { index, item ->
+                        DropdownMenuItem(
+                            text = { Text(item.label) },
+                            onClick = {
+                                open = false
+                                onSelect(index)
+                            },
+                        )
+                    }
+                }
+                StarlightFlourish(trigger = flourish, modifier = Modifier.matchParentSize())
+            }
+            shown.forEach { index ->
+                val active: Boolean = index == selectedIndex
+                val shape = RoundedCornerShape(AppColors.Radius)
+                Text(
+                    tabs.getOrNull(index)?.label ?: "",
+                    style = techLabel().copy(fontSize = 11.sp),
+                    color = if (active) AppColors.Navy else AppColors.Cyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .then(
+                            if (active) Modifier.background(AppColors.Cyan)
+                            else Modifier.border(1.dp, AppColors.PanelLine, shape),
+                        )
+                        .clickable(role = Role.Button) { onSelect(index) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }
 

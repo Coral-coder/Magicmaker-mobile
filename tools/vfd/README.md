@@ -202,8 +202,8 @@ the **next free row**, with the standard gap already included.
 **`Layout` also provides:**
 
 - `L.x(frac)`, `L.split(n, gap, c, w)`
-- `L.tab_cell(i)`, `L.tab_label(key)`
-- `L.title_row`, `L.header_text_row`, `L.telemetry_row`, `L.header_rule`, `L.tab_rule`, `L.tab_rows`
+- `L.tab_label(key)`
+- `L.title_row`, `L.header_text_row`, `L.telemetry_row`, `L.header_rule`, `L.content_bottom`, `L.tab_rule`, `L.tab_rows`
 
 **Module constants:** `TABS`, `TAB_SHORT`, `MARGIN`, `CTRL_H`, `FIELD_H`, `GAP`, `LINE`, `LABEL_H`,
 `GROUP_GAP`, `SECTION_GAP`, `TAP_ROWS`, `STEP_W`, `SWITCH_W`, `N_PATTERNS`.

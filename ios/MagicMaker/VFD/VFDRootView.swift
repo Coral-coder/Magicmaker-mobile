@@ -90,6 +90,7 @@ struct VFDFrameInputs {
     let tx: TxEngine
     let settings: VFDSettings
     let tab: MainTab
+    let recent: [MainTab]
     let selectTab: (MainTab) -> Void
 }
 
@@ -129,6 +130,9 @@ struct VFDPaintedFrame {
 @MainActor
 struct VFDRootView: View {
     @Binding var tab: MainTab
+    /// The last four tabs visited, most recent first (the current tab is the front); the taskbar
+    /// draws them as window buttons. Owned by ContentView and shared with the standard theme.
+    var recent: [MainTab] = []
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var store: MagicStore
     @EnvironmentObject var scan: ScanEngine
@@ -136,9 +140,12 @@ struct VFDRootView: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
     @StateObject private var renderer: VFDRenderer = VFDRenderer()
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    /// Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    @State private var menuFlourish: Int = 0
 
-    init(tab: Binding<MainTab>) {
+    init(tab: Binding<MainTab>, recent: [MainTab] = []) {
         self._tab = tab
+        self.recent = recent
     }
 
     /// The tab's `onShow` runs on first appearance, on every tab change, on the return from the
@@ -157,6 +164,9 @@ struct VFDRootView: View {
             }
             .onChange(of: store.revision) { _, _ in
                 storeRevisionChanged()
+            }
+            .onChange(of: renderer.menuOpen) { _, open in
+                if open { menuFlourish += 1 }
             }
     }
 
@@ -200,6 +210,11 @@ struct VFDRootView: View {
             // Standard views inside the grid, in the display view's own points (same origin: both
             // fill the stack, which ignores the safe area).
             VFDEmbedLayer(embeds: renderer.embeds)
+            StarlightFlourish(trigger: menuFlourish)
+                .frame(width: 150, height: 130)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.leading, 6)
+                .allowsHitTesting(false)
         }
             .ignoresSafeArea()
             .background(Color.black)
@@ -226,6 +241,7 @@ struct VFDRootView: View {
             tx: tx,
             settings: settings,
             tab: tab,
+            recent: recent,
             selectTab: { next in binding.wrappedValue = next }
         )
     }
@@ -950,6 +966,7 @@ private struct VFDFling {
 /// The header of one frame.
 private struct VFDChrome {
     let tab: String
+    let recent: [String]
     let title: String
     let telemetry: String
     let right: (text: String, action: () -> Void)?
@@ -1036,7 +1053,11 @@ final class VFDRenderer: ObservableObject {
     private var embedPublishScheduled: Bool = false
 
     // menu
-    private var menu: VFDMenuRequest?
+    private var menu: VFDMenuRequest? {
+        didSet { menuOpen = (menu != nil) }
+    }
+    /// Published so the SwiftUI layer can play the Start-menu flourish when the menu opens.
+    @Published private(set) var menuOpen: Bool = false
     private var menuScroll: Int = 0
     private var menuMax: Int = 0
     /// Row to scroll into view when the open menu is first drawn.
@@ -1071,6 +1092,7 @@ final class VFDRenderer: ObservableObject {
     static func screen(for tab: MainTab) -> any VFDScreen.Type {
         switch tab {
         case .scan: return VFDScanScreen.self
+        case .droids: return VFDDroidsScreen.self
         case .tx: return VFDTxScreen.self
         case .wand: return VFDWandScreen.self
         case .auto: return VFDAutoScreen.self
@@ -1111,8 +1133,6 @@ final class VFDRenderer: ObservableObject {
     }
 
     // MARK: overlays
-
-    var menuOpen: Bool { return menu != nil }
 
     /// An alert is up, or one closed and may still be animating away: new ones wait in the queue.
     private var alertBusy: Bool {
@@ -1272,6 +1292,17 @@ final class VFDRenderer: ObservableObject {
         }
         inputs.selectTab(next)
         requestRedraw()
+    }
+
+    /// The taskbar START button (and the current-window button) open this: the Start menu, a tab
+    /// switcher listing every tab as a "window". Reuses the standard popup; picking one selects it.
+    func presentStartMenu() {
+        let tabs: [MainTab] = MainTab.allCases
+        let items: [VFDMenuItem] = tabs.map { t in
+            VFDMenuItem(t.title, action: { [weak self] in self?.selectTab(key: t.rawValue) })
+        }
+        let sel: Int? = MainTab.from(currentTab).flatMap { tabs.firstIndex(of: $0) }
+        presentMenu(VFDMenuRequest(title: "GO TO", items: items, selected: sel))
     }
 
     /// The shared tab changed (here or from `vm.requestedTab`): close what belongs to the old one.
@@ -1454,7 +1485,8 @@ final class VFDRenderer: ObservableObject {
         if same && fb != nil && layout != nil && bitmap != nil {
             return true
         }
-        let L = VFDLayout(cols: cols, rows: rows, safeTop: top, safeBottom: bottom)
+        let L = VFDLayout(cols: cols, rows: rows, safeTop: top, safeBottom: bottom,
+                          tabCount: MainTab.allCases.count)
         if L.contentH < 40 || L.width < 60 { return false }
         self.scale = scale
         self.pitch = pitch
@@ -1465,11 +1497,14 @@ final class VFDRenderer: ObservableObject {
         self.safeBottom = bottom
         self.layout = L
         let shorter: VFDLayout = VFDLayout(cols: cols, rows: rows, safeTop: top,
-                                           safeBottom: bottom + VFDOnAirBar.rows)
+                                           safeBottom: bottom + VFDOnAirBar.rows,
+                                           tabCount: MainTab.allCases.count)
         self.barLayout = shorter.contentH >= 80 ? shorter : nil
         self.fb = VFDFrameBuffer(cols: cols, rows: rows)
         self.probe = VFDFrameBuffer(cols: cols, rows: rows)
-        self.tabList = VFDW.defaultTabs(L)
+        // The VFD menu mirrors the standard theme: every MainTab, Droids included (VFDW.tabs is
+        // only the golden reference). tabLabel fits each label to its cell.
+        self.tabList = MainTab.allCases.map { (key: $0.rawValue, label: L.tabLabel($0.rawValue)) }
         self.bitmap = VFDRenderer.makeBitmap(cols: cols, rows: rows)
         self.touch = nil
         return bitmap != nil
@@ -1513,7 +1548,8 @@ final class VFDRenderer: ObservableObject {
 
         let screen: any VFDScreen.Type = VFDRenderer.screen(for: inputs.tab)
         let telemetry: String = TelemetryBar.telemetryLine(vm: inputs.vm, scan: inputs.scan, tx: inputs.tx)
-        let chrome = VFDChrome(tab: key, title: screen.title, telemetry: telemetry,
+        let chrome = VFDChrome(tab: key, recent: inputs.recent.map { $0.rawValue }, title: screen.title,
+                               telemetry: telemetry,
                                right: screen.headerRight(ctx), rightColor: screen.headerRightColor(ctx),
                                back: screen.back(ctx))
         var scroll: Int = session.pageScroll(key)
@@ -1560,6 +1596,9 @@ final class VFDRenderer: ObservableObject {
         let onTab: (String) -> Void = { [weak self] key in
             self?.selectTab(key: key)
         }
+        let onStart: () -> Void = { [weak self] in
+            self?.presentStartMenu()
+        }
         // A telemetry line wider than the screen scrolls like a ticker (the frame then draws only
         // its rule); one that fits is drawn by the frame as before. "Fits" is the frame's own
         // layout (8-cell rules between tokens), not the ticker's wider " | " text, so a line the
@@ -1569,7 +1608,8 @@ final class VFDRenderer: ObservableObject {
         let ticker: Bool = !VFDRenderer.telemetryFits(chrome.telemetry, L)
         VFDW.frame(fb, L, tab: chrome.tab, title: chrome.title, telemetry: ticker ? "" : chrome.telemetry,
                    back: back != nil, right: rightText, rightColor: chrome.rightColor, scroll: scroll,
-                   rightTap: nil, tabs: tabList, onBack: back, onRight: rightAction, onTab: onTab)
+                   rightTap: nil, recent: chrome.recent, tabs: tabList, onBack: back,
+                   onRight: rightAction, onTab: onTab, onStart: onStart, onWin: onTab)
         fb.popClip()
         if ticker {
             let seconds: Double = tickerSeconds(ctx.time, cycle: tickerWidth + VFDRenderer.tickerGap)
@@ -1702,7 +1742,9 @@ final class VFDRenderer: ObservableObject {
         let shownRows: Int = min(max(1, m.items.count), maxRows)
         let listH: Int = shownRows * rowH
         let panelH: Int = head + listH + foot
-        let top: Int = L.contentTop + max(2, (L.contentH - panelH) / 2)
+        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
+        // the MENU button at the bottom-left, rather than floating centred in the content region.
+        let top: Int = max(L.contentTop + 2, L.contentBottom - panelH)
         let inner = VFDW.panelInner(c, top, w, title: hasTitle)
         let listTop: Int = inner.r
         let contentRows: Int = m.items.count * rowH

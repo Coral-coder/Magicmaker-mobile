@@ -213,7 +213,7 @@ class Layout:
     Rows: safe_top = first drawable row, safe_end = first row of the bottom safe area.
     header_top / title_row (mid title caps) / header_text_row (small text centred on the title caps),
     telemetry_row, header_rule, content_top .. content_bottom (exclusive; content_h rows), tab_rule,
-    tab_rows = (top row of tab row 1, top row of tab row 2).
+    tab_rows = (top row of the one taskbar row, flush to the bottom of the drawable area).
     """
 
     def __init__(self, device):
@@ -235,12 +235,12 @@ class Layout:
         self.header_rule = self.telemetry_row + 7 + 3
         self.content_top = self.header_rule + 4
 
-        # tab bar: two rows of five cells, 1 spare row between them, 2 rows above the safe area
+        # taskbar: one thin row flush to the bottom of the drawable area (the chrome is clipped to
+        # safe_end, so the bar sits as low as it can draw, just above the home-indicator strip)
         self.tab_h = TAB_H
-        row2 = self.safe_end - 2 - TAB_H
-        row1 = row2 - TAB_H - 1
-        self.tab_rows = (row1, row2)
-        self.tab_rule = row1 - 3
+        bar_row = self.safe_end - TAB_H
+        self.tab_rows = (bar_row,)
+        self.tab_rule = bar_row - 1
         self.content_bottom = self.tab_rule - 3
         self.content_h = self.content_bottom - self.content_top
 
@@ -263,12 +263,6 @@ class Layout:
             ci = c + i * (cw + gap)
             out.append((ci, (c + w - ci) if i == n - 1 else cw))
         return out
-
-    def tab_cell(self, index):
-        """(c, r, w, h) of tab cell `index` (0..9)."""
-        row, col = divmod(index, TAB_COLS)
-        c = self.tab_left + col * (self.tab_cell_w + 1)
-        return c, self.tab_rows[row], self.tab_cell_w, self.tab_h
 
     def tab_label(self, key):
         """Label for a tab key, or its short form when it does not fit the cell with 2 cells of
@@ -356,30 +350,49 @@ def telemetry(fb, L, text):
     return L.content_top
 
 
-def tab_bar(fb, L, selected):
-    """Pixel tab bar: a dim rule, then two rows of five equal cells, labels centred, the selected
-    tab a solid highlight block (inset 1 cell from the separators) with its label cut out, the
-    others dim, 1-cell dim separators between cells. Each cell is a tap "tab:<key>"."""
+def tab_bar(fb, L, selected, recent=None):
+    """Windows-style taskbar: a dim rule, a solid MENU button at the left, then up to the four
+    most-recently-visited tabs as window buttons. recent is the visited-tab keys, most recent
+    first; the current tab is the most recent and is drawn as the active button (HIGHLIGHT). MENU
+    taps "start" and opens the Start menu (the tab switcher); each window button taps "win:<key>"
+    and switches to that tab. Fewer than four buttons show until four distinct tabs have been
+    visited. Drawn in the one taskbar row, flush to the bottom of the drawable area."""
     sel = tab_key(selected)
-    fb.hline(L.left, L.tab_rule, L.width, DIM)
-    for i, (key, _) in enumerate(TABS):
-        c, r, w, h = L.tab_cell(i)
-        lab = L.tab_label(key)
-        tx = _cx(c, w, lab)
-        if key == sel:
-            fb.fill(c + 1, r, w - 2, h, HIGHLIGHT)
-            fb.text(tx, r + CTRL_TEXT, lab, "small", UNLIT)
-        else:
-            fb.text(tx, r + CTRL_TEXT, lab, "small", DIM)
-        if i % TAB_COLS != TAB_COLS - 1:
-            fb.vline(c + w, r + 2, h - 4, DIM)
-        if i < TAB_COLS:                # row 1: 2 rows above it .. the spare row below it (16)
-            fb.tap(c, r - 2, w + 1, h + 3, "tab:" + key)
-        else:                           # row 2: down to the last drawable row (15)
-            fb.tap(c, r, w + 1, h + 2, "tab:" + key)
+    keys = [tab_key(k) for k in recent] if recent else [sel]
+    shown = []
+    for k in keys:
+        if k not in shown:
+            shown.append(k)
+        if len(shown) == 4:
+            break
+    if not shown:
+        shown = [sel]
+    r = L.tab_rows[-1]
+    h = L.tab_h
+    fb.hline(L.left, r - 3, L.width, DIM)
+    start = "MENU"
+    start_w = text_width(start) + 10
+    fb.fill(L.left, r, start_w, h, HIGHLIGHT)
+    fb.text(L.left + 5, r + CTRL_TEXT, start, "small", UNLIT)
+    fb.tap(L.left, r, start_w + 1, h + 2, "start")
+    win_start = L.left + start_w + 3
+    avail = L.right - win_start + 1
+    n = len(shown)
+    gap = 2
+    base_w = (avail - gap * (n - 1)) // n
+    extra = (avail - gap * (n - 1)) - base_w * n
+    x = win_start
+    for i, key in enumerate(shown):
+        bw = base_w + (1 if i < extra else 0)
+        active = key == sel
+        fb.box(x, r, bw, h, HIGHLIGHT if active else DIM)
+        lab = fit_text(L.tab_label(key), bw - 2)
+        fb.text(_cx(x, bw, lab), r + CTRL_TEXT, lab, "small", HIGHLIGHT if active else TEXT)
+        fb.tap(x, r, bw, h + 2, "win:" + key)
+        x += bw + gap
 
 
-def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, right_tap=None):
+def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, right_tap=None, recent=None):
     """Whole fixed chrome for one tab (header, telemetry line + rule, tab bar), drawn inside the
     drawable rows only. Leaves the content clip pushed: (0, content_top, cols, content_h) with
     dy = -scroll, so the screen draws at its own rows from L.content_top; call end_frame(fb) (or
@@ -387,7 +400,7 @@ def frame(fb, L, tab, title, telemetry_text, back=False, right=None, scroll=0, r
     fb.push_clip(0, L.safe_top, fb.cols, L.safe_end - L.safe_top)
     header(fb, L, title, back=back, right=right, right_tap=right_tap)
     telemetry(fb, L, telemetry_text)
-    tab_bar(fb, L, tab)
+    tab_bar(fb, L, tab, recent=recent)
     fb.pop_clip()
     fb.push_clip(0, L.content_top, fb.cols, L.content_h, dy=-scroll)
 

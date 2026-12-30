@@ -94,7 +94,7 @@ struct StripSettingsView: View {
             .padding(10)
         }
         .background(MMTheme.navy.ignoresSafeArea())
-        .onAppear { client.start() }
+        .onAppear { client.start(); loadFields() }
         .onDisappear { client.stop() }
         .onChange(of: client.values) { _, _ in loadFields() }
         .onChange(of: client.heardReading) { _, reading in

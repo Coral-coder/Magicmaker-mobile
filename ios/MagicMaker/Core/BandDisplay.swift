@@ -82,6 +82,9 @@ enum BandTimelineCache {
     private static var none: Set<String> = []
     private static let maxMade: Int = 300
     private static let maxNone: Int = 3000
+    /// plays(_:) answers by hex, kept apart from the timelines themselves.
+    private static var playable: [String: Bool] = [:]
+    private static let maxPlayable: Int = 20000
 
     /// The timeline of `hex` (BandFrameGenerator.timeline(fromHex:)), nil when the packet has no
     /// playable effect. Built once per hex.
@@ -110,9 +113,31 @@ enum BandTimelineCache {
         return built
     }
 
-    /// Whether `hex` has an effect the band face can play.
+    /// Whether `hex` has an effect the band face can play. Remembered for many more packets than
+    /// `made` keeps timelines, so the TX grid can sort a library of thousands every time it is
+    /// read without running the effect engine again for each one.
     static func plays(_ hex: String) -> Bool {
-        return timeline(hex) != nil
+        if hex.isEmpty { return false }
+        lock.lock()
+        if made[hex] != nil {
+            lock.unlock()
+            return true
+        }
+        if none.contains(hex) {
+            lock.unlock()
+            return false
+        }
+        if let known = playable[hex] {
+            lock.unlock()
+            return known
+        }
+        lock.unlock()
+        let result: Bool = timeline(hex) != nil
+        lock.lock()
+        if playable.count >= maxPlayable { playable.removeAll() }
+        playable[hex] = result
+        lock.unlock()
+        return result
     }
 
     /// The five LEDs of `hex` at `time` (seconds since the reference date), looping with `gapMs`

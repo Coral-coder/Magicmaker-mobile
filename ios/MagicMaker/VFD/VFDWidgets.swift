@@ -33,7 +33,7 @@ struct VFDLayout {
     let headerRule: Int
     let contentTop: Int
     let tabH: Int
-    /// Top rows of tab-bar row 1 and row 2.
+    /// Top row of the one taskbar row (flush to the bottom of the drawable area).
     let tabRows: [Int]
     let tabRule: Int
     /// Exclusive.
@@ -42,7 +42,7 @@ struct VFDLayout {
     let tabCellW: Int
     let tabLeft: Int
 
-    init(cols: Int, rows: Int, safeTop: Int, safeBottom: Int) {
+    init(cols: Int, rows: Int, safeTop: Int, safeBottom: Int, tabCount: Int = VFDW.tabs.count) {
         self.cols = cols
         self.rows = rows
         self.safeTop = safeTop
@@ -68,10 +68,13 @@ struct VFDLayout {
         self.contentTop = contentTop
 
         self.tabH = VFDW.tabH
-        let row2: Int = safeEnd - 2 - VFDW.tabH
-        let row1: Int = row2 - VFDW.tabH - 1
-        self.tabRows = [row1, row2]
-        let tabRule: Int = row1 - 3
+        // One thin taskbar row flush to the bottom of the drawable area. The chrome is clipped to
+        // safeEnd, so the bar sits as low as it can draw, just above the home-indicator strip.
+        // tabCount is no longer used for the row count (the taskbar is always a single row).
+        _ = tabCount
+        let barRow: Int = safeEnd - VFDW.tabH
+        self.tabRows = [barRow]
+        let tabRule: Int = barRow - 1
         self.tabRule = tabRule
         let contentBottom: Int = tabRule - 3
         self.contentBottom = contentBottom
@@ -108,15 +111,6 @@ struct VFDLayout {
         return out
     }
 
-    /// Cell of tab `index` (0...9).
-    func tabCell(_ index: Int) -> (c: Int, r: Int, w: Int, h: Int) {
-        let row: Int = VFDMath.floorDiv(index, VFDW.tabCols)
-        let col: Int = VFDMath.floorMod(index, VFDW.tabCols)
-        let c: Int = tabLeft + col * (tabCellW + 1)
-        let r: Int = row <= 0 ? tabRows[0] : tabRows[1]
-        return (c: c, r: r, w: tabCellW, h: tabH)
-    }
-
     /// Label for a tab key, or its short form when it does not fit the cell with 2 cells of
     /// padding each side (SETTINGS -> SETUP).
     func tabLabel(_ key: String) -> String {
@@ -138,7 +132,8 @@ struct VFDLayout {
 enum VFDW {
     // MARK: constants
 
-    /// The ten tabs in app order: ContentView.MainTab raw values and labels.
+    /// The reference tabs (the VFD golden draws these). The live app passes its own list to
+    /// the tab bar instead (iOS: MainTab, which adds DROIDS; Android: its own list with RELAY).
     static let tabs: [(key: String, label: String)] = [
         (key: "scan", label: "SCAN"), (key: "tx", label: "TX"), (key: "wand", label: "WAND"),
         (key: "auto", label: "AUTO"), (key: "link", label: "LINK"), (key: "logs", label: "LOGS"),
@@ -480,38 +475,52 @@ enum VFDW {
         return L.contentTop
     }
 
-    /// Pixel tab bar: a dim rule, two rows of five equal cells, labels centred, the selected tab
-    /// a solid highlight block with its label cut out, the others dim, dim separators. Each cell is
-    /// a tap "tab:<key>". tabs = the (key, label) pairs to show (default defaultTabs(L)).
+    /// Windows-style taskbar: a dim rule, a solid START button at the left and the current tab as
+    /// the active window button. Both tap "start"; the renderer opens the Start menu (the tab
+    /// switcher) via onStart. Drawn in the bottom tab row; the Layout geometry and content area are
+    /// unchanged, so the old upper tab row is left blank (reclaimed by the VFD trim later). `tabs`
+    /// and `onSelect` are kept for signature/frame compatibility.
     static func tabBar(_ fb: VFDFrameBuffer, _ L: VFDLayout, selected: String,
-                       tabs: [(key: String, label: String)]? = nil, onSelect: ((String) -> Void)? = nil) {
-        let list: [(key: String, label: String)] = tabs ?? defaultTabs(L)
+                       recent: [String]? = nil,
+                       tabs: [(key: String, label: String)]? = nil, onSelect: ((String) -> Void)? = nil,
+                       onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil) {
         let sel: String = tabKey(selected) ?? VFDText.strip(selected).lowercased()
-        fb.hline(L.left, L.tabRule, L.width, VFDInk.dim)
-        let n: Int = min(list.count, 2 * VFDW.tabCols)
-        for i in 0..<n {
-            let key: String = list[i].key
-            let lab: String = list[i].label
-            let cell = L.tabCell(i)
-            let tx: Int = cx(cell.c, cell.w, lab)
-            if key == sel || key.lowercased() == sel {
-                fb.fill(cell.c + 1, cell.r, cell.w - 2, cell.h, VFDInk.highlight)
-                fb.text(tx, cell.r + VFDW.ctrlText, lab, .small, VFDInk.unlit)
-            } else {
-                fb.text(tx, cell.r + VFDW.ctrlText, lab, .small, VFDInk.dim)
-            }
-            if i % VFDW.tabCols != VFDW.tabCols - 1 {
-                fb.vline(cell.c + cell.w, cell.r + 2, cell.h - 4, VFDInk.dim)
-            }
-            var act: (() -> Void)? = nil
-            if let f = onSelect {
-                act = { f(key) }
-            }
-            if i < VFDW.tabCols {
-                fb.tap(cell.c, cell.r - 2, cell.w + 1, cell.h + 3, name: "tab:" + key, action: act)
-            } else {
-                fb.tap(cell.c, cell.r, cell.w + 1, cell.h + 2, name: "tab:" + key, action: act)
-            }
+        var keys: [String] = []
+        if let recent = recent, !recent.isEmpty {
+            for k in recent { keys.append(tabKey(k) ?? VFDText.strip(k).lowercased()) }
+        } else {
+            keys = [sel]
+        }
+        var shown: [String] = []
+        for k in keys {
+            if !shown.contains(k) { shown.append(k) }
+            if shown.count == 4 { break }
+        }
+        if shown.isEmpty { shown = [sel] }
+        let r: Int = L.tabRows[L.tabRows.count - 1]
+        let h: Int = L.tabH
+        fb.hline(L.left, r - 3, L.width, VFDInk.dim)
+        let start: String = "MENU"
+        let startW: Int = VFDText.width(start) + 10
+        fb.fill(L.left, r, startW, h, VFDInk.highlight)
+        fb.text(L.left + 5, r + VFDW.ctrlText, start, .small, VFDInk.unlit)
+        fb.tap(L.left, r, startW + 1, h + 2, name: "start", action: onStart)
+        let winStart: Int = L.left + startW + 3
+        let avail: Int = L.right - winStart + 1
+        let n: Int = shown.count
+        let gap: Int = 2
+        let baseW: Int = VFDMath.floorDiv(avail - gap * (n - 1), n)
+        let extra: Int = (avail - gap * (n - 1)) - baseW * n
+        var x: Int = winStart
+        for (i, key) in shown.enumerated() {
+            let bw: Int = baseW + (i < extra ? 1 : 0)
+            let active: Bool = key == sel
+            fb.box(x, r, bw, h, active ? VFDInk.highlight : VFDInk.dim)
+            let lab: String = VFDText.fit(L.tabLabel(key), bw - 2)
+            fb.text(cx(x, bw, lab), r + VFDW.ctrlText, lab, .small, active ? VFDInk.highlight : VFDInk.text)
+            let k: String = key
+            fb.tap(x, r, bw, h + 2, name: "win:" + key, action: onWin.map { cb in { cb(k) } })
+            x += bw + gap
         }
     }
 
@@ -521,13 +530,15 @@ enum VFDW {
     static func frame(_ fb: VFDFrameBuffer, _ L: VFDLayout, tab: String, title: String,
                       telemetry telemetryText: String, back: Bool = false, right: String? = nil,
                       rightColor: UInt8 = VFDInk.highlight, scroll: Int = 0, rightTap: String? = nil,
+                      recent: [String]? = nil,
                       tabs: [(key: String, label: String)]? = nil, onBack: (() -> Void)? = nil,
-                      onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil) {
+                      onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil,
+                      onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil) {
         fb.pushClip(0, L.safeTop, fb.cols, L.safeEnd - L.safeTop)
         header(fb, L, title, back: back, right: right, rightColor: rightColor, rightTap: rightTap,
                onBack: onBack, onRight: onRight)
         telemetry(fb, L, telemetryText)
-        tabBar(fb, L, selected: tab, tabs: tabs, onSelect: onTab)
+        tabBar(fb, L, selected: tab, recent: recent, tabs: tabs, onSelect: onTab, onStart: onStart, onWin: onWin)
         fb.popClip()
         fb.pushClip(0, L.contentTop, fb.cols, L.contentH, dy: -scroll)
     }

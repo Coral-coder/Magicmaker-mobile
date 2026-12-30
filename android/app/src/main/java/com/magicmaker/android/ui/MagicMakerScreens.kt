@@ -121,6 +121,12 @@ fun MagicMakerAppRoot() {
     val app = context.applicationContext as MagicMakerApp
     var state by remember { mutableStateOf(ServiceState.state.value) }
     var tab by remember { mutableStateOf(AppTab.Scan) }
+    // The last four tabs visited, most recent first (the current tab is the front). Both themes'
+    // taskbars read it; it updates whenever the tab changes, by any route.
+    var recentTabs by remember { mutableStateOf(listOf(AppTab.Scan)) }
+    LaunchedEffect(tab) {
+        recentTabs = (listOf(tab) + recentTabs.filter { it != tab }).take(4)
+    }
 
     DisposableEffect(Unit) {
         val l: (ServiceState.UiState) -> Unit = { state = it }
@@ -226,6 +232,7 @@ fun MagicMakerAppRoot() {
             app = app,
             state = state,
             tab = vfdKey(tab),
+            recent = recentTabs.map { vfdKey(it) },
             onSelectTab = { key -> appTabForVfdKey(key)?.let { tab = it } },
             host = VFDHost(
                 coreGranted = coreGranted,
@@ -251,13 +258,15 @@ fun MagicMakerAppRoot() {
             }
         },
         bottomBar = {
-            // What is on air (every tab), then the fixed tab bar: two rows of five, never scrolling.
+            // What is on air (every tab), then the Windows-style taskbar: a START menu of every tab
+            // plus the current tab as the active window.
             Column(Modifier.background(AppColors.Panel).navigationBarsPadding()) {
                 if (coreGranted) OnAirBar(state)
-                MMGridTabBar(
+                MMTaskBar(
                     tabs = tabItems,
                     selectedIndex = AppTab.entries.indexOf(tab),
                     onSelect = { index -> AppTab.entries.getOrNull(index)?.let { tab = it } },
+                    recent = recentTabs.map { AppTab.entries.indexOf(it) },
                 )
             }
         },
@@ -1044,6 +1053,26 @@ internal fun LogsTab(app: MagicMakerApp, state: ServiceState.UiState) {
                                 modifier = Modifier.height(30.dp).weight(1f),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) { Text("REPLAY", style = techLabel()) }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val f = java.io.File(log.path)
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                                            ctx, "${ctx.packageName}.fileprovider", f,
+                                        )
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/csv"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        ctx.startActivity(Intent.createChooser(send, "Share recording"))
+                                    }.onFailure {
+                                        Toast.makeText(ctx, "Share failed", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) { Text("SHARE", style = techLabel(), color = AppColors.Cyan) }
                             OutlinedButton(
                                 onClick = {
                                     app.store.deleteLog(log.path)

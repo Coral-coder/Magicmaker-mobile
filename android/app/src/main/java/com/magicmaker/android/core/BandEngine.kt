@@ -673,7 +673,8 @@ internal class BandMachine {
                 val mm = operandNZ(0x3E + b)
                 val p3 = param(3)
                 val v = (Num.f2u(mm.toFloat() * ph) and 0xFF).toInt()
-                ph = if (v == (p3 shr 4) % mm) 1.0f else 0.0f
+                val want = if (mm == 0) (p3 shr 4) else (p3 shr 4) % mm
+                ph = if (v == want) 1.0f else 0.0f
             }
             7 -> {                                          // triangle
                 val d = if (ph < 0.5f) ph.toDouble() else 1.0 - ph.toDouble()
@@ -832,7 +833,7 @@ internal class BandMachine {
                 val off = operand(p(0x65))
                 val p3 = param(3)
                 val cur = (Num.f2u(gg.toFloat() * frac) and 0xFF).toInt()
-                val want = (((off shr 4) * pos + p3) and 0xFF) % gg
+                val want = if (gg == 0) (((off shr 4) * pos + p3) and 0xFF) else (((off shr 4) * pos + p3) and 0xFF) % gg
                 val t: Float = if (cur == want) 255.0f else 0.0f
                 lerp(b, a, t / 255.0f)
             }

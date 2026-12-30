@@ -644,6 +644,7 @@ struct VFDStandardScreen: View {
     private var content: some View {
         switch tab {
         case "scan": ScanScreen()
+        case "droids": DroidsScreen()
         case "tx": TxScreen()
         case "wand": WandScreen()
         case "auto": AutoScreen()

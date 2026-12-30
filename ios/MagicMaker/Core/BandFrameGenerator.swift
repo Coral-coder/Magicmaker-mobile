@@ -149,6 +149,7 @@ enum BandFrameGenerator {
     /// or the band ignores it.
     static func timeline(fromHex hex: String) -> BandTimeline? {
         guard let parsed = DisneyTlv.parse(HexUtils.canonicalHex(hex)), let e = parsed.effect else { return nil }
+        if e.truncated { return nil }   // a cut-short E9 is dropped by the band (band_receive: a record past the packet end is ignored)
         return timeline(body: e.value)
     }
 

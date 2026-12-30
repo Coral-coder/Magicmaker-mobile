@@ -21,7 +21,7 @@ final class ScanEngine: ObservableObject {
     private static let memoLimit = 512
 
     /// The response stack of a triggered rule and the status text for it ("Auto→<trigger>").
-    var onAutoResponses: ((_ hexes: [String], _ label: String) -> Void)?
+    var onAutoResponses: ((_ hexes: [String], _ label: String) -> Bool)?
     /// Asks for the local BLE scan to be started or stopped.
     var onScanWanted: ((Bool) -> Void)?
     /// The palette index of a wand colour that was just heard.
@@ -132,7 +132,6 @@ final class ScanEngine: ObservableObject {
     /// left scanning on.
     func start() {
         loadPrefs()
-        recordSessionActive = recordSession
         if let newest = store.scanSessions.first {
             activeSessionName = newest.name
         }
@@ -141,6 +140,9 @@ final class ScanEngine: ObservableObject {
             ensureLoggingStarted()
         } else {
             onScanWanted?(false)
+            // Scan off means no live capture session, so the log reads inactive even when the
+            // saved switch is on; it turns back on with the scan (see ensureLoggingStarted).
+            recordSessionActive = false
         }
         publish(immediate: true)
     }
@@ -267,9 +269,18 @@ final class ScanEngine: ObservableObject {
         if !scanActive { return }
 
         // Show-control filter: MagicBand and device noise and the stationary beacon families
-        // are dropped (no live entry, no record) unless the user turned the filter off to
-        // hunt raw packets. They are still counted.
+        // are kept out of the live feed and the library unless the user turned the filter off
+        // to hunt raw packets. Every 0x0183 packet is still written to the capture log while
+        // recording — the filter only changes what is shown, never what is captured. Losing the
+        // filtered packets from the log is the "it only logged some of them" fault.
         if store.getShowControlOnly() && !isShowControl(hex) {
+            if recordSession {
+                let fix = location.latest
+                store.logHeardPacketOnly(
+                    hex: hex, rssi: rssi, address: address,
+                    lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy
+                )
+            }
             packetsHeard += 1
             publish()
             return
@@ -328,13 +339,24 @@ final class ScanEngine: ObservableObject {
         }
         publish()
 
-        guard autoEnabled, let trigger = classified else { return }
+        guard autoEnabled else { return }
+        // A raw (unclassified) Disney packet can still be an auto-response trigger, so stand in a
+        // "raw" classification rather than dropping it (mirrors the BLE path's raw handling).
+        let trigger: ClassifiedPacket
+        if let classified {
+            trigger = classified
+        } else {
+            let canonical = HexUtils.canonicalHex(hex)
+            guard HexUtils.isDisneyBlePacket(canonical) else { return }
+            trigger = ClassifiedPacket(hex: canonical, label: "Raw packet", category: .unknown, typeInfo: "raw", colors: "", simKey: "RAW:\(canonical)")
+        }
         if now - lastAutoAt < ScanEngine.autoCooldownMs { return }
         guard let responses = store.findAutoResponses(classified: trigger, rawHex: hex) else { return }
         lastAutoAt = now
-        autoResponsesSent += 1
+        // Count it only if the stack was actually enqueued (a coalesced/dropped send doesn't count).
+        let sent = onAutoResponses?(responses, "Auto→\(trigger.label)") ?? false
+        if sent { autoResponsesSent += 1 }
         publish(immediate: true)
-        onAutoResponses?(responses, "Auto→\(trigger.label)")
     }
 
     private func isShowControl(_ hex: String) -> Bool {

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magic Maker on iPhone Duo — layout concept</title>
+<style>
+  :root{
+    --navy:#060D18; --panel:#0C1E36; --line:#1E3A5F; --cyan:#5CE1E6;
+    --cyanDim:#2A8FA0; --amber:#FFB81C; --text:#E8F4FF; --dim:#7FA3C4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#02060e;color:var(--text);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    padding:28px 18px 60px}
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:.3px}
+  .sub{color:var(--dim);margin:0 0 26px;max-width:760px}
+  .stage{display:flex;flex-wrap:wrap;gap:34px;align-items:flex-start}
+  .unit{flex:1 1 300px;min-width:280px}
+  .cap{font-weight:600;margin:0 0 2px}
+  .cap small{display:block;color:var(--dim);font-weight:400;font-size:12.5px;margin-top:2px}
+
+  /* phone frame */
+  .frame{background:#000;border:2px solid #23324c;border-radius:26px;padding:7px;
+    box-shadow:0 10px 40px rgba(0,0,0,.5);margin-top:12px}
+  .screen{background:var(--navy);border-radius:19px;overflow:hidden;display:flex;flex-direction:column}
+  /* outer: wider & shorter */
+  .outer .screen{aspect-ratio:15/10}
+  /* inner: taller / larger, with a hinge line */
+  .inner .screen{aspect-ratio:9/10}
+
+  .telem{display:flex;gap:10px;align-items:center;padding:5px 10px;background:#081426;
+    border-bottom:.5px solid var(--line);font-size:10px;color:var(--dim)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--cyan)}
+  .hdr{padding:7px 12px;font-weight:700;letter-spacing:1px;color:var(--text);
+    border-bottom:.5px solid var(--line);background:#081426;font-size:12px}
+  .body{flex:1;display:flex;min-height:0}
+  .content{flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .card{background:var(--panel);border:.5px solid var(--line);border-radius:5px;padding:9px 10px}
+  .card b{color:var(--cyan);font-size:11px;letter-spacing:.4px}
+  .card p{margin:5px 0 0;color:var(--dim);font-size:11px}
+  .big{flex:1;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 45%,rgba(92,225,230,.18),transparent 62%);
+    border:.5px solid var(--line);border-radius:6px;color:var(--cyan);font-size:12px}
+
+  /* bottom 5-col grid tab bar (outer / phone today) */
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);background:var(--panel);
+    border-top:.5px solid var(--line)}
+  .grid .t{padding:6px 0;text-align:center;font-size:8px;color:var(--dim);border-top:.5px solid transparent}
+  .grid .t .g{font-size:14px;display:block}
+  .grid .t.on{color:var(--cyan)}
+
+  /* side rail (inner / open) */
+  .rail{width:70px;background:var(--panel);border-right:.5px solid var(--line);
+    display:flex;flex-direction:column}
+  .rail .t{padding:8px 2px;text-align:center;font-size:7.5px;color:var(--dim)}
+  .rail .t .g{font-size:14px;display:block;margin-bottom:1px}
+  .rail .t.on{color:var(--cyan);background:rgba(92,225,230,.08)}
+
+  .hinge{position:relative}
+  .hinge::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;
+    background:repeating-linear-gradient(to bottom,rgba(127,163,196,.35) 0 6px,transparent 6px 12px);
+    transform:translateX(-.5px);pointer-events:none}
+
+  .notes{margin-top:34px;max-width:820px}
+  .notes h2{font-size:14px;color:var(--cyan);letter-spacing:.5px;margin:22px 0 8px}
+  .notes li{color:var(--dim);margin:4px 0}
+  .pill{display:inline-block;background:var(--panel);border:.5px solid var(--line);
+    border-radius:20px;padding:2px 10px;font-size:11px;color:var(--amber);margin:2px 4px 2px 0}
+  .foot{margin-top:30px;color:#4d6481;font-size:11px}
+</style>
+</head>
+<body>
+  <h1>Magic Maker on iPhone Duo</h1>
+  <p class="sub">A layout concept, not the final screens. It follows Apple's own guidance: the app
+  adapts by width, not by a hand-made screen for each fold. Closed is the compact (outer) layout;
+  open is the regular (inner) layout. Everything you have today stays; the open display gains room.</p>
+
+  <div class="stage">
+    <!-- OUTER / CLOSED -->
+    <div class="unit outer">
+      <p class="cap">Closed — outer display
+        <small>Compact width. Exactly today's app: one screen, the 5-across tab grid at the bottom.</small>
+      </p>
+      <div class="frame">
+        <div class="screen">
+          <div class="telem"><span class="dot"></span>Pager · linked · 82%</div>
+          <div class="hdr">TX</div>
+          <div class="body">
+            <div class="content">
+              <div class="card"><b>EFFECT</b><p>Comet · cyan → amber</p></div>
+              <div class="card"><b>POWER</b><p>HIGH</p></div>
+              <div class="big">live preview</div>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="t on"><span class="g">📡</span>SCAN</div>
+            <div class="t"><span class="g">✈️</span>TX</div>
+            <div class="t"><span class="g">✨</span>WAND</div>
+            <div class="t"><span class="g">⚡</span>AUTO</div>
+            <div class="t"><span class="g">🔗</span>LINK</div>
+            <div class="t"><span class="g">🕒</span>LOGS</div>
+            <div class="t"><span class="g">🪄</span>IMAGINE</div>
+            <div class="t"><span class="g">〰️</span>DIAG</div>
+            <div class="t"><span class="g">⚗️</span>LAB</div>
+            <div class="t"><span class="g">⚙️</span>SET</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- INNER / OPEN -->
+    <div class="unit inner">
+      <p class="cap">Open — inner display
+        <small>Regular width. Tabs become a side rail; the screen fills the extra width. Propped on a
+        surface shows this same layout.</small>
+      </p>
+      <div class="frame">
+        <div class="screen">
+          <div class="telem"><span class="dot"></span>Pager · linked · 82%</div>
+          <div class="hdr">TX</div>
+          <div class="body hinge">
+            <div class="rail">
+              <div class="t"><span class="g">📡</span>SCAN</div>
+              <div class="t on"><span class="g">✈️</span>TX</div>
+              <div class="t"><span class="g">✨</span>WAND</div>
+              <div class="t"><span class="g">⚡</span>AUTO</div>
+              <div class="t"><span class="g">🔗</span>LINK</div>
+              <div class="t"><span class="g">🕒</span>LOGS</div>
+              <div class="t"><span class="g">🪄</span>IMG</div>
+              <div class="t"><span class="g">〰️</span>DIAG</div>
+              <div class="t"><span class="g">⚗️</span>LAB</div>
+              <div class="t"><span class="g">⚙️</span>SET</div>
+            </div>
+            <div class="content">
+              <div class="card"><b>EFFECT</b><p>Comet · cyan → amber</p></div>
+              <div class="card"><b>POWER</b><p>HIGH</p></div>
+              <div class="big">live preview — full width</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h2>HOW IT ADAPTS</h2>
+    <ul>
+      <li>One codebase, driven by size class: <span class="pill">compact → outer</span>
+        <span class="pill">regular → inner</span> No separate screen per pose.</li>
+      <li>Side rail on the inner display puts the 10 tabs down one edge (Apple moves controls to the
+        side on the Duo) and hands the screen the full width.</li>
+      <li>The folding region (the center hinge) is kept clear, so nothing important sits under the
+        fold when the device is partly open.</li>
+      <li>The outer / closed layout is byte-for-byte today's app, so nothing you rely on changes.</li>
+      <li>The VFD theme keeps its own look and gets the same width behavior.</li>
+    </ul>
+    <h2>WHAT I'M SKIPPING</h2>
+    <ul>
+      <li>Dual Capture and the cover-screen camera — Magic Maker has no camera, so there is nothing
+        there to add.</li>
+    </ul>
+    <p class="foot">Colors and tabs are the app's real ones. Source: Apple Human Interface Guidelines,
+    "Designing for iPhone Duo".</p>
+  </div>
+</body>
+</html>

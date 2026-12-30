@@ -92,7 +92,7 @@ GOLDEN_DIR = os.path.join(HERE, "golden")
 
 LAYOUT_FIELDS = ("cols", "rows", "safe_top", "safe_end", "left", "right", "width", "tap_rows",
                  "header_top", "title_row", "header_text_row", "telemetry_row", "header_rule",
-                 "content_top", "tab_rows0", "tab_rows1", "tab_rule", "content_bottom", "content_h",
+                 "content_top", "tab_rows0", "tab_rule", "content_bottom", "content_h",
                  "tab_h", "tab_cell_w", "tab_left")
 
 # The integer constants screens use directly, as the "constants" op returns them.
@@ -159,12 +159,11 @@ OPS = {
     "layout": "",
     "x": "float",
     "split": "int int int? int?",                      # n gap c w
-    "tab_cell": "int",
     "tab_label": "str",
     "tab_key": "str",                                  # None when Python raises ValueError
     "header": "str bool str? color str?",              # title back right right_color right_tap
     "telemetry": "str",
-    "tab_bar": "str",
+    "tab_bar": "str strs",
     "frame": "str str str bool str? color int str?",   # tab title telemetry back right right_color scroll right_tap
     "end_frame": "",
     "scrollbar": "int int",                            # content_end scroll
@@ -417,8 +416,6 @@ def _layout_values(L):
     for f in LAYOUT_FIELDS:
         if f == "tab_rows0":
             out.append(L.tab_rows[0])
-        elif f == "tab_rows1":
-            out.append(L.tab_rows[1])
         else:
             out.append(getattr(L, f))
     return out
@@ -532,8 +529,6 @@ def run_op(page, fb, op, args):
         for cc, ww in L.split(a[0], gap=a[1], c=a[2], w=a[3]):
             out += [cc, ww]
         return out
-    elif op == "tab_cell":
-        return list(L.tab_cell(a[0]))
     elif op == "tab_label":
         return L.tab_label(a[0])
     elif op == "tab_key":
@@ -547,7 +542,7 @@ def run_op(page, fb, op, args):
     elif op == "telemetry":
         return W.telemetry(fb, L, a[0])
     elif op == "tab_bar":
-        W.tab_bar(fb, L, a[0])
+        W.tab_bar(fb, L, a[0], recent=a[1])
     elif op == "frame":
         right = (a[4], a[5]) if a[4] else None
         W.frame(fb, L, a[0], a[1], a[2], back=a[3], right=right, scroll=a[6], right_tap=a[7])
@@ -1121,8 +1116,6 @@ def g_helpers(g):
     for n, gap, cc, ww in ((1, 6, None, None), (2, 6, None, None), (3, 4, None, None), (4, 4, 10, 100),
                            (5, 0, None, None), (7, 6, 3, 20), (2, 6, 0, 5)):
         g.op("split", n, gap, cc, ww)
-    for i in range(10):
-        g.op("tab_cell", i)
     for key, _ in W.TABS:
         g.op("tab_label", key)
     for t in ("scan", "SCAN", " Settings ", "SETUP", "setup", "lab", "relay", "", "Tx"):
@@ -1173,10 +1166,19 @@ def g_header_bits(g):
         g.op("checkpoint")
         g.op("clear", UNLIT)
     for key, _ in W.TABS:
-        g.op("tab_bar", key)
+        g.op("tab_bar", key, [key])
         g.op("checkpoint")
         g.op("clear", UNLIT)
-    g.op("tab_bar", "SETUP")
+    g.op("tab_bar", "SETUP", ["SETUP"])
+    # the taskbar holding the last few visited tabs (most recent first; the current tab is active):
+    # two, three, four, and more-than-four (deduped and capped to four).
+    for sel, rec in (("tx", ["tx", "scan"]),
+                     ("wand", ["wand", "tx", "scan"]),
+                     ("lab", ["lab", "settings", "diag", "scan"]),
+                     ("scan", ["scan", "imagine", "logs", "link", "auto"])):
+        g.op("tab_bar", sel, rec)
+        g.op("checkpoint")
+        g.op("clear", UNLIT)
     g.op("scrollbar", L.content_top + L.content_h, 0)            # fits: nothing drawn
     g.op("scrollbar", L.content_top + L.content_h + 1, 0)
     g.op("checkpoint")

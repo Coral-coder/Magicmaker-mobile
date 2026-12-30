@@ -231,10 +231,9 @@ object BandProgramDecoder {
             0x0E -> { val o = b(1); Ins(2, "Solid colour", "${colourName(o and 0x1F)} on ${ledsForField(o shr 5)}") }
             0x0F -> {
                 val f = b(1) shr 5
-                val n = maxOf(1, minOf(f, 7))
                 val count = maxOf(1, minOf(f, 5))
                 val cols = (0 until count).joinToString(", ") { "${ledLabel(it, count)} ${colourName(b(1 + it) and 0x1F)}" }
-                Ins(n + 1, "Per-LED colours",
+                Ins(f + 1, "Per-LED colours",
                     cols + (if (count == 1 || count == 3 || count == 4) "; the other LEDs stay off" else ""))
             }
             0x13 -> Ins(6, "Packed RGB", "Five LEDs, a coarse red/green/blue each.")

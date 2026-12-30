@@ -417,7 +417,7 @@ final class TxEngine: ObservableObject {
         } else if starlight && starlightLoopEnabled {
             doneStatus = "Wand loop"
         } else {
-            doneStatus = "Scanning"
+            doneStatus = scanWanted() ? "Scanning" : "Idle"
         }
         runRadioJob(
             .manual,
@@ -491,27 +491,29 @@ final class TxEngine: ObservableObject {
 
     /// Several packets in order, as one job behind whatever is already queued. `label` is the
     /// status shown while they go out (an auto-response passes "Auto→<trigger>").
-    func transmitSequence(_ hexes: [String], label: String) {
+    @discardableResult
+    func transmitSequence(_ hexes: [String], label: String) -> Bool {
         var list: [String] = []
         for hex in hexes {
             let canonical = HexUtils.canonicalHex(hex)
             if !canonical.isEmpty { list.append(canonical) }
         }
-        if list.isEmpty { return }
+        if list.isEmpty { return false }
         // One stack waiting behind the send on air is enough. A trigger that keeps being heard
         // would otherwise queue responses faster than they can go out.
-        if txQueue.contains(where: { $0.tag == .stack }) { return }
+        if txQueue.contains(where: { $0.tag == .stack }) { return false }
         let packets: [String] = list
         status = "\(label) (\(hexes.count))"
         runRadioJob(
             .stack,
             status: label,
-            onCompleteStatus: "Scanning",
+            onCompleteStatus: scanWanted() ? "Scanning" : "Idle",
             send: { [weak self] done in
                 guard let self else { return }
                 self.sendSequence(packets, at: 0, firstFailure: nil, done)
             }
         )
+        return true
     }
 
     func vibrate() {
@@ -519,7 +521,7 @@ final class TxEngine: ObservableObject {
         runRadioJob(
             .vibrate,
             status: "Vibrate…",
-            onCompleteStatus: "Scanning",
+            onCompleteStatus: scanWanted() ? "Scanning" : "Idle",
             send: { [weak self] done in
                 guard let self else { return }
                 self.sendPacket(hex, durationMs: nil, done)

@@ -209,7 +209,7 @@ Add a signed amount to a parameter; the result sticks at 0 or 255.
 
 Load a run of bytes into the argument registers, or copy them back out into parameters — the scratch space built-in effects pass values through.
 
-- Example bytes: `500000`
+- Example bytes: `5000`
 - Note: Advanced: paired with the built-in effects that read ARGS.
 
 ## Gradients & sources

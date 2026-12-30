@@ -92,6 +92,11 @@ final class VFDSettings: ObservableObject {
     func armLaunchGuard() -> Bool {
         let defaults: UserDefaults = UserDefaults.standard
         let key: String = VFDSettings.launchGuardKey
+        // A clean move to the background is not a crash, so clear the pending mark: only a crash
+        // (which never posts this) within the window should fall the next launch back to standard.
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            UserDefaults.standard.set(false, forKey: VFDSettings.launchGuardKey)
+        }
         if theme == .vfd && defaults.bool(forKey: key) {
             defaults.set(false, forKey: key)
             theme = .standard

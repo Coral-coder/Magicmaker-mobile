@@ -349,7 +349,7 @@ final class Block {
 func layoutValues(_ L: VFDLayout) -> [Int] {
     var v: [Int] = [L.cols, L.rows, L.safeTop, L.safeEnd, L.left, L.right, L.width, L.tapRows]
     v += [L.headerTop, L.titleRow, L.headerTextRow, L.telemetryRow, L.headerRule, L.contentTop]
-    v += [L.tabRows[0], L.tabRows[1], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft]
+    v += [L.tabRows[0], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft]
     return v
 }
 
@@ -516,9 +516,6 @@ final class Checker {
                 flat.append(s.w)
             }
             return .text(encInts(flat))
-        case "tab_cell":
-            let t = L.tabCell(a.int(0))
-            return .text(encInts([t.c, t.r, t.w, t.h]))
         case "tab_label":
             return .text(esc(L.tabLabel(a.str(0))))
         case "tab_key":
@@ -530,7 +527,7 @@ final class Checker {
         case "telemetry":
             return .int(VFDW.telemetry(fb, L, a.str(0)))
         case "tab_bar":
-            VFDW.tabBar(fb, L, selected: a.str(0))
+            VFDW.tabBar(fb, L, selected: a.str(0), recent: a.strs(1))
         case "frame":
             let k: UInt8 = a.color(5)
             VFDW.frame(fb, L, tab: a.str(0), title: a.str(1), telemetry: a.str(2), back: a.bool(3),

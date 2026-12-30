@@ -581,7 +581,11 @@ final class MagicStore: ObservableObject {
     private var starlightIndexBySimKey: [String: Int] = [:]
     private var libraryIndexValid = false
     private var libraryIndexByHex: [String: Int] = [:]
-    private var transmitCache: [MagicPacket]?
+    private var transmitCache: [MagicPacket]? {
+        didSet { effectLibraryCache = nil }
+    }
+    /// transmitLibrary(): the rows kept and each hidden row's id -> the id kept for it.
+    private var effectLibraryCache: (kept: [MagicPacket], merged: [Int64: Int64])?
     private var learnedCache: [MagicPacket]?
     // The TX tab's favourites, folders and show playlist as read from the preferences; nil
     // until first asked for and after the preferences were restored from a file.
@@ -776,6 +780,37 @@ final class MagicStore: ObservableObject {
         return out
     }
 
+    /// What the TX tab lists: allTransmitPackets() with packets that do the same thing on a band
+    /// shown once (EffectFingerprint), even when their bytes and names differ. The row kept is a
+    /// favourite first, then one in a folder, then one you named, then the first; the others stay
+    /// stored (and synced) as they are, only not listed, so nothing of yours is lost.
+    func transmitLibrary() -> [MagicPacket] {
+        return effectLibrary().kept
+    }
+
+    /// The row the TX tab shows for `id`: `id` itself, or the row kept for it when it is hidden
+    /// as a duplicate.
+    func transmitShownId(_ id: Int64) -> Int64 {
+        return effectLibrary().merged[id] ?? id
+    }
+
+    private func effectLibrary() -> (kept: [MagicPacket], merged: [Int64: Int64]) {
+        if let cached = effectLibraryCache { return cached }
+        let all: [MagicPacket] = allTransmitPackets()
+        let favourites: Set<String> = favouriteHexes()
+        let folders: [String: String] = packetFolders()
+        let built = EffectFingerprint.dedupe(all) { (packet: MagicPacket) -> Int in
+            let key: String = Self.canonical(packet.hex)
+            var rank: Int = 0
+            if favourites.contains(key) { rank += 4 }
+            if folders[key] != nil { rank += 2 }
+            if packet.userEdited == true { rank += 1 }
+            return rank
+        }
+        effectLibraryCache = built
+        return built
+    }
+
     func packets(for category: MagicCategory) -> [MagicPacket] {
         switch category {
         case .color:
@@ -823,6 +858,10 @@ final class MagicStore: ObservableObject {
     /// A packet from `allTransmitPackets()`, or a generated New Wand / Custom Wand code, by id.
     func findTransmitPacket(id: Int64) -> MagicPacket? {
         if let found = allTransmitPackets().first(where: { $0.id == id }) {
+            return found
+        }
+        // A row the TX tab hides as a duplicate still sends what it always did.
+        if let found = presets.first(where: { $0.id == id }) ?? allLearnedPackets.first(where: { $0.id == id }) {
             return found
         }
         if CustomWandCatalog.isCustomWandId(id) {
@@ -949,14 +988,16 @@ final class MagicStore: ObservableObject {
 
     // MARK: - Library editing
 
-    func applyLabLabelToMatchingRaw() {
+    @discardableResult
+    func applyLabLabelToMatchingRaw() -> Bool {
         let hex = HexUtils.canonicalHex(getLabHex())
         let tag = getLabLabel().trimmingCharacters(in: .whitespacesAndNewlines)
-        if tag.isEmpty { return }
-        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return }
+        if tag.isEmpty { return false }
+        if !learnedRaw.contains(where: { Self.canonical($0.hex) == hex }) { return false }
         syncUserEdit(hex, label: tag, category: nil, note: nil)
         save()
         bumpRevision()
+        return true
     }
 
     /// Saves the Lab hex as a user preset, available in the TX tab and in the Auto response
@@ -1075,11 +1116,17 @@ final class MagicStore: ObservableObject {
     }
 
     func clearLearnedStarlight() {
-        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" }.map { $0.hex }
+        // Keep verified captures (heard from a wand): CLR LIB clears auto-learned colours only.
+        let hexes: [String] = learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.map { $0.hex }
         if hexes.isEmpty { return }
         syncDelete(hexes, bulk: true)
         save()
         bumpRevision()
+    }
+
+    /// How many learned Starlight colours CLR LIB would remove (verified wand captures are kept).
+    var clearableStarlightCount: Int {
+        learnedColors.filter { $0.typeInfo == "starlight" && !$0.wandVerified }.count
     }
 
     /// Older name for relabelling a raw row; a blank label restores the generated one.
@@ -1128,6 +1175,7 @@ final class MagicStore: ObservableObject {
             if next.remove(key) == nil { return }
         }
         favouriteCache = next
+        effectLibraryCache = nil
         defaults.set(next.sorted(), forKey: Self.favouritesKey)
         save()
         bumpRevision()
@@ -1181,6 +1229,7 @@ final class MagicStore: ObservableObject {
             next[key] = name
         }
         folderCache = next
+        effectLibraryCache = nil
         var lines: [String] = []
         for (hexKey, folderName) in next {
             lines.append(hexKey + "|" + folderName)
@@ -1288,6 +1337,233 @@ final class MagicStore: ObservableObject {
         }
         return added
     }
+
+    /// One-time: fold the Dec 19 park capture effects into the library. Runs after load so
+    /// importHexesToLibrary skips anything the user deleted (tombstones), library noise and dupes.
+    /// Packets only, no log and no coordinates. Mirror of the Android seed.
+    func seedParkDec19IfNeeded() {
+        let key = "seeded_park_dec19"
+        if defaults.bool(forKey: key) { return }
+        _ = importHexesToLibrary(Self.parkDec19Hexes)
+        defaults.set(true, forKey: key)
+    }
+
+    /// The 213 distinct non-show effect packets captured in the park on Dec 19.
+    private static let parkDec19Hexes: [String] = [
+        "83010F1101FA07CF9BC64B652096EF0D23A2763EF7",
+        "8301C00F010132ACF9B0196ECA131C00343000",
+        "8301CC03000100E300E90D40140FA4A9A8BCA0581E488CB0",
+        "8301CC0400010080E000E90600170EE630B0",
+        "8301CC0400010080E000E90600450EF430B0",
+        "8301CC0400010080E000E90740830F474C31B0",
+        "8301CC0400010080E000E90780050EEC4893B0",
+        "8301CC0400010080E000E90800E60F4C404881B0",
+        "8301CC0400010080E000E90840660F594148AFB9",
+        "8301CC0400010080E000E90900020FB8BBB5AEB7BB",
+        "8301CC0400010080E000E90940730FA2A1BCBBB4B0",
+        "8301CC0400010080E000E90A00050F5559489FB130B6",
+        "8301CC0400010080E000E90A000F0F5559489FB130B0",
+        "8301CC0400010080E000E90A00760FAABAA9A7AC31B6",
+        "8301CC0400010080E000E90A00E60FBAA1B1ABB930B1",
+        "8301CC0400010080E000E90A80420F4F4958FA4894B0",
+        "8301CC0400010080E000E90B40020FA2AFB9B2B348A2B0",
+        "8301CC0400010080E000E90B40150FABBAA5A6B5489FB0",
+        "8301CC0400010080E000E90B40B70EF8D25558481431B0",
+        "8301CC0400010080E000E90B40C40FABA5B8AABB48A2B0",
+        "8301CC0400010080E000E90D40930FA7BAA6B6A358F248A6B2",
+        "8301CC0400010080E000E90D80670F4445D13D070AD037F0B0",
+        "8301CC0400010080E000E90F40360FB2A6A9AFA1D2556B180031B0",
+        "8301CC0400010080E000E90F80130EF2FA0F4553FA0F41584503B0",
+        "8301CC0400010080E000E91000D50EEEF60EE9FA0EECF20EEE4503B0",
+        "8301CC0400010080E000E91040850EEEF60EE9F30EF2F80EE84505B0",
+        "8301CC0400010080E000E91080050FA1B1AABBB4D13D0203D037F0B0",
+        "8301CC0400010080E000E91180360FA5B1A6A4B8D255635872D03784B0",
+        "8301CC0400010080E100E90700570F494730B0",
+        "8301CC0400010080E100E90800740F5645489FB0",
+        "8301CC0400010080E100E90880520F505C488CB0",
+        "8301CC0400010080E100E90980A40FB8AAB0A1A0B0",
+        "8301CC0400010080E100E90A00050EE7D255534D36B0",
+        "8301CC0400010080E100E90A00050F5559489FB130B6",
+        "8301CC0400010080E100E90A000F0F5559489FB130B0",
+        "8301CC0400010080E100E90A40430EE3D255473C71B0",
+        "8301CC0400010080E100E90A40C50FB6ABADBCB431B0",
+        "8301CC0400010080E100E90A80020EEBF30EED4501B0",
+        "8301CC0400010080E100E90A80C70F454B584048A7B4",
+        "8301CC0400010080E100E90A80F20FAFB7A1B9A230B0",
+        "8301CC0400010080E100E90A80F60FB1B8ADA4A130B0",
+        "8301CC0400010080E100E90B00C50FA5B0ADB7AE48AEB0",
+        "8301CC0400010080E100E90B80020FA6A0B4AEB748A2B0",
+        "8301CC0400010080E100E90C00130F4D53FA0F46424501B0",
+        "8301CC0400010080E100E90C80560F5355F60F41564503B0",
+        "8301CC0400010080E100E90D00450FA3A7B4A4B358C448A3B0",
+        "8301CC0400010080E100E90D00A60F4A53D2551B4E41489BB0",
+        "8301CC0400010080E100E90D00B30F5652D2556D152A48A2B0",
+        "8301CC0400010080E100E90D00D30FB9AEA0B8B2580148ADB4",
+        "8301CC0400010080E100E90D80C50FB1A2A0B9AD58FB488DB0",
+        "8301CC0400010080E100E90D80E20F4355D13DC614D037F0B0",
+        "8301CC0400010080E100E91000530F524EF50F4B56F40F595B4504B0",
+        "8301CC0400010080E100E91040530FBCB5A1A0B2D25555527C4895B0",
+        "8301CC0400010080E200E90740130F524C31B0",
+        "8301CC0400010080E200E90740170EFC48AFB0",
+        "8301CC0400010080E200E90780A70F4C4631B3",
+        "8301CC0400010080E200E90A00050F5559489FB130B6",
+        "8301CC0400010080E200E90A000F0F5559489FB130B0",
+        "8301CC0400010080E200E90A40150F4650587F4891B0",
+        "8301CC0400010080E200E90A40B60FB1B0A0BBAE30B0",
+        "8301CC0400010080E200E90B00560F4F4E590C8C48A6B0",
+        "8301CC0400010080E200E90B00770F445459206048AEB0",
+        "8301CC0400010080E200E90B80060F5754F30EE34502B0",
+        "8301CC0400010080E200E90B80470F4C4DD2553F1E21B0",
+        "8301CC0400010080E200E90D00F60F4555D13D0A02D037F0B0",
+        "8301CC0400010080E200E90D40820F4546D13D0701D037F0B0",
+        "8301CC0400010080E200E90D40E40FAEACADB6B2580648A3B0",
+        "8301CC0400010080E200E90D80270FADA2ACA3BB580A488CB0",
+        "8301CC0400010080E200E90D80450F55505B0408AA00489DB0",
+        "8301CC0400010080E200E90F00A30F424AF20F5A4EF40EE24502B0",
+        "8301CC0400010080E200E90F80F60F4A50D25511436B58EF48ACB0",
+        "8301CC0400010080E200E91000470FA8A0A1BBA5D13D0803D037F0B3",
+        "8301CC0400010080E200E91000E70EE9F60EF7F60EF7FA0EE04502B3",
+        "8301CC0400010080E200E91040470EF7F80EFAF50EE3F80EE54501B0",
+        "8301CC0400010080E200E91040F20EEAFA0EEBFA0EECF50EEA4502B0",
+        "8301CC0400010080E200E91080360EF0F60EE7F20EF4FA0EF84503B0",
+        "8301CC0400010080E200E91080A30EE2F30EE3FA0EE9F50EED4501B3",
+        "8301CC0400010080E300E90600840F515BB0",
+        "8301CC0400010080E300E90780A40F5B4830B0",
+        "8301CC0400010080E300E90780F50EE64881B0",
+        "8301CC0400010080E300E90800120F414D488FB0",
+        "8301CC0400010080E300E90800370F4056488CB0",
+        "8301CC0400010080E300E90800950F4752488CB2",
+        "8301CC0400010080E300E90900250FB6B4BAB3A5B0",
+        "8301CC0400010080E300E90900660FA0AEB1A7A3B0",
+        "8301CC0400010080E300E90A000F0F5559489FB130B0",
+        "8301CC0400010080E300E90A00840FA5A0A3A2AA30B0",
+        "8301CC0400010080E300E90A00C30FA2AFA6AAB931B0",
+        "8301CC0400010080E300E90B40E30F505A59704048AEB0",
+        "8301CC0400010080E300E90B80060F585459704048AEB0",
+        "8301CC0400010080E300E90B80360FA7ADA1A8BC4893B0",
+        "8301CC0400010080E300E90C00830F4C57F60F515B4501B0",
+        "8301CC0400010080E300E90D00E20F4E5CD255760C1448A2B0",
+        "8301CC0400010080E300E90D40140FA4A9A8BCA0581E488CB0",
+        "8301CC0400010080E300E90D80F50F4650D13D020AD037F0B0",
+        "8301CC0400010080E300E90E00E50FB7B0A6BAA0D2550F0A21BA",
+        "8301CC0400010080E300E90F40630FAFB1B3A9A5D255747A0230B9",
+        "8301CC0400010080E300E91000630EF5FA0EEBF20EEEFA0EE54501B0",
+        "8301CF0B00C020224EAC7807866E98",
+        "8301E000E90500090E00B0",
+        "8301E000E90500110EE4B0",
+        "8301E000E90600220F5C57B0",
+        "8301E000E90A00BF0FB5ADB5ADB531B0",
+        "8301E000E90F00120F4F425807488DD2462A0717BA",
+        "8301E000E9110003240F55515BF00F10374894D13D0508",
+        "8301E000E911006F0F474358F44882D1460208D06500B0",
+        "8301E000E91200250FBCBCB5BCB5F10FB5B5BCB5BC4501B0",
+        "8301E000E91500CF0FB5B9B5B9B5F60FB9B5B9B5B94503D03B00B0",
+        "8301E100E90500010EFDB0",
+        "8301E100E90500090E06B0",
+        "8301E100E90500110EE4B0",
+        "8301E100E90600210F4453B0",
+        "8301E100E90600230F424EB0",
+        "8301E100E90600230F4253B0",
+        "8301E100E90C00030FB3ACB3B3AC307B08B0",
+        "8301E100E90C00520F555548A5D1653541B0",
+        "8301E100E90C00690F424448A5D1650E03B0",
+        "8301E100E90E00020FBCA0BCA0BC5917FB48AEBA",
+        "8301E100E90E00020FBCA0BCA0BC5917FB48AEBB",
+        "8301E100E90E00040FBAA7A7A7A759190248AEB0",
+        "8301E100E90E00150FBBBBBBBBBB59190248AEB0",
+        "8301E100E90F000A0F4C4E5801488DD246070102B0",
+        "8301E100E90F00110F4F425807488DD2462A0717B8",
+        "8301E100E90F00110F53515807488DD2462A0717B0",
+        "8301E100E90F00110F5B5B580C488DD2462A0C17B0",
+        "8301E100E90F00120F4F425807488DD2462A0717BA",
+        "8301E100E90F002F0F464A5812488DD246021200B0",
+        "8301E100E90F00670EF57AEC5C082814281448ABB0",
+        "8301E100E91000134897D00EA0D146060F30D04E07B0",
+        "8301E100E91100010F5A475BF03134374894D13D0507B0",
+        "8301E100E9110001D255640000D037F0D13D0204B27A01",
+        "8301E100E9110003240F55515BF00F10374894D13D0508",
+        "8301E100E911000F0F4D425BF03232374894D13D0508B0",
+        "8301E100E911002B0F4C4E58F44882D146020AD06500B0",
+        "8301E100E911002C0F545158F44882D1460603D06500B0",
+        "8301E100E911004F0F444F58F44882D1460607D06543B0",
+        "8301E100E911006F0F4A4458F44882D1460208D06500B3",
+        "8301E100E911006F0F555958F44882D1460208D06500B3",
+        "8301E100E911006F0F5A4558F44882D1460208D06500B0",
+        "8301E100E91200030FA2A2A4A4A230D037F4D2460064FCB0",
+        "8301E100E912000C0FB6B6A8A8A230D037F4D24600054BB0",
+        "8301E100E91200172904190711154896D00EFFD1460607B0",
+        "8301E100E91200230FAEACB1ACB130D037F4D2460009FCB0",
+        "8301E100E91200250FBCBCB5BCB5F10FB5B5BCB5BC4501B0",
+        "8301E100E91300020FBDA4B1A4B17AEC5C072915291548ABB0",
+        "8301E100E91300050FBDB1ADB1AD7AEC5C072915291548ABB0",
+        "8301E100E91300060FBDACACB6B67AEC5C042915291548ABB0",
+        "8301E100E913001F0FBDBCB5BCB57AEC5C072915291548ABB2",
+        "8301E100E914002CD037F0D23D0212000EEA8983510EE30C1EB0",
+        "8301E100E91500CF0FB5B9B5B9B5F60FB9B5B9B5B94503D03B00B0",
+        "8301E200E90500110EE4B0",
+        "8301E200E90600020F514DB0",
+        "8301E200E90600120F5A47B9",
+        "8301E200E90600230F5344B0",
+        "8301E200E90600370F464AB0",
+        "8301E200E90600570F4144B0",
+        "8301E200E90900020FBDBBBBBDBDB0",
+        "8301E200E90C00420FB9A2A2A2B1307B00B0",
+        "8301E200E90C00430F595D5A940F41488BB0",
+        "8301E200E90C00480F59475A940F41488BB0",
+        "8301E200E90C00510F555548A5D1653541B0",
+        "8301E200E90C00510F555548A5D1653541BB",
+        "8301E200E90CC04F0F5C53D031F0D04837B0",
+        "8301E200E90E00010FB1B1B1B1B159190248AEB0",
+        "8301E200E90E00020FBCA0BCA0BC5917FB48AEBB",
+        "8301E200E90E00040FBAA7A7A7A759190248AEB0",
+        "8301E200E90E00110FB9A7A7A7A759190248AEB0",
+        "8301E200E90F00120F4F425807488DD2462A0717B8",
+        "8301E200E90F001F58A048A8D13D000FD1651E02B0",
+        "8301E200E90F00220EF57AEC5C022814281448ABB7",
+        "8301E200E90F002A0F46435812488DD246021200B0",
+        "8301E200E910002B4896D00E9AD146021530D04E35B0",
+        "8301E200E91100010F5A475BF03134374894D13D0507B0",
+        "8301E200E9110001D255640000D037F0D13D0204B27A01",
+        "8301E200E91100070F5A475BF03134374894D13D0507B0",
+        "8301E200E911000F0F514D5BF03232374894D13D0508B0",
+        "8301E200E91100140F555158F44882D1460604D0652FB0",
+        "8301E200E911002E0F515358F44882D1460207D06500B0",
+        "8301E200E911002E0F5C5358F44882D1460207D06500B0",
+        "8301E200E911002F0F4D5658F44882D1460407D06532B0",
+        "8301E200E91100450F514C5BF0FC54374894D13D0205B0",
+        "8301E200E911006F0F4B4D58F44882D1460208D06500B0",
+        "8301E200E911006F0F555958F44882D1460208D06500B3",
+        "8301E200E911006F0F5C5858F44882D1460208D06500B0",
+        "8301E200E91200030FA2A2A4A4A230D037F4D2460064FCB0",
+        "8301E200E912000F0FB1AEB1AEB130D037F4D246000EFCB0",
+        "8301E200E91200250FBCBCB5BCB5F10FB5B5BCB5BC4501B0",
+        "8301E200E91300020FBDA4B1A4B17AEC5C072915291548ABB0",
+        "8301E200E913000F0FBDA4B1A4B17AEC5C8A2915291548ABB0",
+        "8301E200E913001F0FBDBCB5BCB57AEC5C072915291548ABB2",
+        "8301E200E9140007D037F0D23D050C0C0EE48983510EF10C3DB0",
+        "8301E200E914000CD037F0D23D050C0C0EEC8983510EEE0C3DB0",
+        "8301E200E91400530F594758F44882D0651BD1462A02307B5DB0",
+        "8301E200E91500CF0FB5B9B5B9B5F60FB9B5B9B5B94503D03B00B0",
+        "8301E300E90500110EE4B0",
+        "8301E300E90C00010F4D575A940705488BB0",
+        "8301E300E90C00410F5A595A940F1B488BB7",
+        "8301E300E90F00110F4F425807488DD2462A0717B8",
+        "8301E300E90F00120F40565813488DD2462A1317B0",
+        "8301E300E911006F0F555958F44882D1460208D06500B3",
+        "8301E300E91200250FBCBCB5BCB5F10FB5B5BCB5BC4501B0",
+        "8301E300E91200310FBBA4BCA4BCF40FBCBBADBCAD4502B7",
+        "8301E905002E0EE1B1",
+        "8301E905002E0EE8B0",
+        "8301E905002E0EEFB0",
+        "8301E905002E0EFBB5",
+        "8301E90600220F9391B0",
+        "8301E909002E0FA2B5A0A1BBB0",
+        "8301E909002E0FADA7A8B9ADB0",
+        "8301E90A00850FBCACACA2A231B0",
+        "8301E90B0B0F0F5C5D48A5D14532B0",
+        "8301E90C000F0F4B245BF00532374893",
+        "8301E90D00620FA8A7B7B6A359100448AE"
+    ]
 
     // MARK: - My MagicBand (source tagging)
     // A phone only hears advertisements, which carry the address of their source and never a
@@ -1706,6 +1982,48 @@ final class MagicStore: ObservableObject {
         sessionUnique.add(rec)
     }
 
+    /// Writes a heard packet to the capture session (the full CSV log and the deduped unique
+    /// tally) without learning it into the library or touching the in-memory recordings list.
+    /// Used when the show-control filter is hiding the packet from the live feed and library:
+    /// every 0x0183 packet still has to be captured, the filter only changes what is shown.
+    func logHeardPacketOnly(
+        hex: String,
+        rssi: Int,
+        address: String,
+        lat: Double?,
+        lng: Double?,
+        accuracy: Double?
+    ) {
+        let canonical = Self.canonical(hex)
+        if !HexUtils.isDisneyBlePacket(canonical) { return }
+        let classified: ClassifiedPacket? = MagicClassifier.classify(canonical)
+        if activeSessionURL == nil {
+            beginScanSession()
+        }
+        let band = isBandAddress(address)
+        let rec = Recording(
+            id: nextRecordingId,
+            timestampMs: Self.nowMs(),
+            hex: classified?.hex ?? canonical,
+            rssi: rssi,
+            label: classified?.label ?? MagicClassifier.rawLabel(canonical),
+            category: classified?.category ?? .unknown,
+            typeInfo: classified?.typeInfo ?? "raw",
+            colors: classified?.colors ?? "",
+            libraryNote: "Logged (hidden by filter)",
+            sourceAddress: address,
+            isBand: band,
+            lat: lat,
+            lng: lng,
+            accuracy: accuracy
+        )
+        nextRecordingId += 1
+        // Durable CSV record and the deduped tally only: no library learning (telemetry must not
+        // flood the library) and no recordings-list insert (that list follows the filter).
+        storeLogWriter.append(SessionLog.row(rec), band: band, header: SessionLog.header)
+        accumulateUnique(rec)
+    }
+
     // MARK: - Auto rules
 
     /// The response stack of the first enabled rule this packet triggers, or nil.
@@ -1981,6 +2299,8 @@ final class MagicStore: ObservableObject {
             // Pings are never kept in the library.
             if row.typeInfo == "ping" { continue }
             if known.contains(canonical) { continue }
+            // Respect local deletions: a catalog sync does not re-add a tombstoned hex.
+            if syncIsTombstoned(canonical) { continue }
 
             let category: MagicCategory = MagicCategory(rawValue: row.category.uppercased()) ?? .unknown
             var label = row.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2151,6 +2471,7 @@ final class MagicStore: ObservableObject {
         favouriteCache = nil
         folderCache = nil
         playlistCache = nil
+        effectLibraryCache = nil
     }
 
     private func highestPacketId() -> Int64 {
@@ -2167,6 +2488,9 @@ final class MagicStore: ObservableObject {
     // Recordings are not written to the library file: the CSV session log is their record.
     private func buildState() -> StorePersistedState {
         let prefs = snapshotPrefs()
+        // Project pending sync changes into the rows before capturing them, so the saved rows
+        // match the sync snapshot (syncSnapshot calls projectPending()).
+        let sync = syncSnapshot()
         return StorePersistedState(
             presets: presets,
             learnedColors: learnedColors,
@@ -2182,7 +2506,7 @@ final class MagicStore: ObservableObject {
             labLabel: getLabLabel(),
             settings: prefs.main,
             uiSettings: prefs.ui,
-            sync: syncSnapshot()
+            sync: sync
         )
     }
 

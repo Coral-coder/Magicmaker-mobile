@@ -474,8 +474,9 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, RelayGattScanning {
         // A relay's own advertisement is never a heard packet, whichever relay is selected.
         if advertisesRelayService(advertisementData) { return }
         guard let hex = extractHex(from: advertisementData) else { return }
-        // 127 is CoreBluetooth's reserved 'RSSI not available' value, not a reading.
-        if RSSI.intValue == 127 { return }
+        // 127 is CoreBluetooth's 'RSSI not available' marker, but the advert still carries a real
+        // 0x0183 packet, so it is passed on and captured; only the signal reading is unknown. It
+        // used to be dropped here, which lost those packets from the log.
 
         // Every advertisement is passed on: counts, logs and signal weighting need them all.
         let address = peripheral.identifier.uuidString.uppercased()

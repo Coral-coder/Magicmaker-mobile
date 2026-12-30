@@ -388,7 +388,7 @@ struct WandScreen: View {
             Spacer(minLength: 4)
             // New Wand and Custom are generated / derived: nothing to clear. Only Starlight is
             // learned, so only it has a Clear button.
-            if mode == .starlight && !library.isEmpty {
+            if mode == .starlight && store.clearableStarlightCount > 0 {
                 Button {
                     askClearLibrary()
                 } label: {
@@ -558,7 +558,7 @@ struct WandScreen: View {
     }
 
     private func askClearLibrary() {
-        let count: Int = library.count
+        let count: Int = store.clearableStarlightCount
         deleteRequest = DeleteRequest(
             title: "Clear wand library?",
             label: "Remove all \(count) learned colors"

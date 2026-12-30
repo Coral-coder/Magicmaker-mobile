@@ -117,6 +117,7 @@ object BandFrameGenerator {
      *  the band ignores it. */
     fun timeline(fromHex: String): BandTimeline? {
         val effect = DisneyTlv.parse(HexUtils.canonicalHex(fromHex))?.effect ?: return null
+        if (effect.truncated) return null   // a cut-short E9 is dropped by the band (band_receive: a record past the packet end is ignored)
         return timeline(effect.value)
     }
 

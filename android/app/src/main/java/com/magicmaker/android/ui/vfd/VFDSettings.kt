@@ -219,6 +219,12 @@ class VFDSettings private constructor(context: Context) {
         guardHandler.postDelayed(clearPending, launchGuardMillis)
     }
 
+    /** A clean move to the background is not a crash: clear the pending mark so the theme sticks. */
+    fun clearLaunchPending() {
+        guardHandler.removeCallbacks(clearPending)
+        prefs.edit().putBoolean(launchGuardKey, false).apply()
+    }
+
     /** The base colour the VFD theme is drawn in. Choosing a custom one also remembers it as
      *  [customRGB]. */
     var base: VFDBase

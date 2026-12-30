@@ -267,7 +267,7 @@ private fun layoutValues(L: VFDLayout): List<Int> {
     return listOf(
         L.cols, L.rows, L.safeTop, L.safeEnd, L.left, L.right, L.width, L.tapRows,
         L.headerTop, L.titleRow, L.headerTextRow, L.telemetryRow, L.headerRule, L.contentTop,
-        L.tabRows[0], L.tabRows[1], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft,
+        L.tabRows[0], L.tabRule, L.contentBottom, L.contentH, L.tabH, L.tabCellW, L.tabLeft,
     )
 }
 
@@ -429,10 +429,6 @@ private class Checker {
                 }
                 return Ret.Text(encInts(flat))
             }
-            "tab_cell" -> {
-                val t: VFDRect = L.tabCell(a.int(0))
-                return Ret.Text(encInts(listOf(t.c, t.r, t.w, t.h)))
-            }
             "tab_label" -> return Ret.Text(esc(L.tabLabel(a.str(0))))
             "tab_key" -> return retStr(VFDW.tabKey(a.str(0)))
             "header" -> {
@@ -441,7 +437,7 @@ private class Checker {
                                             rightTap = a.optStr(4)))
             }
             "telemetry" -> return Ret.IntV(VFDW.telemetry(fb, L, a.str(0)))
-            "tab_bar" -> VFDW.tabBar(fb, L, selected = a.str(0))
+            "tab_bar" -> VFDW.tabBar(fb, L, selected = a.str(0), recent = a.strs(1))
             "frame" -> {
                 val k: Int = a.color(5)
                 VFDW.frame(fb, L, tab = a.str(0), title = a.str(1), telemetry = a.str(2), back = a.bool(3),

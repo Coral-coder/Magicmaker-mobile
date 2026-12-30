@@ -1421,6 +1421,17 @@ class MagicStore(context: Context) {
         }
     }
 
+    /**
+     * One-time import of the Dec 19 2026 park effects ([com.magicmaker.android.core.ParkSeedDec19]).
+     * Call after construction: load() has already run in init, so tombstones are installed and
+     * importHexesToLibrary skips anything the user deleted (and library noise, and dupes).
+     */
+    fun seedParkDec19IfNeeded() {
+        if (prefs.getBoolean("seeded_park_dec19", false)) return
+        val ok = runCatching { importHexesToLibrary(com.magicmaker.android.core.ParkSeedDec19.hexes) }.isSuccess
+        if (ok) prefs.edit().putBoolean("seeded_park_dec19", true).apply()
+    }
+
     private fun importHexesInner(hexes: List<String>): Int {
         val existingRaw = learnedRaw.mapTo(HashSet()) { HexUtils.canonicalHex(it.hex) }
         val newRaw = ArrayList<MagicPacket>()
@@ -1621,6 +1632,48 @@ class MagicStore(context: Context) {
         appendToSession(rec)                 // full chronological log (replay source)
         if (band) appendToBandSession(rec)   // band-only log
         accumulateUnique(rec)                // dedup tally, written at session end
+    }
+
+    /**
+     * Writes a heard packet to the capture session (the full CSV log and the deduped tally)
+     * without learning it into the library or touching the in-memory recordings list. Used when
+     * the show-control filter is hiding the packet from the feed and library: every 0x0183 packet
+     * still has to be captured, the filter only changes what is shown.
+     */
+    fun logHeardPacketOnly(
+        hex: String,
+        rssi: Int,
+        address: String,
+        lat: Double = Double.NaN,
+        lng: Double = Double.NaN,
+        accuracy: Float = -1f,
+    ) {
+        val canonical = HexUtils.canonicalHex(hex)
+        if (!HexUtils.isDisneyBlePacket(canonical)) return
+        val classified = MagicClassifier.classify(canonical)
+        if (activeSessionFile == null) beginScanSession()
+        val band = isBandAddress(address)
+        val rec = Recording(
+            id = nextRecordingId++,
+            timestampMs = System.currentTimeMillis(),
+            hex = classified?.hex ?: canonical,
+            rssi = rssi,
+            label = classified?.label ?: MagicClassifier.rawLabel(canonical),
+            category = classified?.category ?: MagicCategory.UNKNOWN,
+            typeInfo = classified?.typeInfo ?: "raw",
+            colors = classified?.colors ?: "",
+            libraryNote = "Logged (hidden by filter)",
+            sourceAddress = address,
+            isBand = band,
+            lat = lat,
+            lng = lng,
+            accuracy = accuracy,
+        )
+        // Durable CSV + dedup tally only: no library learning (telemetry must not flood the
+        // library) and no recordings-list insert (that list follows the filter).
+        appendToSession(rec)
+        if (band) appendToBandSession(rec)
+        accumulateUnique(rec)
     }
 
     /** Adds/updates the per-session unique tally used to generate the deduped export. */

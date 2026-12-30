@@ -101,7 +101,7 @@ struct LabScreen: View {
     private var extrasGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
             LabScreenDivider()
-            LabControlsSection(hex: hex, onAdd: { built in useBuiltHex(built) })
+            LabControlsSection(hex: hex, onAdd: { built in useBuiltHex(built) }, onTooLong: { presetMsg = "That control won't fit; the effect is full" })
             presetSection
             LabMbleSection()
             LabThemesSection()
@@ -277,8 +277,8 @@ struct LabScreen: View {
     private func tagRaw() {
         store.saveLabHex(hex)
         store.saveLabLabel(label)
-        store.applyLabLabelToMatchingRaw()
-        presetMsg = "Raw tag updated"
+        let tagged = store.applyLabLabelToMatchingRaw()
+        presetMsg = tagged ? "Raw tag updated" : "No matching raw row to tag"
     }
 
     private func loadPreset(_ preset: MagicPacket) {
@@ -588,7 +588,8 @@ private struct LabByteCell: View {
             text = cleaned
             return
         }
-        if cleaned != value {
+        // A byte is two hex digits; committing a single digit would make an odd-length packet.
+        if cleaned.count == 2 && cleaned != value {
             onEdit(cleaned)
         }
     }

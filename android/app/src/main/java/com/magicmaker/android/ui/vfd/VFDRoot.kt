@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,6 +113,7 @@ import com.magicmaker.android.ui.MapTab
 import com.magicmaker.android.ui.RelayTab
 import com.magicmaker.android.ui.ScanTab
 import com.magicmaker.android.ui.SettingsTabScreen
+import com.magicmaker.android.ui.StarlightFlourish
 import com.magicmaker.android.ui.TransmitTab
 import com.magicmaker.android.ui.WandTab
 import com.magicmaker.android.ui.techHeader
@@ -226,6 +229,7 @@ fun VFDRoot(
     app: MagicMakerApp,
     state: ServiceState.UiState,
     tab: String,
+    recent: List<String>,
     onSelectTab: (String) -> Unit,
     host: VFDHost,
 ) {
@@ -248,6 +252,7 @@ fun VFDRoot(
             VFDRenderer.Inputs(
                 state = state,
                 tab = VFDRenderer.tabKey(tab),
+                recent = recent.map { VFDRenderer.tabKey(it) },
                 host = host,
                 onSelectTab = onSelectTab,
                 context = activity,
@@ -324,6 +329,12 @@ fun VFDRoot(
         renderer.goBack()
     }
 
+    // Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    var menuFlourish by remember { mutableStateOf(0) }
+    LaunchedEffect(renderer.menuShown) {
+        if (renderer.menuShown) menuFlourish++
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Canvas(
             Modifier
@@ -334,6 +345,13 @@ fun VFDRoot(
             val frame: Int = renderer.tick
             renderer.render(this, frame)
         }
+        StarlightFlourish(
+            trigger = menuFlourish,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 6.dp)
+                .size(width = 150.dp, height = 130.dp),
+        )
     }
 
     // Keyed by the request: a queued dialog is a new window (the closed one goes away first),
@@ -605,6 +623,7 @@ private class VFDFling(
 /** The header of one frame. */
 private class VFDChrome(
     val tab: String,
+    val recent: List<String> = emptyList(),
     val title: String,
     val telemetry: String,
     val right: VFDHeaderRight?,
@@ -623,6 +642,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     class Inputs(
         val state: ServiceState.UiState,
         val tab: String,
+        val recent: List<String> = emptyList(),
         val host: VFDHost,
         val onSelectTab: (String) -> Unit,
         val context: Context,
@@ -804,6 +824,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     private val main: Handler = Handler(Looper.getMainLooper())
     private val sessionChange: () -> Unit = { requestRedraw() }
     private val onTab: (String) -> Unit = { key -> selectTab(key) }
+    private val onStart: () -> Unit = { presentStartMenu() }
     private val closeMenuAction: () -> Unit = { closeMenu() }
 
     var inputs: Inputs? = null
@@ -1141,6 +1162,17 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         requestRedraw()
     }
 
+    /** The taskbar START button (and the current-window button) open this: the Start menu, a tab
+     *  switcher listing every tab as a "window". Reuses the standard popup; picking one selects it. */
+    fun presentStartMenu() {
+        val keys: List<String> = tabKeys
+        val items: List<VFDMenuItem> = keys.map { key ->
+            VFDMenuItem(label = VFDW.upper(key), action = { selectTab(key) })
+        }
+        val sel: Int? = keys.indexOf(currentTab).takeIf { it >= 0 }
+        presentMenu(VFDMenuRequest(title = "GO TO", items = items, selected = sel))
+    }
+
     /** The shared tab changed (here or from loadInLab): close what belongs to the old one. */
     private fun tabChanged() {
         setMenu(null)
@@ -1389,6 +1421,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val shown: VFDScreen = if (inp.host.coreGranted) screen else VFDPermissionGate
         val chrome = VFDChrome(
             tab = key,
+            recent = inp.recent,
             title = screen.title,
             telemetry = telemetryLineText(inp.state),
             right = shown.headerRight(ctx),
@@ -1447,7 +1480,8 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         }
         VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
                    back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
-                   rightTap = null, tabs = tabList, onBack = chrome.back, onRight = right?.action, onTab = onTab)
+                   rightTap = null, recent = chrome.recent, tabs = tabList, onBack = chrome.back, onRight = right?.action,
+                   onTab = onTab, onStart = onStart, onWin = { key -> selectTab(key) })
         fb.popClip()
         fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
         val depth: Int = fb.clipDepth
@@ -1543,7 +1577,9 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val shownRows: Int = minOf(maxOf(1, m.items.size), maxRows)
         val listH: Int = shownRows * rowH
         val panelH: Int = head + listH + foot
-        val top: Int = L.contentTop + maxOf(2, (L.contentH - panelH) / 2)
+        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
+        // the MENU button at the bottom-left, rather than floating centred in the content region.
+        val top: Int = maxOf(L.contentTop + 2, L.contentBottom - panelH)
         val inner: VFDPanelInner = VFDW.panelInner(c, top, w, title = hasTitle)
         val listTop: Int = inner.r
         val contentRows: Int = m.items.size * rowH

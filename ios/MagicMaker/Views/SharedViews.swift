@@ -882,7 +882,7 @@ struct SettingSlider: View {
     private var controlRow: some View {
         HStack(spacing: 6) {
             stepButton("–", label: "Decrease", enabled: value > range.lowerBound) {
-                commit(snap(value - step))
+                commit(clamp(value - step))
             }
             if range.upperBound > range.lowerBound {
                 Slider(value: sliderValue, in: range) { editing in
@@ -894,7 +894,7 @@ struct SettingSlider: View {
                 Spacer(minLength: 0)
             }
             stepButton("+", label: "Increase", enabled: value < range.upperBound) {
-                commit(snap(value + step))
+                commit(clamp(value + step))
             }
         }
     }
