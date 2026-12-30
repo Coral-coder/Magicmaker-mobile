@@ -19,7 +19,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -78,6 +81,7 @@ class VFDSettings private constructor(context: Context) {
         const val themeKey: String = "ui_theme"
         const val baseKey: String = "vfd_base"
         const val customKey: String = "vfd_custom_base"
+        const val multiViewKey: String = "ui_multi_view"
         /** Set while a VFD launch (or a switch to VFD) has not yet run for [launchGuardMillis]. */
         const val launchGuardKey: String = "vfd_launch_pending"
         const val launchGuardMillis: Long = 6000L
@@ -132,6 +136,9 @@ class VFDSettings private constructor(context: Context) {
             return defaultCustomRGB
         }
 
+        private fun loadMultiView(p: SharedPreferences): Boolean =
+            runCatching { p.getBoolean(multiViewKey, true) }.getOrDefault(true)
+
         private fun readString(p: SharedPreferences, key: String): String? {
             return try {
                 p.getString(key, null)
@@ -146,6 +153,7 @@ class VFDSettings private constructor(context: Context) {
     private var themeState: VFDTheme by mutableStateOf(loadTheme(prefs))
     private var baseState: VFDBase by mutableStateOf(loadBase(prefs))
     private var customState: VFDRGB by mutableStateOf(loadCustom(prefs))
+    private var multiViewState: Boolean by mutableStateOf(loadMultiView(prefs))
 
     // SharedPreferences keeps listeners weakly: this field holds it for the app's lifetime.
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
@@ -161,7 +169,20 @@ class VFDSettings private constructor(context: Context) {
             val c: VFDRGB = loadCustom(p)
             if (c != customState) customState = c
         }
+        if (key == null || key == multiViewKey) {
+            val m: Boolean = loadMultiView(p)
+            if (m != multiViewState) multiViewState = m
+        }
     }
+
+    /** Split-screen multi-view on wide landscape / foldable displays (default on; user can disable). */
+    var multiViewEnabled: Boolean
+        get() = multiViewState
+        set(value) {
+            if (value == multiViewState) return
+            multiViewState = value
+            prefs.edit().putBoolean(multiViewKey, value).apply()
+        }
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -345,9 +366,25 @@ fun VFDColorPickerDialog(
         )
     }
 
+    val ctx = LocalContext.current
+    val vfd = remember(ctx) { VFDSettings.shared(ctx) }
+    val isVfd: Boolean = vfd.isVFD
+    val pal = vfd.palette
+    val bg: Color = if (isVfd) Color.Black else AppColors.Panel
+    val hi: Color = if (isVfd) Color(pal[VFDInk.highlight].argb) else AppColors.Cyan
+    val txt: Color = if (isVfd) Color(pal[VFDInk.text].argb) else AppColors.TextPrimary
+    val dim: Color = if (isVfd) Color(pal[VFDInk.dim].argb) else AppColors.TextDim
+    val line: Color = if (isVfd) Color(pal[VFDInk.dim].argb) else AppColors.PanelLine
+    val sliderColors = SliderDefaults.colors(thumbColor = hi, activeTrackColor = hi, inactiveTrackColor = dim.copy(alpha = 0.35f))
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = techHeader()) },
+        containerColor = bg,
+        titleContentColor = hi,
+        textContentColor = txt,
+        shape = RoundedCornerShape(if (isVfd) 0.dp else 12.dp),
+        modifier = if (isVfd) Modifier.border(1.dp, hi) else Modifier,
+        title = { Text(title, style = techHeader(), color = hi) },
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -357,38 +394,41 @@ fun VFDColorPickerDialog(
                     Box(
                         Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(if (isVfd) 0.dp else 4.dp))
                             .background(VFDSettings.color(rgb))
-                            .border(0.5.dp, AppColors.PanelLine, RoundedCornerShape(4.dp)),
+                            .border(0.5.dp, line, RoundedCornerShape(if (isVfd) 0.dp else 4.dp)),
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text(rgb.hex, style = techHeader(), color = AppColors.TextPrimary)
+                    Text(rgb.hex, style = techHeader(), color = txt)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("HUE ${hue.roundToInt()}°", style = techLabel(), color = AppColors.TextDim)
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(hueStrip))
-                Slider(value = hue, onValueChange = { takeHSV(it, sat, bright) }, valueRange = 0f..360f)
-                Text("SATURATION ${(sat * 100).roundToInt()}%", style = techLabel(), color = AppColors.TextDim)
-                Slider(value = sat, onValueChange = { takeHSV(hue, it, bright) }, valueRange = 0f..1f)
-                Text("BRIGHTNESS ${(bright * 100).roundToInt()}%", style = techLabel(), color = AppColors.TextDim)
-                Slider(value = bright, onValueChange = { takeHSV(hue, sat, it) }, valueRange = 0f..1f)
-                Text("RED ${rgb.r}", style = techLabel(), color = AppColors.TextDim)
+                Text("HUE ${hue.roundToInt()}°", style = techLabel(), color = dim)
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(if (isVfd) 0.dp else 3.dp)).background(hueStrip))
+                Slider(value = hue, onValueChange = { takeHSV(it, sat, bright) }, valueRange = 0f..360f, colors = sliderColors)
+                Text("SATURATION ${(sat * 100).roundToInt()}%", style = techLabel(), color = dim)
+                Slider(value = sat, onValueChange = { takeHSV(hue, it, bright) }, valueRange = 0f..1f, colors = sliderColors)
+                Text("BRIGHTNESS ${(bright * 100).roundToInt()}%", style = techLabel(), color = dim)
+                Slider(value = bright, onValueChange = { takeHSV(hue, sat, it) }, valueRange = 0f..1f, colors = sliderColors)
+                Text("RED ${rgb.r}", style = techLabel(), color = dim)
                 Slider(
                     value = rgb.r.toFloat(),
                     onValueChange = { takeRGB(VFDRGB(it.roundToInt(), rgb.g, rgb.b), true) },
                     valueRange = 0f..255f,
+                    colors = sliderColors,
                 )
-                Text("GREEN ${rgb.g}", style = techLabel(), color = AppColors.TextDim)
+                Text("GREEN ${rgb.g}", style = techLabel(), color = dim)
                 Slider(
                     value = rgb.g.toFloat(),
                     onValueChange = { takeRGB(VFDRGB(rgb.r, it.roundToInt(), rgb.b), true) },
                     valueRange = 0f..255f,
+                    colors = sliderColors,
                 )
-                Text("BLUE ${rgb.b}", style = techLabel(), color = AppColors.TextDim)
+                Text("BLUE ${rgb.b}", style = techLabel(), color = dim)
                 Slider(
                     value = rgb.b.toFloat(),
                     onValueChange = { takeRGB(VFDRGB(rgb.r, rgb.g, it.roundToInt()), true) },
                     valueRange = 0f..255f,
+                    colors = sliderColors,
                 )
                 OutlinedTextField(
                     value = hexText,
@@ -398,8 +438,15 @@ fun VFDColorPickerDialog(
                         if (parsed != null) takeRGB(parsed, false)
                     },
                     singleLine = true,
-                    textStyle = techLabel(),
-                    label = { Text("HEX #RRGGBB", style = techLabel()) },
+                    textStyle = techLabel().copy(color = txt),
+                    label = { Text("HEX #RRGGBB", style = techLabel(), color = dim) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = txt,
+                        unfocusedTextColor = txt,
+                        focusedBorderColor = hi,
+                        unfocusedBorderColor = dim,
+                        cursorColor = hi,
+                    ),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         autoCorrect = false,
@@ -410,10 +457,10 @@ fun VFDColorPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onPick(rgb) }) { Text("USE COLOUR", style = techLabel(), color = AppColors.Cyan) }
+            TextButton(onClick = { onPick(rgb) }) { Text("USE COLOUR", style = techLabel(), color = hi) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("CANCEL", style = techLabel()) }
+            TextButton(onClick = onDismiss) { Text("CANCEL", style = techLabel(), color = dim) }
         },
     )
 }

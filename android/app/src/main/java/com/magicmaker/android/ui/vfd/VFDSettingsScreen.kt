@@ -131,9 +131,17 @@ object VFDSettingsScreen : VFDScreen {
                                           ctx.redraw()
                                       }
                                   })
-        return VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, " +
+        var nextY: Int = VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, " +
             "IN THE BAND PREVIEW STYLE BELOW. SMOOTH: THE STANDARD THEME'S SMOOTH BAND (ON THIS GRID THE BAND ALWAYS " +
             "DRAWS IN CELLS).", color = VFDInk.dim)
+        val multiOn: Boolean = ctx.settings.multiViewEnabled
+        nextY = VFDW.toggle(fb, L, c, nextY, w, "MULTI-VIEW (LANDSCAPE)", multiOn, name = "toggle:MULTI-VIEW",
+                            labelColor = if (multiOn) VFDInk.highlight else VFDInk.dim, action = {
+                                ctx.settings.multiViewEnabled = !ctx.settings.multiViewEnabled
+                                ctx.redraw()
+                            })
+        return VFDW.textBlock(fb, L, c, nextY, w, "SPLIT SCREEN IN LANDSCAPE ONLY ON WIDE / UNFOLDED DISPLAYS; PORTRAIT FOCUSES ON ONE SCREEN.",
+                              color = VFDInk.dim)
     }
 
     /** MAP: the heatmap of the capture map (DIAG → MAP), for both the dot-matrix plot and the

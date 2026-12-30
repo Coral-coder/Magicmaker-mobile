@@ -108,16 +108,17 @@ class MagicBandDirectProtocolTest {
     }
 
     @Test
-    fun amaStream2FramingAndReassemblyAcrossSmallAndLargeMtu() {
+    fun amaStream6FramingAndReassemblyAcrossSmallAndLargeMtu() {
         val pal = MagicBandDirectProtocol.PALETTES.first { it.id == "haunted" }
         val frames = MagicBandDirectProtocol.generateSequence(pal, MagicBandDirectProtocol.SequenceStyle.SWIRL)
         val env = MagicBandDirectProtocol.buildCustomizeAssetDirective(4, frames, "mtu-test")
         assertTrue("large multi-packet payload", env.size > 300)
 
         for (mtu in listOf(20, 64, 185)) {
-            val packets = MagicBandDirectProtocol.frameAmaStream2(env, txnId = 5, maxWriteBytes = mtu)
+            val packets = MagicBandDirectProtocol.frameAmaGadget(env, txnId = 5, maxWriteBytes = mtu)
             assertTrue("at least one packet for mtu=$mtu", packets.isNotEmpty())
-            // Verify stream 2 & txnId on byte 0 and INITIAL/CONTINUE/FINAL on byte 1.
+            assertEquals(6, MagicBandDirectProtocol.AMA_STREAM_GADGET)
+            // Verify stream 6 & txnId on byte 0 and INITIAL/CONTINUE/FINAL on byte 1.
             packets.forEachIndexed { i, pkt ->
                 assertTrue("packet within mtu=$mtu", pkt.size <= mtu)
                 val b0 = pkt[0].toInt() and 0xFF
@@ -132,13 +133,83 @@ class MagicBandDirectProtocolTest {
                 assertEquals("txnType at pkt $i (mtu=$mtu)", expectedType, b1 and 0x0C)
             }
             val reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
-            var assembled: ByteArray? = null
+            var assembled: MagicBandDirectProtocol.AmaFrame? = null
             for (pkt in packets) {
                 val res = reassembler.feed(pkt)
                 if (res != null) assembled = res
             }
             assertNotNull("reassembled payload for mtu=$mtu", assembled)
-            assertArrayEquals("exact payload match for mtu=$mtu", env, assembled)
+            assertEquals(MagicBandDirectProtocol.AMA_STREAM_GADGET, assembled!!.streamId)
+            assertArrayEquals("exact payload match for mtu=$mtu", env, assembled.payload)
         }
+    }
+
+    @Test
+    fun amaHandshakeVersionControlAndDiscoverRoundTrip() {
+        // 1. 20-byte AMA Version Packet sent by band on CCCD subscribe (0x36740)
+        val verPkt = byteArrayOf(
+            0xFE.toByte(), 0x03, 0x03, 0x00,
+            0x00, 0xB9.toByte(), // packetSize = 185
+            0x04, 0x00,          // maxTransactionSize = 1024
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        )
+        val ver = MagicBandDirectProtocol.parseAmaVersionPacket(verPkt)
+        assertNotNull(ver)
+        assertEquals(3, ver!!.major)
+        assertEquals(0, ver.minor)
+        assertEquals(185, ver.packetSize)
+        assertEquals(1024, ver.maxTransactionSize)
+
+        // 2. Stream 0 GET_DEVICE_INFORMATION (20) & GET_DEVICE_FEATURES (28)
+        val devInfoCtrl = MagicBandDirectProtocol.buildGetDeviceInformationControl()
+        val parsedInfo = MagicBandDirectProtocol.parseControlEnvelope(devInfoCtrl)
+        assertNotNull(parsedInfo)
+        assertEquals(MagicBandDirectProtocol.CMD_GET_DEVICE_INFORMATION, parsedInfo!!.command)
+        assertEquals(false, parsedInfo.isResponse)
+
+        val devFeatCtrl = MagicBandDirectProtocol.buildGetDeviceFeaturesControl()
+        val parsedFeat = MagicBandDirectProtocol.parseControlEnvelope(devFeatCtrl)
+        assertNotNull(parsedFeat)
+        assertEquals(MagicBandDirectProtocol.CMD_GET_DEVICE_FEATURES, parsedFeat!!.command)
+
+        // 3. Stream 6 Alexa.Discovery / Discover directive
+        val discover = MagicBandDirectProtocol.buildDiscoverDirective("disc-1")
+        val parsedDisc = MagicBandDirectProtocol.parseEnvelope(discover)
+        assertNotNull(parsedDisc)
+        assertEquals(MagicBandDirectProtocol.NS_DISCOVERY, parsedDisc!!.namespace)
+        assertEquals(MagicBandDirectProtocol.DIR_DISCOVER, parsedDisc.name)
+
+        // 4. Stream 0 GET_CENTRAL_INFORMATION (103) response with CentralInformation
+        val centralResp = MagicBandDirectProtocol.buildCentralInformationResponse("MagicMaker", MagicBandDirectProtocol.PLATFORM_IOS)
+        val parsedCentral = MagicBandDirectProtocol.parseControlEnvelope(centralResp)
+        assertNotNull(parsedCentral)
+        assertEquals(MagicBandDirectProtocol.CMD_GET_CENTRAL_INFORMATION, parsedCentral!!.command)
+        assertEquals(true, parsedCentral.isResponse)
+        assertEquals(0, parsedCentral.errorCode)
+
+        // 5. Interleaved Stream 0 & Stream 6 reassembly
+        val s0Pkts = MagicBandDirectProtocol.frameAmaControl(centralResp, txnId = 2, maxWriteBytes = 20)
+        val s6Pkts = MagicBandDirectProtocol.frameAmaGadget(discover, txnId = 3, maxWriteBytes = 20)
+        assertTrue(s6Pkts.size >= 2)
+        val reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
+        var got0: ByteArray? = null
+        var got6: ByteArray? = null
+        val maxLen = maxOf(s0Pkts.size, s6Pkts.size)
+        for (i in 0 until maxLen) {
+            if (i < s6Pkts.size) {
+                reassembler.feed(s6Pkts[i])?.let {
+                    assertEquals(MagicBandDirectProtocol.AMA_STREAM_GADGET, it.streamId)
+                    got6 = it.payload
+                }
+            }
+            if (i < s0Pkts.size) {
+                reassembler.feed(s0Pkts[i])?.let {
+                    assertEquals(MagicBandDirectProtocol.AMA_STREAM_CONTROL, it.streamId)
+                    got0 = it.payload
+                }
+            }
+        }
+        assertArrayEquals(centralResp, got0)
+        assertArrayEquals(discover, got6)
     }
 }

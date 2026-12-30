@@ -110,6 +110,14 @@ enum VFDSettingsScreen: VFDScreen {
                 ctx.redraw()
             }
         })
+        let multiOn: Bool = ctx.settings.multiViewEnabled
+        y = VFDW.toggle(fb, L, c, y, w, "MULTI-VIEW (LANDSCAPE)", multiOn, name: "toggle:MULTI-VIEW",
+                        labelColor: multiOn ? VFDInk.highlight : VFDInk.dim, action: {
+                            ctx.settings.multiViewEnabled = !ctx.settings.multiViewEnabled
+                            ctx.redraw()
+                        })
+        y = VFDW.textBlock(fb, L, c, y, w, "SPLIT SCREEN IN LANDSCAPE ONLY ON UNFOLDED DUO; PORTRAIT FOCUSES ON ONE SCREEN.",
+                           color: VFDInk.dim)
         return VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, IN THE BAND PREVIEW STYLE BELOW. SMOOTH: THE STANDARD THEME'S SMOOTH BAND, HERE OVER THE LAB'S BAND FACES (FACES IN LISTS STAY DOT MATRIX).",
                               color: VFDInk.dim)
     }

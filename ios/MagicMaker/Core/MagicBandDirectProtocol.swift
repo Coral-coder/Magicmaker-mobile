@@ -20,17 +20,31 @@ enum MagicBandDirectProtocol {
 
     // MARK: - Namespaces & Directives
 
+    static let nsDiscovery: String = "Alexa.Discovery"
     static let nsInPark: String = "Custom.DisneyMagicBand.InPark"
     static let nsAsset: String = "Custom.DisneyMagicBand.Asset"
     static let nsAnimation: String = "Custom.DisneyMagicBand.Animation"
 
+    static let dirDiscover: String = "Discover"
+    static let evtDiscoverResponse: String = "Discover.Response"
     static let dirSetPersonalizedColor: String = "SetPersonalizedColor"
     static let dirGetPersonalizedColor: String = "GetPersonalizedColor"
     static let dirCustomizeAsset: String = "CustomizeAsset"
     static let dirPlayCustomAnimation: String = "PlayCustomAnimation"
 
-    /// AMA BLE stream ID carrying Alexa Gadgets Directive/Event envelopes.
-    static let amaStreamGadget: UInt8 = 2
+    /// AMA BLE stream IDs verified against MagicBand+ 61.gbl firmware (`rx_decode` 0x36276 / `0x319bc`).
+    static let amaStreamControl: UInt8 = 0
+    static let amaStreamGadget: UInt8 = 6
+
+    /// AMA Stream 0 ControlEnvelope command IDs (`0x3755c` & `0x35270` in 61.gbl).
+    static let cmdGetDeviceInformation: Int = 20
+    static let cmdGetDeviceConfiguration: Int = 21
+    static let cmdGetDeviceFeatures: Int = 28
+    static let cmdGetCentralInformation: Int = 103
+
+    /// AMA CentralInformation.Platform enum (`0x0adc7d` in 61.gbl).
+    static let platformIOS: Int = 1
+    static let platformAndroid: Int = 2
 
     /// Primary light-up theme swirl slots in MagicBand+ asset storage (slots 3, 4, 5).
     static let defaultThemeSlots: [Int] = [3, 4, 5]
@@ -525,9 +539,159 @@ enum MagicBandDirectProtocol {
         return buildDirectiveEnvelope(namespace: nsAnimation, name: dirPlayCustomAnimation, innerProtobuf: inner, messageId: messageId)
     }
 
-    // MARK: - AMA Stream 2 BLE Transport Framing
+    static func buildDiscoverDirective(messageId: String = "mm-discover") -> Data {
+        var header = ProtoWriter()
+        header.writeStringField(1, nsDiscovery)
+        header.writeStringField(2, dirDiscover)
+        header.writeStringField(3, messageId)
+        header.writeStringField(5, "3")
 
-    static func frameAmaStream2(
+        var dir = ProtoWriter()
+        dir.writeBytesField(1, header.bytes)
+        dir.writeBytesField(3, Array("{}".utf8))
+        return Data(dir.bytes)
+    }
+
+    // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
+
+    struct AmaVersionInfo: Equatable {
+        let major: Int
+        let minor: Int
+        let packetSize: Int
+        let maxTransactionSize: Int
+    }
+
+    /// Parses the 20-byte AMA transport version packet (`FE 03 03 00 <pktSize:u16be> <maxTx:u16be> ...`).
+    static func parseAmaVersionPacket(_ packet: Data) -> AmaVersionInfo? {
+        let b: [UInt8] = [UInt8](packet)
+        guard b.count >= 8, b[0] == 0xFE, b[1] == 0x03 else { return nil }
+        let major: Int = Int(b[2])
+        let minor: Int = Int(b[3])
+        let pktSize: Int = (Int(b[4]) << 8) | Int(b[5])
+        let maxTx: Int = (Int(b[6]) << 8) | Int(b[7])
+        return AmaVersionInfo(major: major, minor: minor, packetSize: pktSize, maxTransactionSize: maxTx)
+    }
+
+    /// Builds a Stream 0 AMA ControlEnvelope command with an empty submessage payload at `payloadTag`.
+    static func buildControlCommand(_ command: Int, payloadTag: Int? = nil) -> Data {
+        var pb = ProtoWriter()
+        pb.writeVarintField(1, UInt32(command))
+        pb.writeBytesField(payloadTag ?? command, [])
+        return Data(pb.bytes)
+    }
+
+    static func buildGetDeviceInformationControl() -> Data {
+        return buildControlCommand(cmdGetDeviceInformation)
+    }
+
+    static func buildGetDeviceFeaturesControl() -> Data {
+        return buildControlCommand(cmdGetDeviceFeatures)
+    }
+
+    /// Builds the Stream 0 `ControlEnvelope` response to `GET_CENTRAL_INFORMATION` (103),
+    /// matching `0x34fc8` (`ama_gateway_platform_handler`) and nanopb `0x0adc7d`.
+    static func buildCentralInformationResponse(name: String = "MagicMaker", platform: Int = platformIOS) -> Data {
+        let safeName: String = String(name.prefix(31))
+        var central = ProtoWriter()
+        central.writeStringField(1, safeName)
+        central.writeVarintField(2, UInt32(platform))
+
+        var resp = ProtoWriter()
+        resp.writeVarintField(1, 0) // ErrorCode.SUCCESS
+        resp.writeBytesField(13, central.bytes)
+
+        var env = ProtoWriter()
+        env.writeVarintField(1, UInt32(cmdGetCentralInformation))
+        env.writeBytesField(9, resp.bytes)
+        return Data(env.bytes)
+    }
+
+    struct ControlMessage: Equatable {
+        let command: Int
+        let isResponse: Bool
+        let errorCode: Int
+        let deviceSerial: String
+        let deviceName: String
+    }
+
+    /// Parses an incoming Stream 0 `ControlEnvelope` (either a command from the band or a response).
+    static func parseControlEnvelope(_ data: Data) -> ControlMessage? {
+        var command: Int = -1
+        var responseBytes: [UInt8]? = nil
+        var r = ProtoReader([UInt8](data))
+        while r.hasMore {
+            guard let tag = r.readTag() else { break }
+            let field: Int = Int(tag >> 3)
+            let wire: Int = Int(tag & 7)
+            if field == 1 && wire == 0 {
+                guard let v = r.readVarint() else { break }
+                command = Int(v)
+            } else if field == 9 && wire == 2 {
+                guard let b = r.readBytes() else { break }
+                responseBytes = b
+            } else {
+                if !r.skip(wire) { break }
+            }
+        }
+        guard command >= 0 else { return nil }
+        guard let rb = responseBytes else {
+            return ControlMessage(command: command, isResponse: false, errorCode: 0, deviceSerial: "", deviceName: "")
+        }
+        var errorCode: Int = 0
+        var devInfoBytes: [UInt8]? = nil
+        var rr = ProtoReader(rb)
+        while rr.hasMore {
+            guard let tag = rr.readTag() else { break }
+            let field: Int = Int(tag >> 3)
+            let wire: Int = Int(tag & 7)
+            if field == 1 && wire == 0 {
+                guard let v = rr.readVarint() else { break }
+                errorCode = Int(v)
+            } else if field == 3 && wire == 2 {
+                guard let b = rr.readBytes() else { break }
+                devInfoBytes = b
+            } else {
+                if !rr.skip(wire) { break }
+            }
+        }
+        var serial: String = ""
+        var name: String = ""
+        if let db = devInfoBytes {
+            var dr = ProtoReader(db)
+            while dr.hasMore {
+                guard let tag = dr.readTag() else { break }
+                let field: Int = Int(tag >> 3)
+                let wire: Int = Int(tag & 7)
+                if wire == 2 {
+                    guard let b = dr.readBytes() else { break }
+                    let s: String = String(bytes: b, encoding: .utf8) ?? ""
+                    if field == 1 { serial = s }
+                    else if field == 2 { name = s }
+                } else {
+                    if !dr.skip(wire) { break }
+                }
+            }
+        }
+        return ControlMessage(command: command, isResponse: true, errorCode: errorCode, deviceSerial: serial, deviceName: name)
+    }
+
+    /// 6-byte AMA transport ACK/NACK packet matching `0x367a0` in 61.gbl.
+    static func buildAmaAck(streamId: UInt8, txnId: Int, success: Bool = true) -> Data {
+        let bytes: [UInt8] = [
+            ((streamId & 0x0F) << 4) | UInt8(txnId & 0x0F),
+            success ? 0x0E : 0x0C,
+            0x00,
+            0x02,
+            0x01,
+            success ? 0x00 : 0x01,
+        ]
+        return Data(bytes)
+    }
+
+    // MARK: - AMA BLE Transport Framing (verified against 61.gbl rx_decode & ama_serializer_process)
+
+    static func frameAmaPacket(
+        streamId: UInt8,
         payload: Data,
         txnId: Int,
         maxWriteBytes: Int = 20,
@@ -563,7 +727,7 @@ enum MagicBandDirectProtocol {
             let extFlag: UInt8 = useExt ? 0x01 : 0x00
             var pkt: [UInt8] = []
             pkt.reserveCapacity(baseHeaderSize + (useExt ? 2 : 1) + chunkLen)
-            pkt.append((amaStreamGadget << 4) | (tid & 0x0F))
+            pkt.append(((streamId & 0x0F) << 4) | (tid & 0x0F))
             pkt.append(((seq & 0x0F) << 4) | txnType | ackFlag | extFlag)
             if isFirst {
                 pkt.append(0x00)
@@ -587,7 +751,32 @@ enum MagicBandDirectProtocol {
         return out
     }
 
-    // MARK: - Incoming AMA Stream 2 Reassembler & Response Decoder
+    static func frameAmaGadget(
+        payload: Data,
+        txnId: Int,
+        maxWriteBytes: Int = 20,
+        requestAck: Bool = false
+    ) -> [Data] {
+        return frameAmaPacket(streamId: amaStreamGadget, payload: payload, txnId: txnId, maxWriteBytes: maxWriteBytes, requestAck: requestAck)
+    }
+
+    static func frameAmaControl(
+        payload: Data,
+        txnId: Int,
+        maxWriteBytes: Int = 20,
+        requestAck: Bool = false
+    ) -> [Data] {
+        return frameAmaPacket(streamId: amaStreamControl, payload: payload, txnId: txnId, maxWriteBytes: maxWriteBytes, requestAck: requestAck)
+    }
+
+    // MARK: - Incoming Multi-Stream AMA Reassembler & Response Decoder
+
+    struct AmaFrame: Equatable {
+        let streamId: UInt8
+        let txnId: Int
+        let ackRequested: Bool
+        let payload: Data
+    }
 
     struct IncomingEvent: Equatable {
         let namespace: String
@@ -596,40 +785,66 @@ enum MagicBandDirectProtocol {
     }
 
     final class AmaStreamReassembler {
-        private var activeTxn: Int = -1
-        private var expectedTotal: Int = 0
-        private var buf: [UInt8] = []
+        private final class StreamBuf {
+            var activeTxn: Int = -1
+            var expectedTotal: Int = 0
+            var ackRequested: Bool = false
+            var buf: [UInt8] = []
 
-        func reset() {
-            activeTxn = -1
-            expectedTotal = 0
-            buf = []
+            func reset() {
+                activeTxn = -1
+                expectedTotal = 0
+                ackRequested = false
+                buf = []
+            }
         }
 
-        func feed(_ packet: Data) -> Data? {
+        private var streams: [UInt8: StreamBuf] = [:]
+
+        func reset() {
+            streams.removeAll()
+        }
+
+        func feed(_ packet: Data) -> AmaFrame? {
             let bytes: [UInt8] = [UInt8](packet)
             guard bytes.count >= 3 else { return nil }
             let b0: UInt8 = bytes[0]
             let b1: UInt8 = bytes[1]
+            if b0 == 0xFE && b1 == 0x03 { return nil }
             let streamId: UInt8 = (b0 >> 4) & 0x0F
-            guard streamId == MagicBandDirectProtocol.amaStreamGadget else { return nil }
+            guard streamId == MagicBandDirectProtocol.amaStreamControl
+                || streamId == MagicBandDirectProtocol.amaStreamGadget
+                || streamId == 7 else { return nil }
             let txnId: Int = Int(b0 & 0x0F)
             let txnType: UInt8 = b1 & 0x0C
+            let ackReq: Bool = (b1 & 0x02) != 0
             let extLen: Bool = (b1 & 0x01) != 0
             if txnType == 0x0C { return nil }
+
+            let st: StreamBuf
+            if let existing = streams[streamId] {
+                st = existing
+            } else {
+                let created = StreamBuf()
+                streams[streamId] = created
+                st = created
+            }
 
             var pos: Int = 2
             if txnType == 0x00 {
                 guard bytes.count >= 5 else { return nil }
                 let total: Int = (Int(bytes[3]) << 8) | Int(bytes[4])
-                guard total > 0, total <= 8192 else { reset(); return nil }
-                activeTxn = txnId
-                expectedTotal = total
-                buf = []
-                buf.reserveCapacity(total)
+                guard total > 0, total <= 8192 else { st.reset(); return nil }
+                st.activeTxn = txnId
+                st.expectedTotal = total
+                st.ackRequested = ackReq
+                st.buf = []
+                st.buf.reserveCapacity(total)
                 pos = 5
-            } else if txnId != activeTxn || expectedTotal <= 0 {
+            } else if txnId != st.activeTxn || st.expectedTotal <= 0 {
                 return nil
+            } else if ackReq {
+                st.ackRequested = true
             }
 
             let chunkLen: Int
@@ -643,13 +858,18 @@ enum MagicBandDirectProtocol {
                 pos += 1
             }
 
-            let avail: Int = min(chunkLen, min(bytes.count - pos, expectedTotal - buf.count))
+            let avail: Int = min(chunkLen, min(bytes.count - pos, st.expectedTotal - st.buf.count))
             if avail > 0 {
-                buf.append(contentsOf: bytes[pos..<(pos + avail)])
+                st.buf.append(contentsOf: bytes[pos..<(pos + avail)])
             }
-            if buf.count >= expectedTotal {
-                let complete = Data(buf)
-                reset()
+            if st.buf.count >= st.expectedTotal {
+                let complete = AmaFrame(
+                    streamId: streamId,
+                    txnId: st.activeTxn,
+                    ackRequested: st.ackRequested,
+                    payload: Data(st.buf)
+                )
+                st.reset()
                 return complete
             }
             return nil

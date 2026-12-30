@@ -60,16 +60,30 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     @Published private(set) var busy: Bool = false
 
     var isReady: Bool {
-        (phase == .ready || phase == .busy) && connectedId != nil && rxChar != nil
+        (phase == .ready || phase == .busy) && handshakeStage == .complete && connectedId != nil && rxChar != nil
     }
 
     var hasSavedBand: Bool {
         pairedId != nil
     }
 
+    private enum HandshakeStage: Equatable {
+        case none
+        case waitVersion
+        case waitDeviceFeatures
+        case waitDiscoverResponse
+        case waitCentralInfo
+        case sendingCentralInfo
+        case complete
+    }
+
     private struct QueuedOp {
         let label: String
-        let envelope: Data
+        let streamId: UInt8
+        let payload: Data
+        let rawPacket: Data?
+        let isHandshake: Bool
+        let completesHandshake: Bool
     }
 
     private var central: CBCentralManager?
@@ -81,11 +95,17 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     private var pendingConnectId: UUID? = nil
     private var scanTimer: Timer?
     private var writeTimer: Timer?
+    private var handshakeTimer: Timer?
+    private var handshakeStepTimer: Timer?
+    private var handshakeStage: HandshakeStage = .none
+    private var bandPacketSize: Int = 0
     private var nextTxnId: Int = 1
     private var nextMsgId: Int = 1
     private var opQueue: [QueuedOp] = []
     private var chunkQueue: [Data] = []
     private var currentOpLabel: String = ""
+    private var currentOpIsHandshake: Bool = false
+    private var currentOpCompletesHandshake: Bool = false
     private var writeInFlight: Bool = false
     private let reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
 
@@ -234,9 +254,18 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     private func clearLink() {
         writeTimer?.invalidate()
         writeTimer = nil
+        handshakeTimer?.invalidate()
+        handshakeTimer = nil
+        handshakeStepTimer?.invalidate()
+        handshakeStepTimer = nil
+        handshakeStage = .none
+        bandPacketSize = 0
         writeInFlight = false
         opQueue = []
         chunkQueue = []
+        currentOpLabel = ""
+        currentOpIsHandshake = false
+        currentOpCompletesHandshake = false
         reassembler.reset()
         peripheral?.delegate = nil
         peripheral = nil
@@ -335,14 +364,143 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         return upper.contains("MAGICBAND") || upper.hasPrefix("MGC_")
     }
 
+    // MARK: - AMA + AGT Handshake State Machine
+
+    private func beginHandshakeWatchdog() {
+        handshakeTimer?.invalidate()
+        handshakeTimer = Timer.scheduledTimer(withTimeInterval: 25.0, repeats: false) { [weak self] _ in
+            guard let self = self, self.handshakeStage != .complete, self.handshakeStage != .none else { return }
+            self.phase = .error
+            self.busy = false
+            self.statusText = "Pairing handshake timed out — hold band button until blue pulse and retry"
+            self.isError = true
+            if let p = self.peripheral {
+                self.central?.cancelPeripheralConnection(p)
+            }
+        }
+    }
+
+    private func startAmaControlHandshake() {
+        guard handshakeStage == .waitVersion else { return }
+        handshakeStepTimer?.invalidate()
+        handshakeStepTimer = nil
+        handshakeStage = .waitDeviceFeatures
+        phase = .connecting
+        statusText = "Handshake 1/3: Reading band info & features..."
+        isError = false
+        enqueueOp(
+            QueuedOp(
+                label: "Handshake 1/3: Device info",
+                streamId: MagicBandDirectProtocol.amaStreamControl,
+                payload: MagicBandDirectProtocol.buildGetDeviceInformationControl(),
+                rawPacket: nil,
+                isHandshake: true,
+                completesHandshake: false
+            )
+        )
+        enqueueOp(
+            QueuedOp(
+                label: "Handshake 1/3: Device features",
+                streamId: MagicBandDirectProtocol.amaStreamControl,
+                payload: MagicBandDirectProtocol.buildGetDeviceFeaturesControl(),
+                rawPacket: nil,
+                isHandshake: true,
+                completesHandshake: false
+            )
+        )
+    }
+
+    private func sendDiscoverHandshake() {
+        guard handshakeStage == .waitDeviceFeatures else { return }
+        handshakeStage = .waitDiscoverResponse
+        statusText = "Handshake 2/3: Discovering MagicBand+..."
+        isError = false
+        enqueueOp(
+            QueuedOp(
+                label: "Handshake 2/3: Discover",
+                streamId: MagicBandDirectProtocol.amaStreamGadget,
+                payload: MagicBandDirectProtocol.buildDiscoverDirective(messageId: nextId()),
+                rawPacket: nil,
+                isHandshake: true,
+                completesHandshake: false
+            )
+        )
+    }
+
+    private func sendCentralInfoReply() {
+        handshakeStepTimer?.invalidate()
+        handshakeStepTimer = nil
+        let finishing: Bool = (handshakeStage != .complete)
+        if finishing {
+            handshakeStage = .sendingCentralInfo
+            statusText = "Handshake 3/3: Confirming iPhone platform..."
+            isError = false
+        }
+        enqueueOp(
+            QueuedOp(
+                label: "Handshake 3/3: Platform info",
+                streamId: MagicBandDirectProtocol.amaStreamControl,
+                payload: MagicBandDirectProtocol.buildCentralInformationResponse(
+                    name: "MagicMaker",
+                    platform: MagicBandDirectProtocol.platformIOS
+                ),
+                rawPacket: nil,
+                isHandshake: finishing,
+                completesHandshake: finishing
+            )
+        )
+    }
+
+    private func completeHandshake() {
+        guard let p = peripheral else { return }
+        handshakeTimer?.invalidate()
+        handshakeTimer = nil
+        handshakeStepTimer?.invalidate()
+        handshakeStepTimer = nil
+        handshakeStage = .complete
+        let name: String = (p.name?.isEmpty == false) ? (p.name ?? "MagicBand+") : (connectedName.isEmpty ? "MagicBand+" : connectedName)
+        connectedId = p.identifier
+        connectedName = name
+        savePaired(id: p.identifier, name: name)
+        phase = .ready
+        busy = false
+        statusText = "Paired & connected to \(name)"
+        isError = false
+        readPersonalizedColor()
+    }
+
     private func enqueueDirective(label: String, envelope: Data) {
         guard isReady, peripheral != nil, rxChar != nil else {
             statusText = "Connect a MagicBand+ in Settings first"
             isError = true
             return
         }
-        opQueue.append(QueuedOp(label: label, envelope: envelope))
+        enqueueOp(
+            QueuedOp(
+                label: label,
+                streamId: MagicBandDirectProtocol.amaStreamGadget,
+                payload: envelope,
+                rawPacket: nil,
+                isHandshake: false,
+                completesHandshake: false
+            )
+        )
+    }
+
+    private func enqueueOp(_ op: QueuedOp, front: Bool = false) {
+        if front {
+            opQueue.insert(op, at: 0)
+        } else {
+            opQueue.append(op)
+        }
         pumpQueue()
+    }
+
+    private func effectiveWriteType(for rx: CBCharacteristic) -> CBCharacteristicWriteType {
+        if rx.properties.contains(.write) {
+            return .withResponse
+        }
+        return .withoutResponse
     }
 
     private func pumpQueue() {
@@ -350,46 +508,76 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         if writeInFlight { return }
 
         if chunkQueue.isEmpty {
+            if currentOpCompletesHandshake {
+                currentOpCompletesHandshake = false
+                currentOpIsHandshake = false
+                completeHandshake()
+                return
+            }
             if opQueue.isEmpty {
-                phase = .ready
-                busy = false
-                if !currentOpLabel.isEmpty {
-                    statusText = "Done: \(currentOpLabel)"
+                if handshakeStage == .complete {
+                    phase = .ready
+                    busy = false
+                    if !currentOpLabel.isEmpty && !currentOpIsHandshake {
+                        statusText = "Done: \(currentOpLabel)"
+                    }
+                    isError = false
                 }
-                isError = false
                 return
             }
             let nextOp: QueuedOp = opQueue.removeFirst()
             currentOpLabel = nextOp.label
-            let tid: Int = nextTxnId
-            nextTxnId = nextTxnId >= 15 ? 1 : (nextTxnId + 1)
-            let maxLen: Int = max(20, min(244, p.maximumWriteValueLength(for: .withResponse)))
-            chunkQueue = MagicBandDirectProtocol.frameAmaStream2(
-                payload: nextOp.envelope,
-                txnId: tid,
-                maxWriteBytes: maxLen,
-                requestAck: false
-            )
-            phase = .busy
-            busy = true
-            statusText = "\(nextOp.label)..."
-            isError = false
+            currentOpIsHandshake = nextOp.isHandshake
+            currentOpCompletesHandshake = nextOp.completesHandshake
+            if let raw = nextOp.rawPacket {
+                chunkQueue = [raw]
+            } else {
+                let tid: Int = nextTxnId
+                nextTxnId = nextTxnId >= 15 ? 1 : (nextTxnId + 1)
+                let writeType: CBCharacteristicWriteType = effectiveWriteType(for: rx)
+                let localMax: Int = max(20, min(244, p.maximumWriteValueLength(for: writeType)))
+                let maxLen: Int = bandPacketSize >= 20 ? min(localMax, bandPacketSize) : localMax
+                chunkQueue = MagicBandDirectProtocol.frameAmaPacket(
+                    streamId: nextOp.streamId,
+                    payload: nextOp.payload,
+                    txnId: tid,
+                    maxWriteBytes: maxLen,
+                    requestAck: false
+                )
+            }
+            if !nextOp.isHandshake {
+                phase = .busy
+                busy = true
+                statusText = "\(nextOp.label)..."
+                isError = false
+            }
         }
 
         let chunk: Data = chunkQueue.removeFirst()
+        let writeType: CBCharacteristicWriteType = effectiveWriteType(for: rx)
         writeInFlight = true
         writeTimer?.invalidate()
-        writeTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
-            guard let self = self, self.writeInFlight else { return }
-            self.writeInFlight = false
-            self.chunkQueue = []
-            self.opQueue = []
-            self.phase = self.rxChar != nil ? .ready : .error
-            self.busy = false
-            self.statusText = "Band did not confirm write — keep band awake and retry"
-            self.isError = true
+        if writeType == .withResponse {
+            writeTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+                guard let self = self, self.writeInFlight else { return }
+                self.writeInFlight = false
+                self.chunkQueue = []
+                self.opQueue = []
+                self.currentOpCompletesHandshake = false
+                self.phase = self.isReady ? .ready : .error
+                self.busy = false
+                self.statusText = "Band did not confirm write — keep band awake and retry"
+                self.isError = true
+            }
+            p.writeValue(chunk, for: rx, type: .withResponse)
+        } else {
+            p.writeValue(chunk, for: rx, type: .withoutResponse)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                guard let self = self else { return }
+                self.writeInFlight = false
+                self.pumpQueue()
+            }
         }
-        p.writeValue(chunk, for: rx, type: .withResponse)
     }
 
     private func savePaired(id: UUID, name: String) {
@@ -449,10 +637,15 @@ extension MagicBandDirectClient: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        let hadError: Bool = error != nil
+        let wasHandshaking: Bool = handshakeStage != .none && handshakeStage != .complete
+        let hadError: Bool = error != nil || wasHandshaking
         clearLink()
-        phase = .idle
-        statusText = hadError ? "Band disconnected — tap Reconnect" : "Disconnected"
+        phase = wasHandshaking ? .error : .idle
+        if wasHandshaking {
+            statusText = "Band disconnected during handshake — hold band button until blue pulse and retry"
+        } else {
+            statusText = hadError ? "Band disconnected — tap Reconnect" : "Disconnected"
+        }
         isError = hadError
     }
 }
@@ -492,27 +685,30 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
             isError = true
             return
         }
-        // Enabling notifications on the encrypted TX characteristic triggers iOS Bluetooth pairing.
+        // Enabling notifications on the encrypted TX characteristic triggers iOS Bluetooth pairing
+        // and causes the band to send its 20-byte AMA Version packet (FE 03 03 00 ...).
+        handshakeStage = .waitVersion
         statusText = "Accept Bluetooth pairing prompt if shown..."
         peripheral.setNotifyValue(true, for: tx)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         if let err = error {
+            handshakeStage = .none
             phase = .error
             statusText = "Pairing required: \(err.localizedDescription)"
             isError = true
             return
         }
-        let name: String = (peripheral.name?.isEmpty == false) ? (peripheral.name ?? "MagicBand+") : (connectedName.isEmpty ? "MagicBand+" : connectedName)
-        connectedId = peripheral.identifier
-        connectedName = name
-        savePaired(id: peripheral.identifier, name: name)
-        phase = .ready
-        busy = false
-        statusText = "Connected to \(name)"
-        isError = false
-        readPersonalizedColor()
+        beginHandshakeWatchdog()
+        if handshakeStage == .waitVersion {
+            statusText = "Waiting for MagicBand+ AMA handshake..."
+            isError = false
+            handshakeStepTimer?.invalidate()
+            handshakeStepTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+                self?.startAmaControlHandshake()
+            }
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -522,7 +718,8 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
         if let err = error {
             chunkQueue = []
             opQueue = []
-            phase = .ready
+            currentOpCompletesHandshake = false
+            phase = isReady ? .ready : .error
             busy = false
             statusText = "Write failed: \(err.localizedDescription)"
             isError = true
@@ -533,15 +730,72 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard error == nil, let data = characteristic.value else { return }
-        guard let complete = reassembler.feed(data) else { return }
-        guard let evt = MagicBandDirectProtocol.parseEnvelope(complete) else { return }
-        if evt.name == "PersonalizedColorStatus" {
-            if let colors = MagicBandDirectProtocol.parsePersonalizedColorStatus(evt.innerProtobuf) {
-                bandColors = colors
+
+        // 1. Check for the 20-byte AMA Transport Version Packet (FE 03 03 00 <pktSize> <maxTx> ...).
+        if let ver = MagicBandDirectProtocol.parseAmaVersionPacket(data) {
+            if ver.packetSize >= 20 {
+                bandPacketSize = max(20, min(244, ver.packetSize))
             }
-        } else if evt.name == "Ack" {
-            statusText = "Band confirmed: \(currentOpLabel)"
-            isError = false
+            if handshakeStage == .waitVersion {
+                startAmaControlHandshake()
+            }
+            return
+        }
+
+        // 2. Feed multi-stream AMA reassembler (Stream 0 Control & Stream 6 Alexa Gadgets).
+        guard let frame = reassembler.feed(data) else { return }
+        if frame.ackRequested {
+            let ack: Data = MagicBandDirectProtocol.buildAmaAck(streamId: frame.streamId, txnId: frame.txnId, success: true)
+            enqueueOp(
+                QueuedOp(
+                    label: "AMA ACK",
+                    streamId: frame.streamId,
+                    payload: Data(),
+                    rawPacket: ack,
+                    isHandshake: true,
+                    completesHandshake: false
+                ),
+                front: true
+            )
+        }
+
+        if frame.streamId == MagicBandDirectProtocol.amaStreamControl {
+            guard let ctrl = MagicBandDirectProtocol.parseControlEnvelope(frame.payload) else { return }
+            if ctrl.isResponse {
+                if ctrl.command == MagicBandDirectProtocol.cmdGetDeviceInformation && !ctrl.deviceName.isEmpty {
+                    connectedName = ctrl.deviceName
+                } else if ctrl.command == MagicBandDirectProtocol.cmdGetDeviceFeatures {
+                    sendDiscoverHandshake()
+                }
+            } else if ctrl.command == MagicBandDirectProtocol.cmdGetCentralInformation {
+                sendCentralInfoReply()
+            }
+            return
+        }
+
+        if frame.streamId == MagicBandDirectProtocol.amaStreamGadget {
+            guard let evt = MagicBandDirectProtocol.parseEnvelope(frame.payload) else { return }
+            if evt.name == MagicBandDirectProtocol.evtDiscoverResponse {
+                if handshakeStage == .waitDiscoverResponse {
+                    handshakeStage = .waitCentralInfo
+                    statusText = "Handshake 3/3: Confirming link..."
+                    isError = false
+                    handshakeStepTimer?.invalidate()
+                    handshakeStepTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+                        guard let self = self, self.handshakeStage == .waitCentralInfo else { return }
+                        self.completeHandshake()
+                    }
+                }
+            } else if evt.name == "PersonalizedColorStatus" {
+                if let colors = MagicBandDirectProtocol.parsePersonalizedColorStatus(evt.innerProtobuf) {
+                    bandColors = colors
+                }
+            } else if evt.name == "Ack" {
+                if handshakeStage == .complete {
+                    statusText = "Band confirmed: \(currentOpLabel)"
+                    isError = false
+                }
+            }
         }
     }
 }

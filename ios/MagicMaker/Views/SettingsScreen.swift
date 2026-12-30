@@ -544,6 +544,8 @@ private struct SettingsAppearanceSection: View {
         }
     }
 
+    @State private var skinPickerOpen: Bool = false
+
     private var themePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("THEME", selection: $settings.theme) {
@@ -555,23 +557,71 @@ private struct SettingsAppearanceSection: View {
             if settings.theme == .standard {
                 skinPicker
             }
+            standardLookRow(
+                settings.multiViewEnabled ? "MULTI-VIEW (LANDSCAPE SPLIT): ON" : "MULTI-VIEW (LANDSCAPE SPLIT): OFF",
+                isOn: $settings.multiViewEnabled,
+                accessibility: "Multi-view split screen in landscape"
+            )
+            Text("Unfolded Duo shows split screen in landscape only; portrait focuses on one screen. Turn off to always use single-screen view.")
+                .font(MMTheme.techLabel(9))
+                .foregroundStyle(MMTheme.textDim)
         }
     }
 
-    /// STORY THEME: the colours and shapes of the standard screens.
+    /// STORY THEME: attached dropdown selector for the standard screen palette.
     private var skinPicker: some View {
         HStack(spacing: 6) {
             Text("STORY THEME")
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
             Spacer()
-            Picker("STORY THEME", selection: $settings.skin) {
-                ForEach(MMSkin.allCases) { (skin: MMSkin) in
-                    Text(skin.label).tag(skin)
+            Button {
+                skinPickerOpen.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(settings.skin.label)
+                        .font(MMTheme.techLabel())
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
                 }
+                .foregroundStyle(MMTheme.cyan)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(MMTheme.navy)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 1))
             }
-            .pickerStyle(.menu)
-            .tint(MMTheme.cyan)
+            .buttonStyle(.plain)
+            .popover(isPresented: $skinPickerOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(MMSkin.allCases) { (skin: MMSkin) in
+                        Button {
+                            settings.skin = skin
+                            skinPickerOpen = false
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(skin.label)
+                                    .font(MMTheme.techLabel())
+                                    .foregroundStyle(skin == settings.skin ? MMTheme.cyan : MMTheme.textPrimary)
+                                Spacer(minLength: 0)
+                                if skin == settings.skin {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(MMTheme.cyan)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(6)
+                .frame(width: 190)
+                .background(MMTheme.panel)
+                .presentationCompactAdaptation(.popover)
+            }
         }
     }
 

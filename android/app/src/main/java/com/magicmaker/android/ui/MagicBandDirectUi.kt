@@ -1,5 +1,6 @@
 package com.magicmaker.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,9 +21,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,7 +53,60 @@ import com.magicmaker.android.core.Animagictotl
 import com.magicmaker.android.core.AnimagictotlFrame
 import com.magicmaker.android.core.MagicBandDirectProtocol
 import com.magicmaker.android.core.RGB8
+import com.magicmaker.android.ui.vfd.VFDInk
+import com.magicmaker.android.ui.vfd.VFDSettings
 import kotlinx.coroutines.delay
+
+private data class DirectUiPalette(
+    val isVfd: Boolean,
+    val bg: Color,
+    val panel: Color,
+    val accent: Color,
+    val accentDim: Color,
+    val text: Color,
+    val dim: Color,
+    val line: Color,
+    val error: Color,
+    val radius: Dp,
+)
+
+@Composable
+private fun rememberDirectUiPalette(): DirectUiPalette {
+    val ctx = LocalContext.current
+    val vfd = remember(ctx) { VFDSettings.shared(ctx) }
+    val isVfd: Boolean = vfd.isVFD
+    if (!isVfd) {
+        return DirectUiPalette(
+            isVfd = false,
+            bg = AppColors.Navy,
+            panel = AppColors.Panel,
+            accent = AppColors.Cyan,
+            accentDim = AppColors.CyanDim,
+            text = AppColors.TextPrimary,
+            dim = AppColors.TextDim,
+            line = AppColors.PanelLine,
+            error = Color(0xFFFF6655),
+            radius = AppColors.Radius,
+        )
+    }
+    val pal = vfd.palette
+    val hi = Color(pal[VFDInk.highlight].argb)
+    val dim = Color(pal[VFDInk.dim].argb)
+    val txt = Color(pal[VFDInk.text].argb)
+    val alarm = Color(pal[VFDInk.alarm].argb)
+    return DirectUiPalette(
+        isVfd = true,
+        bg = Color.Black,
+        panel = Color(0xFF080808),
+        accent = hi,
+        accentDim = dim,
+        text = txt,
+        dim = dim,
+        line = dim,
+        error = alarm,
+        radius = 0.dp,
+    )
+}
 
 /**
  * Setup / Settings section for pairing and connecting directly to a retail MagicBand+ over BLE GATT
@@ -59,48 +116,53 @@ import kotlinx.coroutines.delay
 fun MagicBandPairingSection() {
     val ctx = LocalContext.current
     val st by MagicBandDirectClient.state.collectAsState()
+    val ui = rememberDirectUiPalette()
 
     LaunchedEffect(Unit) {
         MagicBandDirectClient.init(ctx)
     }
 
-    val shape = RoundedCornerShape(AppColors.Radius)
+    val shape = RoundedCornerShape(ui.radius)
+    val primaryBtnColors = ButtonDefaults.buttonColors(containerColor = ui.accent, contentColor = ui.bg)
+    val outlineBtnColors = ButtonDefaults.outlinedButtonColors(contentColor = ui.accent)
+    val outlineBorder = BorderStroke(1.dp, ui.accent.copy(alpha = 0.75f))
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("MAGICBAND+ DIRECT PAIR", style = techHeader())
+        Text("MAGICBAND+ DIRECT PAIR", style = techHeader(), color = ui.accent)
         Text(
             "Pair directly with your MagicBand+ over Bluetooth (0xFE03) to unlock and set any color palette or custom LED sequence as the band's default.",
             style = techLabel(),
-            color = AppColors.TextDim,
+            color = ui.dim,
         )
 
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(AppColors.Panel)
-                .border(1.dp, if (st.isReady) AppColors.Cyan else AppColors.PanelLine, shape)
+                .background(ui.panel)
+                .border(1.dp, if (st.isReady) ui.accent else ui.line, shape)
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("STATUS", style = techLabel(), color = AppColors.TextDim, modifier = Modifier.weight(1f))
+                Text("STATUS", style = techLabel(), color = ui.dim, modifier = Modifier.weight(1f))
                 Text(
                     st.phase.label,
                     style = techLabel(),
                     color = when {
-                        st.isReady -> AppColors.Cyan
-                        st.isError -> Color(0xFFFF6655)
-                        else -> AppColors.TextPrimary
+                        st.isReady -> ui.accent
+                        st.isError -> ui.error
+                        else -> ui.text
                     },
                 )
             }
             if (st.pairedName.isNotEmpty() || st.connectedName.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("BAND", style = techLabel(), color = AppColors.TextDim, modifier = Modifier.weight(1f))
+                    Text("BAND", style = techLabel(), color = ui.dim, modifier = Modifier.weight(1f))
                     Text(
                         st.connectedName.ifEmpty { st.pairedName },
                         style = techLabel(),
-                        color = AppColors.TextPrimary,
+                        color = ui.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -112,14 +174,14 @@ fun MagicBandPairingSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("BAND COLORS", style = techLabel(), color = AppColors.TextDim, modifier = Modifier.weight(1f))
+                    Text("BAND COLORS", style = techLabel(), color = ui.dim, modifier = Modifier.weight(1f))
                     colors.forEach { rgb ->
                         Box(
                             Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
                                 .background(rgb.toComposeColor())
-                                .border(0.5.dp, AppColors.PanelLine, CircleShape),
+                                .border(0.5.dp, ui.line, CircleShape),
                         )
                     }
                 }
@@ -128,7 +190,7 @@ fun MagicBandPairingSection() {
                 Text(
                     st.statusText,
                     style = techLabel(),
-                    color = if (st.isError) Color(0xFFFF6655) else AppColors.CyanDim,
+                    color = if (st.isError) ui.error else ui.accentDim,
                 )
             }
 
@@ -136,24 +198,35 @@ fun MagicBandPairingSection() {
                 if (st.phase == MagicBandDirectClient.Phase.SCANNING) {
                     OutlinedButton(
                         onClick = { MagicBandDirectClient.stopScan() },
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
                         modifier = Modifier.weight(1f),
-                    ) { Text("STOP SCAN", style = techLabel()) }
+                    ) { Text("STOP SCAN", style = techLabel(), color = ui.accent) }
                 } else {
                     Button(
                         onClick = { MagicBandDirectClient.startScan(ctx) },
+                        shape = shape,
+                        colors = primaryBtnColors,
                         modifier = Modifier.weight(1f),
-                    ) { Text("SCAN & PAIR", style = techLabel()) }
+                    ) { Text("SCAN & PAIR", style = techLabel(), color = ui.bg) }
                 }
                 if (st.isReady) {
                     OutlinedButton(
                         onClick = { MagicBandDirectClient.disconnect() },
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
                         modifier = Modifier.weight(1f),
-                    ) { Text("DISCONNECT", style = techLabel()) }
+                    ) { Text("DISCONNECT", style = techLabel(), color = ui.accent) }
                 } else if (st.hasSavedBand) {
                     OutlinedButton(
                         onClick = { MagicBandDirectClient.reconnectSaved(ctx) },
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
                         modifier = Modifier.weight(1f),
-                    ) { Text("RECONNECT", style = techLabel()) }
+                    ) { Text("RECONNECT", style = techLabel(), color = ui.accent) }
                 }
             }
 
@@ -168,50 +241,59 @@ fun MagicBandPairingSection() {
                             MagicBandDirectClient.previewSequence(testFrames, loopCount = 1, label = "Test Blink")
                         },
                         enabled = !st.busy,
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
                         modifier = Modifier.weight(1f),
-                    ) { Text("TEST BLINK", style = techLabel()) }
+                    ) { Text("TEST BLINK", style = techLabel(), color = ui.accent) }
                     OutlinedButton(
                         onClick = { MagicBandDirectClient.readPersonalizedColor() },
                         enabled = !st.busy,
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
                         modifier = Modifier.weight(1f),
-                    ) { Text("READ COLORS", style = techLabel()) }
+                    ) { Text("READ COLORS", style = techLabel(), color = ui.accent) }
                 }
             }
 
             if (st.hasSavedBand) {
                 OutlinedButton(
                     onClick = { MagicBandDirectClient.forgetPaired(ctx) },
+                    shape = shape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ui.dim),
+                    border = BorderStroke(1.dp, ui.line),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("FORGET PAIRED BAND", style = techLabel(), color = AppColors.TextDim) }
+                ) { Text("FORGET PAIRED BAND", style = techLabel(), color = ui.dim) }
             }
         }
 
         if (st.discovered.isNotEmpty()) {
-            Text("NEARBY / BONDED BANDS (TAP TO PAIR)", style = techLabel(), color = AppColors.CyanDim)
+            Text("NEARBY / BONDED BANDS (TAP TO PAIR)", style = techLabel(), color = ui.accentDim)
             st.discovered.forEach { band ->
                 val active: Boolean = band.address == st.connectedAddress && st.isReady
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(shape)
-                        .background(if (active) AppColors.Cyan.copy(alpha = 0.14f) else AppColors.Panel)
-                        .border(0.5.dp, if (active) AppColors.Cyan else AppColors.PanelLine, shape)
+                        .background(if (active) ui.accent.copy(alpha = 0.14f) else ui.panel)
+                        .border(0.5.dp, if (active) ui.accent else ui.line, shape)
                         .clickable { MagicBandDirectClient.connect(ctx, band.address, band.name) }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(band.name, style = techLabel(), color = AppColors.TextPrimary)
+                        Text(band.name, style = techLabel(), color = ui.text)
                         Text(
                             band.address + (if (band.bonded) " · BONDED" else "") + (if (band.rssi != 0) " · ${band.rssi} dBm" else ""),
                             style = techLabel(),
-                            color = AppColors.TextDim,
+                            color = ui.dim,
                         )
                     }
                     Text(
                         if (active) "LINKED" else "PAIR",
                         style = techLabel(),
-                        color = AppColors.Cyan,
+                        color = ui.accent,
                     )
                 }
             }
@@ -220,7 +302,7 @@ fun MagicBandPairingSection() {
         Text(
             "Tip: Hold the button on the back of your MagicBand+ until it pulses blue before pairing for the first time.",
             style = techLabel(),
-            color = AppColors.TextDim,
+            color = ui.dim,
         )
     }
 }
@@ -229,13 +311,20 @@ fun MagicBandPairingSection() {
 @Composable
 fun MagicBandPairingSheet(onDismiss: () -> Unit) {
     val scroll = rememberScrollState()
-    Surface(Modifier.fillMaxSize(), color = AppColors.Navy) {
+    val ui = rememberDirectUiPalette()
+    val shape = RoundedCornerShape(ui.radius)
+    Surface(Modifier.fillMaxSize(), color = ui.bg) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("MAGICBAND+ PAIRING", style = techHeader(), modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = onDismiss) { Text("DONE", style = techLabel()) }
+                Text("MAGICBAND+ PAIRING", style = techHeader(), color = ui.accent, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = shape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ui.accent),
+                    border = BorderStroke(1.dp, ui.accent),
+                ) { Text("DONE", style = techLabel(), color = ui.accent) }
             }
-            HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+            HorizontalDivider(color = ui.line, thickness = 0.5.dp)
             Column(Modifier.weight(1f).verticalScroll(scroll)) {
                 MagicBandPairingSection()
             }
@@ -360,20 +449,30 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
     }
     val encodedBytes: Int = remember(frames) { Animagictotl.encode(frames).size }
     val scroll = rememberScrollState()
-    val shape = RoundedCornerShape(AppColors.Radius)
+    val ui = rememberDirectUiPalette()
+    val shape = RoundedCornerShape(ui.radius)
+    val primaryBtnColors = ButtonDefaults.buttonColors(containerColor = ui.accent, contentColor = ui.bg)
+    val outlineBtnColors = ButtonDefaults.outlinedButtonColors(contentColor = ui.accent)
+    val outlineBorder = BorderStroke(1.dp, ui.accent.copy(alpha = 0.75f))
+    val sliderColors = SliderDefaults.colors(thumbColor = ui.accent, activeTrackColor = ui.accent, inactiveTrackColor = ui.dim.copy(alpha = 0.35f))
 
-    Surface(Modifier.fillMaxSize(), color = AppColors.Navy) {
+    Surface(Modifier.fillMaxSize(), color = ui.bg) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("BAND PALETTE & SEQUENCE STUDIO", style = techHeader())
+                    Text("BAND PALETTE & SEQUENCE STUDIO", style = techHeader(), color = ui.accent)
                     Text(
                         if (st.isReady) "CONNECTED: ${st.connectedName}" else "NOT CONNECTED — PAIR IN SETTINGS",
                         style = techLabel(),
-                        color = if (st.isReady) AppColors.Cyan else AppColors.TextDim,
+                        color = if (st.isReady) ui.accent else ui.dim,
                     )
                 }
-                OutlinedButton(onClick = onDismiss) { Text("DONE", style = techLabel()) }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = shape,
+                    colors = outlineBtnColors,
+                    border = outlineBorder,
+                ) { Text("DONE", style = techLabel(), color = ui.accent) }
             }
 
             // Live 5-LED animated preview of the generated animagictotl sequence
@@ -381,17 +480,17 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(AppColors.Panel)
-                    .border(1.dp, AppColors.PanelLine, shape)
+                    .background(ui.panel)
+                    .border(1.dp, ui.line, shape)
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 AnimagictotlPreviewFace(frames = frames, modifier = Modifier.size(76.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(activePalette.name.uppercase(), style = techHeader())
-                    Text("${style.label} · ${frames.size} FRAMES · $encodedBytes / ${Animagictotl.MAX_CUSTOM_ASSET_BYTES} B", style = techLabel(), color = AppColors.CyanDim)
-                    Text(style.note, style = techLabel(), color = AppColors.TextDim)
+                    Text(activePalette.name.uppercase(), style = techHeader(), color = ui.accent)
+                    Text("${style.label} · ${frames.size} FRAMES · $encodedBytes / ${Animagictotl.MAX_CUSTOM_ASSET_BYTES} B", style = techLabel(), color = ui.accentDim)
+                    Text(style.note, style = techLabel(), color = ui.dim)
                 }
             }
 
@@ -407,8 +506,11 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                         }
                     },
                     enabled = !st.busy,
+                    shape = shape,
+                    colors = outlineBtnColors,
+                    border = outlineBorder,
                     modifier = Modifier.weight(1f),
-                ) { Text("PREVIEW BAND", style = techLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text("PREVIEW BAND", style = techLabel(), color = ui.accent, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 OutlinedButton(
                     onClick = {
                         if (!st.isReady) {
@@ -419,8 +521,11 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                         }
                     },
                     enabled = !st.busy,
+                    shape = shape,
+                    colors = outlineBtnColors,
+                    border = outlineBorder,
                     modifier = Modifier.weight(1f),
-                ) { Text("SET PALETTE", style = techLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text("SET PALETTE", style = techLabel(), color = ui.accent, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Button(
                     onClick = {
                         if (!st.isReady) {
@@ -431,23 +536,28 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                         }
                     },
                     enabled = !st.busy,
+                    shape = shape,
+                    colors = primaryBtnColors,
                     modifier = Modifier.weight(1f),
-                ) { Text("SET DEFAULT", style = techLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text("SET DEFAULT", style = techLabel(), color = ui.bg, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
 
             if (!st.isReady && st.hasSavedBand) {
                 OutlinedButton(
                     onClick = { MagicBandDirectClient.reconnectSaved(ctx) },
+                    shape = shape,
+                    colors = outlineBtnColors,
+                    border = outlineBorder,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("RECONNECT TO ${st.pairedName.uppercase()}", style = techLabel()) }
+                ) { Text("RECONNECT TO ${st.pairedName.uppercase()}", style = techLabel(), color = ui.accent) }
             }
 
             val feedback: String = st.statusText.ifEmpty { localNote.orEmpty() }
             if (feedback.isNotEmpty()) {
-                Text(feedback, style = techLabel(), color = if (st.isError) Color(0xFFFF6655) else AppColors.Cyan)
+                Text(feedback, style = techLabel(), color = if (st.isError) ui.error else ui.accent)
             }
 
-            HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+            HorizontalDivider(color = ui.line, thickness = 0.5.dp)
 
             Column(
                 Modifier.weight(1f).verticalScroll(scroll),
@@ -455,9 +565,14 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
             ) {
                 // 1. Unlocked color palettes + Custom RGB toggle
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("COLOR PALETTES (ALL UNLOCKED)", style = techHeader(), modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { useCustom = !useCustom }) {
-                        Text(if (useCustom) "PRESETS" else "CUSTOM RGB", style = techLabel())
+                    Text("COLOR PALETTES (ALL UNLOCKED)", style = techHeader(), color = ui.accent, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { useCustom = !useCustom },
+                        shape = shape,
+                        colors = outlineBtnColors,
+                        border = outlineBorder,
+                    ) {
+                        Text(if (useCustom) "PRESETS" else "CUSTOM RGB", style = techLabel(), color = ui.accent)
                     }
                 }
 
@@ -467,6 +582,7 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                         c2 = customC2,
                         c3 = customC3,
                         selectedSlot = editingSlot,
+                        ui = ui,
                         onSelectSlot = { editingSlot = it },
                         onUpdate = { idx, rgb ->
                             when (idx) {
@@ -485,8 +601,8 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                                     Modifier
                                         .weight(1f)
                                         .clip(shape)
-                                        .background(if (picked) AppColors.Cyan.copy(alpha = 0.16f) else AppColors.Panel)
-                                        .border(if (picked) 1.dp else 0.5.dp, if (picked) AppColors.Cyan else AppColors.PanelLine, shape)
+                                        .background(if (picked) ui.accent.copy(alpha = 0.16f) else ui.panel)
+                                        .border(if (picked) 1.dp else 0.5.dp, if (picked) ui.accent else ui.line, shape)
                                         .clickable {
                                             useCustom = false
                                             selectedPaletteId = pal.id
@@ -505,7 +621,7 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                                     Text(
                                         pal.name,
                                         style = techLabel(),
-                                        color = if (picked) AppColors.Cyan else AppColors.TextPrimary,
+                                        color = if (picked) ui.accent else ui.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -517,7 +633,7 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                 }
 
                 // 2. Sequence Style
-                Text("SEQUENCE GENERATOR", style = techHeader())
+                Text("SEQUENCE GENERATOR", style = techHeader(), color = ui.accent)
                 MagicBandDirectProtocol.SequenceStyle.entries.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.forEach { stOpt ->
@@ -527,12 +643,12 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                                     .weight(1f)
                                     .height(30.dp)
                                     .clip(shape)
-                                    .background(if (on) AppColors.Cyan.copy(alpha = 0.16f) else AppColors.Panel)
-                                    .border(0.5.dp, if (on) AppColors.Cyan else AppColors.PanelLine, shape)
+                                    .background(if (on) ui.accent.copy(alpha = 0.16f) else ui.panel)
+                                    .border(0.5.dp, if (on) ui.accent else ui.line, shape)
                                     .clickable { style = stOpt },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(stOpt.label, style = techLabel(), color = if (on) AppColors.Cyan else AppColors.TextDim, maxLines = 1)
+                                Text(stOpt.label, style = techLabel(), color = if (on) ui.accent else ui.dim, maxLines = 1)
                             }
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -542,18 +658,19 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                 // 3. Speed slider
                 if (style != MagicBandDirectProtocol.SequenceStyle.FROM_LAB) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("FRAME SPEED", style = techLabel(), color = AppColors.TextDim, modifier = Modifier.weight(1f))
-                        Text("${speedMs} ms/frame", style = techLabel(), color = AppColors.Cyan)
+                        Text("FRAME SPEED", style = techLabel(), color = ui.dim, modifier = Modifier.weight(1f))
+                        Text("${speedMs} ms/frame", style = techLabel(), color = ui.accent)
                     }
                     Slider(
                         value = speedMs.toFloat(),
                         onValueChange = { speedMs = (it / 10f).toInt() * 10 },
                         valueRange = 60f..350f,
+                        colors = sliderColors,
                     )
                 }
 
                 // 4. Target band asset slot
-                Text("DEFAULT BAND SLOT", style = techHeader())
+                Text("DEFAULT BAND SLOT", style = techHeader(), color = ui.accent)
                 MagicBandDirectProtocol.AssetTarget.entries.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.forEach { tOpt ->
@@ -563,18 +680,18 @@ fun BandPaletteStudioContent(labHex: String, onDismiss: () -> Unit) {
                                     .weight(1f)
                                     .height(30.dp)
                                     .clip(shape)
-                                    .background(if (on) AppColors.Cyan.copy(alpha = 0.16f) else AppColors.Panel)
-                                    .border(0.5.dp, if (on) AppColors.Cyan else AppColors.PanelLine, shape)
+                                    .background(if (on) ui.accent.copy(alpha = 0.16f) else ui.panel)
+                                    .border(0.5.dp, if (on) ui.accent else ui.line, shape)
                                     .clickable { target = tOpt },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(tOpt.label, style = techLabel(), color = if (on) AppColors.Cyan else AppColors.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tOpt.label, style = techLabel(), color = if (on) ui.accent else ui.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text(target.note, style = techLabel(), color = AppColors.TextDim)
+                Text(target.note, style = techLabel(), color = ui.dim)
             }
         }
     }
@@ -586,10 +703,11 @@ private fun CustomRgbPaletteEditor(
     c2: RGB8,
     c3: RGB8,
     selectedSlot: Int,
+    ui: DirectUiPalette,
     onSelectSlot: (Int) -> Unit,
     onUpdate: (Int, RGB8) -> Unit,
 ) {
-    val shape = RoundedCornerShape(AppColors.Radius)
+    val shape = RoundedCornerShape(ui.radius)
     val labels = listOf("PRIMARY", "SECONDARY", "ACCENT")
     val colors = listOf(c1, c2, c3)
     val cur: RGB8 = colors[selectedSlot.coerceIn(0, 2)]
@@ -598,8 +716,8 @@ private fun CustomRgbPaletteEditor(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(AppColors.Panel)
-            .border(0.5.dp, AppColors.PanelLine, shape)
+            .background(ui.panel)
+            .border(0.5.dp, ui.line, shape)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -610,15 +728,15 @@ private fun CustomRgbPaletteEditor(
                     Modifier
                         .weight(1f)
                         .clip(shape)
-                        .background(if (on) AppColors.Cyan.copy(alpha = 0.16f) else AppColors.Navy)
-                        .border(0.5.dp, if (on) AppColors.Cyan else AppColors.PanelLine, shape)
+                        .background(if (on) ui.accent.copy(alpha = 0.16f) else ui.bg)
+                        .border(0.5.dp, if (on) ui.accent else ui.line, shape)
                         .clickable { onSelectSlot(idx) }
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(Modifier.size(12.dp).clip(CircleShape).background(colors[idx].toComposeColor()))
-                    Text(title, style = techLabel(), color = if (on) AppColors.Cyan else AppColors.TextDim, maxLines = 1)
+                    Text(title, style = techLabel(), color = if (on) ui.accent else ui.dim, maxLines = 1)
                 }
             }
         }

@@ -24,27 +24,47 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 // core colours passed in are already display-mapped (SharedColors.display); null means that LED is
 // off (the diffuser shows the pale shell there, the core silhouette stays dark).
 
-private val SHELL = Color(red = 0.86f, green = 0.84f, blue = 0.82f)      // unlit diffuser
-private val FACE_TOP = Color(red = 0.84f, green = 0.82f, blue = 0.80f)
-private val FACE_BOTTOM = Color(red = 0.74f, green = 0.72f, blue = 0.70f)
-private val ENGRAVE = Color(red = 0.55f, green = 0.53f, blue = 0.52f)
+private const val SHELL_R = 0.08f
+private const val SHELL_G = 0.09f
+private const val SHELL_B = 0.11f
+private val SHELL = Color(red = SHELL_R, green = SHELL_G, blue = SHELL_B)      // dark unlit diffuser
+private val FACE_TOP = Color(red = 0.10f, green = 0.11f, blue = 0.14f)
+private val FACE_BOTTOM = Color(red = 0.05f, green = 0.06f, blue = 0.08f)
+private val STENCIL_FILL = Color(red = 0.03f, green = 0.035f, blue = 0.045f)
+private val ENGRAVE = Color(red = 0.01f, green = 0.01f, blue = 0.02f)
 
-/** A lit LED's colour on the diffuser; an unlit one (null) shows the pale shell, and a dim one is
- *  mixed toward the shell as its level drops (iOS BandFaceView.ringColor). */
+/** A lit LED's colour on the diffuser; an unlit one (null) stays dark charcoal, and a dim one is
+ *  mixed toward the dark shell as its level drops (iOS BandFaceView.ringColor). */
 private fun ringColor(c: Color?): Color {
     if (c == null) return SHELL
     val m: Float = maxOf(c.red, maxOf(c.green, c.blue))
     if (m <= 0f) return SHELL
     val k: Float = minOf(1f, m * 1.15f)
     return Color(
-        red = c.red / m * k + 0.86f * (1 - k),
-        green = c.green / m * k + 0.84f * (1 - k),
-        blue = c.blue / m * k + 0.82f * (1 - k),
+        red = c.red / m * k + SHELL_R * (1 - k),
+        green = c.green / m * k + SHELL_G * (1 - k),
+        blue = c.blue / m * k + SHELL_B * (1 - k),
     )
 }
 
-private fun mix(a: Color, b: Color): Color =
-    Color(red = (a.red + b.red) / 2f, green = (a.green + b.green) / 2f, blue = (a.blue + b.blue) / 2f)
+private fun ringHotColor(c: Color?): Color {
+    if (c == null) return Color.Transparent
+    val m: Float = maxOf(c.red, maxOf(c.green, c.blue))
+    if (m <= 0f) return Color.Transparent
+    return Color(
+        red = minOf(1f, c.red / m * 0.65f + 0.35f),
+        green = minOf(1f, c.green / m * 0.65f + 0.35f),
+        blue = minOf(1f, c.blue / m * 0.65f + 0.35f),
+        alpha = minOf(0.55f, m * 0.65f),
+    )
+}
+
+private fun mix(a: Color, b: Color): Color = Color(
+    red = (a.red + b.red) / 2f,
+    green = (a.green + b.green) / 2f,
+    blue = (a.blue + b.blue) / 2f,
+    alpha = (a.alpha + b.alpha) / 2f,
+)
 
 private fun roundRectPath(r: Rect, corner: Float): Path =
     Path().apply { addRoundRect(RoundRect(rect = r, cornerRadius = CornerRadius(corner, corner))) }
@@ -80,29 +100,47 @@ fun DrawScope.drawBandFace(
 
     val outerPath = roundRectPath(outer, w * 0.30f)
 
-    // Light spilling onto whatever the band rests on (a few expanding translucent fills ≈ blur).
+    // Light spilling onto whatever the band rests on (only where LEDs are actually lit).
     if (spill && anyLit) {
+        val sTR = tr ?: Color.Transparent
+        val sBR = br ?: Color.Transparent
+        val sBL = bl ?: Color.Transparent
+        val sTL = tl ?: Color.Transparent
+        val sMid = mix(sTR, sBR)
+        val spillSweep = Brush.sweepGradient(
+            0.0f to sMid, 0.125f to sBR, 0.375f to sBL, 0.625f to sTL, 0.875f to sTR, 1.0f to sMid,
+            center = center,
+        )
         for (i in 0 until 3) {
             val grow = s * (0.015f + 0.018f * i)
             val r = Rect(outer.left - grow, outer.top - grow, outer.right + grow, outer.bottom + grow)
-            drawPath(roundRectPath(r, w * 0.30f + grow), sweep, alpha = 0.16f)
+            drawPath(roundRectPath(r, w * 0.30f + grow), spillSweep, alpha = 0.16f)
         }
     }
 
-    // The diffuser ring.
+    // The dark smoked diffuser ring.
     drawPath(outerPath, sweep)
-    // A brighter line along its middle (iOS blurs a white stroke here).
-    val midRect = Rect(outer.left + ringW * 0.5f, outer.top + ringW * 0.5f,
-                       outer.right - ringW * 0.5f, outer.bottom - ringW * 0.5f)
-    drawPath(roundRectPath(midRect, w * 0.25f), color = Color.White.copy(alpha = 0.20f),
-             style = Stroke(width = ringW * 0.45f))
+    // Brighter core line ONLY where LEDs are lit (dark when off).
+    if (anyLit) {
+        val hTR = ringHotColor(tr); val hBR = ringHotColor(br); val hBL = ringHotColor(bl); val hTL = ringHotColor(tl)
+        val hMid = mix(hTR, hBR)
+        val hotSweep = Brush.sweepGradient(
+            0.0f to hMid, 0.125f to hBR, 0.375f to hBL, 0.625f to hTL, 0.875f to hTR, 1.0f to hMid,
+            center = center,
+        )
+        val midRect = Rect(outer.left + ringW * 0.5f, outer.top + ringW * 0.5f,
+                           outer.right - ringW * 0.5f, outer.bottom - ringW * 0.5f)
+        drawPath(roundRectPath(midRect, w * 0.25f), brush = hotSweep,
+                 style = Stroke(width = ringW * 0.42f))
+    }
+    drawPath(outerPath, color = Color.White.copy(alpha = 0.08f), style = Stroke(width = maxOf(0.75f, w * 0.006f)))
 
-    // The raised face.
+    // The dark raised centre face.
     val innerPath = roundRectPath(inner, w * 0.21f)
     drawPath(innerPath, Brush.verticalGradient(listOf(FACE_TOP, FACE_BOTTOM), startY = inner.top, endY = inner.bottom))
-    drawPath(innerPath, color = Color.Black.copy(alpha = 0.18f), style = Stroke(width = maxOf(1f, w * 0.008f)))
+    drawPath(innerPath, color = Color.Black.copy(alpha = 0.55f), style = Stroke(width = maxOf(1f, w * 0.008f)))
 
-    // Mickey-head silhouette: head and two ears, recessed into the face.
+    // Mickey-head silhouette: dark recessed stencil until the centre core LED illuminates it.
     val iw: Float = inner.width
     val cx: Float = inner.center.x
     val head = Rect(cx - iw * 0.22f, inner.top + iw * 0.36f, cx + iw * 0.22f, inner.top + iw * 0.36f + iw * 0.44f)
@@ -110,20 +148,19 @@ fun DrawScope.drawBandFace(
     val earL = Rect(cx - iw * 0.30f - earR, inner.top + iw * 0.24f - earR, cx - iw * 0.30f + earR, inner.top + iw * 0.24f + earR)
     val earRt = Rect(cx + iw * 0.30f - earR, inner.top + iw * 0.24f - earR, cx + iw * 0.30f + earR, inner.top + iw * 0.24f + earR)
     val mickey = Path().apply { addOval(head); addOval(earL); addOval(earRt) }
+    drawPath(mickey, color = STENCIL_FILL)
 
-    // The core LED glowing up through the silhouette.
+    // The core LED glowing up through the dark stencil.
     if (core != null) {
         val glow = Brush.radialGradient(
-            0.0f to core, 0.5f to core.copy(alpha = 0.55f), 1.0f to core.copy(alpha = 0f),
-            center = Offset(head.center.x, head.center.y - iw * 0.04f),
-            radius = iw * 0.30f,
+            0.0f to core, 0.55f to core.copy(alpha = 0.75f), 1.0f to core.copy(alpha = 0.25f),
+            center = Offset(head.center.x, head.center.y - iw * 0.05f),
+            radius = iw * 0.38f,
         )
         clipPath(mickey) {
             drawRect(glow, topLeft = Offset(inner.left, inner.top), size = Size(inner.width, inner.height))
         }
     }
-    // Engraved outline (a dark stroke with a thin light offset below it).
-    drawPath(mickey, color = ENGRAVE.copy(alpha = 0.85f), style = Stroke(width = maxOf(1f, iw * 0.022f)))
-    val shadow = Path().apply { addPath(mickey, Offset(0f, maxOf(0.5f, iw * 0.006f))) }
-    drawPath(shadow, color = Color.White.copy(alpha = 0.35f), style = Stroke(width = maxOf(0.5f, iw * 0.008f)))
+    // Dark recessed stencil outline (stays dark when unlit).
+    drawPath(mickey, color = ENGRAVE.copy(alpha = 0.95f), style = Stroke(width = maxOf(1f, iw * 0.022f)))
 }

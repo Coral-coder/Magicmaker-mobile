@@ -121,6 +121,17 @@ fun StorySkinSettingsSection() {
             "THE COLOURS AND SHAPES OF THE STANDARD SCREENS. CLASSIC IS THE ORIGINAL LOOK. THE VFD THEME IS NOT AFFECTED.",
             style = techLabel(), color = AppColors.TextDim,
         )
+        val vfdSettings = remember(ctx) { com.magicmaker.android.ui.vfd.VFDSettings.shared(ctx) }
+        Spacer(Modifier.height(6.dp))
+        SettingsSwitchRow(
+            text = "MULTI-VIEW (LANDSCAPE SPLIT)",
+            on = vfdSettings.multiViewEnabled,
+            onChange = { vfdSettings.multiViewEnabled = it },
+        )
+        Text(
+            "SHOWS TWO SCREENS SIDE BY SIDE IN LANDSCAPE ON WIDE / UNFOLDED DISPLAYS; PORTRAIT FOCUSES ON ONE SCREEN.",
+            style = techLabel(), color = AppColors.TextDim,
+        )
     }
 }
 

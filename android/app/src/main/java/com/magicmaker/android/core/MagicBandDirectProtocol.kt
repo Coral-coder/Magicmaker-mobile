@@ -25,17 +25,31 @@ object MagicBandDirectProtocol {
 
     // MARK: - Namespaces & Directives
 
+    const val NS_DISCOVERY: String = "Alexa.Discovery"
     const val NS_IN_PARK: String = "Custom.DisneyMagicBand.InPark"
     const val NS_ASSET: String = "Custom.DisneyMagicBand.Asset"
     const val NS_ANIMATION: String = "Custom.DisneyMagicBand.Animation"
 
+    const val DIR_DISCOVER: String = "Discover"
+    const val EVT_DISCOVER_RESPONSE: String = "Discover.Response"
     const val DIR_SET_PERSONALIZED_COLOR: String = "SetPersonalizedColor"
     const val DIR_GET_PERSONALIZED_COLOR: String = "GetPersonalizedColor"
     const val DIR_CUSTOMIZE_ASSET: String = "CustomizeAsset"
     const val DIR_PLAY_CUSTOM_ANIMATION: String = "PlayCustomAnimation"
 
-    /** AMA BLE stream ID carrying Alexa Gadgets Directive/Event envelopes. */
-    const val AMA_STREAM_GADGET: Int = 2
+    /** AMA BLE stream IDs verified against MagicBand+ 61.gbl firmware (`rx_decode` 0x36276 / `0x319bc`). */
+    const val AMA_STREAM_CONTROL: Int = 0
+    const val AMA_STREAM_GADGET: Int = 6
+
+    /** AMA Stream 0 ControlEnvelope command IDs (`0x3755c` & `0x35270` in 61.gbl). */
+    const val CMD_GET_DEVICE_INFORMATION: Int = 20
+    const val CMD_GET_DEVICE_CONFIGURATION: Int = 21
+    const val CMD_GET_DEVICE_FEATURES: Int = 28
+    const val CMD_GET_CENTRAL_INFORMATION: Int = 103
+
+    /** AMA CentralInformation.Platform enum (`0x0adc7d` in 61.gbl). */
+    const val PLATFORM_IOS: Int = 1
+    const val PLATFORM_ANDROID: Int = 2
 
     /** Primary light-up theme swirl slots in MagicBand+ asset storage (slots 3, 4, 5). */
     val DEFAULT_THEME_SLOTS: List<Int> = listOf(3, 4, 5)
@@ -441,21 +455,158 @@ object MagicBandDirectProtocol {
         )
     }
 
-    // MARK: - AMA Stream 2 BLE Transport Framing (verified against 61.gbl rx_decode)
+    fun buildDiscoverDirective(messageId: String = "mm-discover"): ByteArray {
+        val header = ProtoWriter()
+        header.writeStringField(1, NS_DISCOVERY)
+        header.writeStringField(2, DIR_DISCOVER)
+        header.writeStringField(3, messageId)
+        header.writeStringField(5, "3")
+
+        val dir = ProtoWriter()
+        dir.writeBytesField(1, header.toByteArray())
+        dir.writeBytesField(3, "{}".toByteArray(Charsets.UTF_8))
+        return dir.toByteArray()
+    }
+
+    // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
+
+    data class AmaVersionInfo(
+        val major: Int,
+        val minor: Int,
+        val packetSize: Int,
+        val maxTransactionSize: Int,
+    )
+
+    /** Parses the 20-byte AMA transport version packet (`FE 03 03 00 <pktSize:u16be> <maxTx:u16be> ...`). */
+    fun parseAmaVersionPacket(packet: ByteArray): AmaVersionInfo? {
+        if (packet.size < 8) return null
+        if ((packet[0].toInt() and 0xFF) != 0xFE || (packet[1].toInt() and 0xFF) != 0x03) return null
+        val major: Int = packet[2].toInt() and 0xFF
+        val minor: Int = packet[3].toInt() and 0xFF
+        val pktSize: Int = ((packet[4].toInt() and 0xFF) shl 8) or (packet[5].toInt() and 0xFF)
+        val maxTx: Int = ((packet[6].toInt() and 0xFF) shl 8) or (packet[7].toInt() and 0xFF)
+        return AmaVersionInfo(major, minor, pktSize, maxTx)
+    }
+
+    /** Builds a Stream 0 AMA ControlEnvelope command with an empty submessage payload at [payloadTag]. */
+    fun buildControlCommand(command: Int, payloadTag: Int = command): ByteArray {
+        val pb = ProtoWriter()
+        pb.writeVarintField(1, command)
+        pb.writeBytesField(payloadTag, ByteArray(0))
+        return pb.toByteArray()
+    }
+
+    fun buildGetDeviceInformationControl(): ByteArray = buildControlCommand(CMD_GET_DEVICE_INFORMATION)
+
+    fun buildGetDeviceFeaturesControl(): ByteArray = buildControlCommand(CMD_GET_DEVICE_FEATURES)
 
     /**
-     * Splits a Stream 2 directive envelope into BLE characteristic writes respecting [maxWriteBytes].
-     *
-     * Wire header (matches `rx_decode` in 61.gbl):
-     * - Byte 0: `(streamId << 4) | (txnId & 0x0F)` (streamId = 2)
-     * - Byte 1: `(seq << 4) | txnType | ackBit | extLenBit`
-     *   - txnType: `0x00` INITIAL, `0x04` CONTINUE, `0x08` FINAL
-     *   - ackBit: `0x02` if [requestAck] else `0x00`
-     *   - extLenBit: `0x01` if chunkLen > 255 else `0x00`
-     * - INITIAL only: `[0x00, totalLenHi, totalLenLo]` before the chunk length byte(s)
-     * - Chunk length: 1 byte (or 2 bytes BE if `extLenBit == 1`)
+     * Builds the Stream 0 `ControlEnvelope` response to `GET_CENTRAL_INFORMATION` (103),
+     * matching `0x34fc8` (`ama_gateway_platform_handler`) and nanopb `0x0adc7d`:
+     *   ControlEnvelope { command = 103 (1), response = Response { error_code = 0 (1), central_information = { name (1), platform (2) } (13) } (9) }
      */
-    fun frameAmaStream2(
+    fun buildCentralInformationResponse(name: String = "MagicMaker", platform: Int = PLATFORM_ANDROID): ByteArray {
+        val safeName: String = name.take(31)
+        val central = ProtoWriter()
+        central.writeStringField(1, safeName)
+        central.writeVarintField(2, platform)
+
+        val resp = ProtoWriter()
+        resp.writeVarintField(1, 0) // ErrorCode.SUCCESS
+        resp.writeBytesField(13, central.toByteArray())
+
+        val env = ProtoWriter()
+        env.writeVarintField(1, CMD_GET_CENTRAL_INFORMATION)
+        env.writeBytesField(9, resp.toByteArray())
+        return env.toByteArray()
+    }
+
+    data class ControlMessage(
+        val command: Int,
+        val isResponse: Boolean,
+        val errorCode: Int = 0,
+        val deviceSerial: String = "",
+        val deviceName: String = "",
+    )
+
+    /** Parses an incoming Stream 0 `ControlEnvelope` (either a command from the band or a response). */
+    fun parseControlEnvelope(data: ByteArray): ControlMessage? {
+        var command = -1
+        var responseBytes: ByteArray? = null
+        val r = ProtoReader(data)
+        while (r.hasMore()) {
+            val tag: Int = r.readTag() ?: break
+            val field: Int = tag ushr 3
+            val wire: Int = tag and 7
+            if (field == 1 && wire == 0) {
+                command = (r.readVarint() ?: break).toInt()
+            } else if (field == 9 && wire == 2) {
+                responseBytes = r.readBytes() ?: break
+            } else {
+                if (!r.skip(wire)) break
+            }
+        }
+        if (command < 0) return null
+        val rb: ByteArray = responseBytes ?: return ControlMessage(command = command, isResponse = false)
+        var errorCode = 0
+        var devInfoBytes: ByteArray? = null
+        val rr = ProtoReader(rb)
+        while (rr.hasMore()) {
+            val tag: Int = rr.readTag() ?: break
+            val field: Int = tag ushr 3
+            val wire: Int = tag and 7
+            if (field == 1 && wire == 0) {
+                errorCode = (rr.readVarint() ?: break).toInt()
+            } else if (field == 3 && wire == 2) {
+                devInfoBytes = rr.readBytes() ?: break
+            } else {
+                if (!rr.skip(wire)) break
+            }
+        }
+        var serial = ""
+        var name = ""
+        if (devInfoBytes != null) {
+            val dr = ProtoReader(devInfoBytes)
+            while (dr.hasMore()) {
+                val tag: Int = dr.readTag() ?: break
+                val field: Int = tag ushr 3
+                val wire: Int = tag and 7
+                if (wire == 2) {
+                    val s: String = (dr.readBytes() ?: break).toString(Charsets.UTF_8)
+                    if (field == 1) serial = s
+                    else if (field == 2) name = s
+                } else {
+                    if (!dr.skip(wire)) break
+                }
+            }
+        }
+        return ControlMessage(
+            command = command,
+            isResponse = true,
+            errorCode = errorCode,
+            deviceSerial = serial,
+            deviceName = name,
+        )
+    }
+
+    /** 6-byte AMA transport ACK/NACK packet matching `0x367a0` in 61.gbl. */
+    fun buildAmaAck(streamId: Int, txnId: Int, success: Boolean = true): ByteArray = byteArrayOf(
+        (((streamId and 0x0F) shl 4) or (txnId and 0x0F)).toByte(),
+        (if (success) 0x0E else 0x0C).toByte(),
+        0x00,
+        0x02,
+        0x01,
+        (if (success) 0x00 else 0x01).toByte(),
+    )
+
+    // MARK: - AMA BLE Transport Framing (verified against 61.gbl rx_decode & ama_serializer_process)
+
+    /**
+     * Splits an AMA payload on [streamId] (0 = Control, 6 = Alexa Gadgets) into BLE writes
+     * respecting [maxWriteBytes].
+     */
+    fun frameAmaPacket(
+        streamId: Int,
         payload: ByteArray,
         txnId: Int,
         maxWriteBytes: Int = 20,
@@ -488,7 +639,7 @@ object MagicBandDirectProtocol {
             val extFlag: Int = if (useExt) 0x01 else 0x00
             val pkt = ByteArray(baseHeaderSize + lenFieldSize + chunkLen)
             var p = 0
-            pkt[p++] = ((AMA_STREAM_GADGET shl 4) or (tid and 0x0F)).toByte()
+            pkt[p++] = (((streamId and 0x0F) shl 4) or (tid and 0x0F)).toByte()
             pkt[p++] = (((seq and 0x0F) shl 4) or txnType or ackFlag or extFlag).toByte()
             if (isFirst) {
                 pkt[p++] = 0x00
@@ -512,7 +663,30 @@ object MagicBandDirectProtocol {
         return out
     }
 
-    // MARK: - Incoming AMA Stream 2 Reassembler & Response Decoder
+    /** Convenience wrapper framing an Alexa Gadgets payload on Stream 6 ([AMA_STREAM_GADGET]). */
+    fun frameAmaGadget(
+        payload: ByteArray,
+        txnId: Int,
+        maxWriteBytes: Int = 20,
+        requestAck: Boolean = false,
+    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_GADGET, payload, txnId, maxWriteBytes, requestAck)
+
+    /** Convenience wrapper framing a ControlEnvelope payload on Stream 0 ([AMA_STREAM_CONTROL]). */
+    fun frameAmaControl(
+        payload: ByteArray,
+        txnId: Int,
+        maxWriteBytes: Int = 20,
+        requestAck: Boolean = false,
+    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_CONTROL, payload, txnId, maxWriteBytes, requestAck)
+
+    // MARK: - Incoming Multi-Stream AMA Reassembler & Response Decoder
+
+    data class AmaFrame(
+        val streamId: Int,
+        val txnId: Int,
+        val ackRequested: Boolean,
+        val payload: ByteArray,
+    )
 
     data class IncomingEvent(
         val namespace: String,
@@ -520,47 +694,64 @@ object MagicBandDirectProtocol {
         val innerProtobuf: ByteArray,
     )
 
-    /** Stateful reassembler for notifications arriving on AMA TX (`2BEEA05B-...`). */
+    /** Stateful per-stream reassembler for notifications arriving on AMA TX (`2BEEA05B-...`). */
     class AmaStreamReassembler {
-        private var activeTxn: Int = -1
-        private var expectedTotal: Int = 0
-        private var buf: ByteArray = ByteArray(0)
-        private var filled: Int = 0
+        private class StreamBuf {
+            var activeTxn: Int = -1
+            var expectedTotal: Int = 0
+            var ackRequested: Boolean = false
+            var buf: ByteArray = ByteArray(0)
+            var filled: Int = 0
 
-        fun reset() {
-            activeTxn = -1
-            expectedTotal = 0
-            buf = ByteArray(0)
-            filled = 0
+            fun reset() {
+                activeTxn = -1
+                expectedTotal = 0
+                ackRequested = false
+                buf = ByteArray(0)
+                filled = 0
+            }
         }
 
-        /** Feeds one BLE notification packet; returns a complete Stream 2 payload when finished. */
-        fun feed(packet: ByteArray): ByteArray? {
+        private val streams = HashMap<Int, StreamBuf>()
+
+        fun reset() {
+            streams.clear()
+        }
+
+        /** Feeds one BLE notification packet; returns a complete [AmaFrame] (Stream 0, 6, or 7) when finished. */
+        fun feed(packet: ByteArray): AmaFrame? {
             if (packet.size < 3) return null
             val b0: Int = packet[0].toInt() and 0xFF
             val b1: Int = packet[1].toInt() and 0xFF
+            // Ignore 20-byte AMA version exchange packets (handled separately via parseAmaVersionPacket).
+            if (b0 == 0xFE && b1 == 0x03) return null
             val streamId: Int = (b0 ushr 4) and 0x0F
-            if (streamId != AMA_STREAM_GADGET) return null
+            if (streamId != AMA_STREAM_CONTROL && streamId != AMA_STREAM_GADGET && streamId != 7) return null
             val txnId: Int = b0 and 0x0F
             val txnType: Int = b1 and 0x0C
+            val ackReq: Boolean = (b1 and 0x02) != 0
             val extLen: Boolean = (b1 and 0x01) != 0
             if (txnType == 0x0C) return null // CONTROL/ACK frame
 
+            val st: StreamBuf = streams.getOrPut(streamId) { StreamBuf() }
             var pos = 2
             if (txnType == 0x00) { // INITIAL
                 if (packet.size < 5) return null
                 val total: Int = ((packet[3].toInt() and 0xFF) shl 8) or (packet[4].toInt() and 0xFF)
                 if (total <= 0 || total > 8192) {
-                    reset()
+                    st.reset()
                     return null
                 }
-                activeTxn = txnId
-                expectedTotal = total
-                buf = ByteArray(total)
-                filled = 0
+                st.activeTxn = txnId
+                st.expectedTotal = total
+                st.ackRequested = ackReq
+                st.buf = ByteArray(total)
+                st.filled = 0
                 pos = 5
-            } else if (txnId != activeTxn || expectedTotal <= 0) {
+            } else if (txnId != st.activeTxn || st.expectedTotal <= 0) {
                 return null
+            } else if (ackReq) {
+                st.ackRequested = true
             }
 
             val chunkLen: Int = if (extLen) {
@@ -572,14 +763,19 @@ object MagicBandDirectProtocol {
                 if (pos + 1 > packet.size) return null
                 packet[pos++].toInt() and 0xFF
             }
-            val avail: Int = min(chunkLen, min(packet.size - pos, expectedTotal - filled))
+            val avail: Int = min(chunkLen, min(packet.size - pos, st.expectedTotal - st.filled))
             if (avail > 0) {
-                System.arraycopy(packet, pos, buf, filled, avail)
-                filled += avail
+                System.arraycopy(packet, pos, st.buf, st.filled, avail)
+                st.filled += avail
             }
-            if (filled >= expectedTotal) {
-                val complete: ByteArray = buf
-                reset()
+            if (st.filled >= st.expectedTotal) {
+                val complete = AmaFrame(
+                    streamId = streamId,
+                    txnId = st.activeTxn,
+                    ackRequested = st.ackRequested,
+                    payload = st.buf,
+                )
+                st.reset()
                 return complete
             }
             return null

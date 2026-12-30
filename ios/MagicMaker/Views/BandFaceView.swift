@@ -26,10 +26,14 @@ struct BandFaceView: View {
         }
     }
 
-    private static let shell = Color(red: 0.86, green: 0.84, blue: 0.82)       // unlit diffuser
-    private static let faceTop = Color(red: 0.84, green: 0.82, blue: 0.80)
-    private static let faceBottom = Color(red: 0.74, green: 0.72, blue: 0.70)
-    private static let engrave = Color(red: 0.55, green: 0.53, blue: 0.52)
+    private static let shellR: Double = 0.08
+    private static let shellG: Double = 0.09
+    private static let shellB: Double = 0.11
+    private static let shell = Color(red: shellR, green: shellG, blue: shellB) // dark unlit diffuser
+    private static let faceTop = Color(red: 0.10, green: 0.11, blue: 0.14)
+    private static let faceBottom = Color(red: 0.05, green: 0.06, blue: 0.08)
+    private static let stencilFill = Color(red: 0.03, green: 0.035, blue: 0.045)
+    private static let engrave = Color(red: 0.01, green: 0.01, blue: 0.02)
 
     /// The LED at a BandLayout grid spot, or off.
     private static func led(_ leds: [BandRGB], col: Int, row: Int) -> BandRGB {
@@ -37,16 +41,27 @@ struct BandFaceView: View {
         return leds[i]
     }
 
-    /// A lit LED's colour on the diffuser (an unlit one shows the pale shell).
+    /// A lit LED's colour on the diffuser (an unlit one stays dark charcoal).
     private static func ringColor(_ c: BandRGB) -> Color {
         if c.isOff { return shell }
         let d = c.display
         let m: Double = max(d.r, max(d.g, d.b))
-        // Dim LEDs let the shell show through, so mix toward it as the level drops.
+        // Dim LEDs fade cleanly into the dark smoked shell instead of white.
         let k: Double = min(1, m * 1.15)
-        return Color(red: d.r / max(m, 0.001) * k + 0.86 * (1 - k),
-                     green: d.g / max(m, 0.001) * k + 0.84 * (1 - k),
-                     blue: d.b / max(m, 0.001) * k + 0.82 * (1 - k))
+        return Color(red: d.r / max(m, 0.001) * k + shellR * (1 - k),
+                     green: d.g / max(m, 0.001) * k + shellG * (1 - k),
+                     blue: d.b / max(m, 0.001) * k + shellB * (1 - k))
+    }
+
+    /// Bright diffuser-core highlight for a lit corner LED; completely transparent when off.
+    private static func ringHotColor(_ c: BandRGB) -> Color {
+        if c.isOff { return Color.clear }
+        let d = c.display
+        let m: Double = max(d.r, max(d.g, d.b))
+        return Color(red: min(1, d.r / max(m, 0.001) * 0.65 + 0.35),
+                     green: min(1, d.g / max(m, 0.001) * 0.65 + 0.35),
+                     blue: min(1, d.b / max(m, 0.001) * 0.65 + 0.35))
+            .opacity(min(0.65, m * 0.75))
     }
 
     /// The face in the style chosen in SETTINGS → BAND PREVIEW (BandFaceRender), as an image; nil
@@ -118,52 +133,70 @@ struct BandFaceView: View {
         let conic = GraphicsContext.Shading.conicGradient(ring, center: center, angle: .degrees(-45))
         let anyLit: Bool = !(tr.isOff && br.isOff && bl.isOff && tl.isOff)
 
-        // Light spilling onto whatever the band rests on.
+        // Light spilling onto whatever the band rests on (only where LEDs are actually lit).
         if spill && anyLit {
+            let spillGrad = Gradient(stops: [
+                .init(color: tr.isOff ? .clear : Color(bandRGB: tr), location: 0.0),
+                .init(color: br.isOff ? .clear : Color(bandRGB: br), location: 0.25),
+                .init(color: bl.isOff ? .clear : Color(bandRGB: bl), location: 0.5),
+                .init(color: tl.isOff ? .clear : Color(bandRGB: tl), location: 0.75),
+                .init(color: tr.isOff ? .clear : Color(bandRGB: tr), location: 1.0),
+            ])
+            let spillShading = GraphicsContext.Shading.conicGradient(spillGrad, center: center, angle: .degrees(-45))
             ctx.drawLayer { l in
                 l.addFilter(.blur(radius: w * 0.07))
                 l.opacity = 0.75
-                l.fill(outerPath, with: conic)
+                l.fill(outerPath, with: spillShading)
             }
         }
-        // The diffuser ring, brightest along its middle line.
+        // The smoked diffuser ring — dark until LEDs light up.
         ctx.fill(outerPath, with: conic)
-        ctx.drawLayer { l in
-            l.addFilter(.blur(radius: ringW * 0.35))
-            l.opacity = 0.55
-            l.stroke(Path(roundedRect: outer.insetBy(dx: ringW * 0.5, dy: ringW * 0.5), cornerRadius: w * 0.25, style: .continuous),
-                     with: .color(.white), lineWidth: ringW * 0.25)
+        if anyLit {
+            let hotGrad = Gradient(stops: [
+                .init(color: ringHotColor(tr), location: 0.0),
+                .init(color: ringHotColor(br), location: 0.25),
+                .init(color: ringHotColor(bl), location: 0.5),
+                .init(color: ringHotColor(tl), location: 0.75),
+                .init(color: ringHotColor(tr), location: 1.0),
+            ])
+            let hotShading = GraphicsContext.Shading.conicGradient(hotGrad, center: center, angle: .degrees(-45))
+            ctx.drawLayer { l in
+                l.addFilter(.blur(radius: ringW * 0.35))
+                l.stroke(Path(roundedRect: outer.insetBy(dx: ringW * 0.5, dy: ringW * 0.5), cornerRadius: w * 0.25, style: .continuous),
+                         with: hotShading, lineWidth: ringW * 0.28)
+            }
         }
+        ctx.stroke(outerPath, with: .color(Color.white.opacity(0.08)), lineWidth: max(0.75, w * 0.006))
 
-        // The raised face.
+        // The dark raised centre face.
         ctx.fill(innerPath, with: .linearGradient(Gradient(colors: [faceTop, faceBottom]),
                                                  startPoint: CGPoint(x: inner.midX, y: inner.minY),
                                                  endPoint: CGPoint(x: inner.midX, y: inner.maxY)))
-        ctx.stroke(innerPath, with: .color(Color.black.opacity(0.18)), lineWidth: max(1, w * 0.008))
+        ctx.stroke(innerPath, with: .color(Color.black.opacity(0.55)), lineWidth: max(1, w * 0.008))
 
-        // Mickey-head silhouette: head and two ears, recessed into the face.
+        // Mickey-head silhouette: dark recessed stencil until the centre core LED illuminates it.
         let iw: CGFloat = inner.width
         let head = CGRect(x: inner.midX - iw * 0.22, y: inner.minY + iw * 0.36, width: iw * 0.44, height: iw * 0.44)
         let earR: CGFloat = iw * 0.13
         let earL = CGRect(x: inner.midX - iw * 0.30 - earR, y: inner.minY + iw * 0.24 - earR, width: earR * 2, height: earR * 2)
         let earRt = CGRect(x: inner.midX + iw * 0.30 - earR, y: inner.minY + iw * 0.24 - earR, width: earR * 2, height: earR * 2)
         let mickey: Path = Path(ellipseIn: head).union(Path(ellipseIn: earL)).union(Path(ellipseIn: earRt))
+        ctx.fill(mickey, with: .color(stencilFill))
 
-        // The core LED glowing up through the silhouette.
+        // The core LED glowing up through the dark stencil.
         let core: BandRGB = led(leds, col: 1, row: 1)
         if !core.isOff {
             let c = Color(bandRGB: core)
             ctx.drawLayer { l in
                 l.clip(to: mickey)
-                l.addFilter(.blur(radius: iw * 0.06))
-                l.fill(Path(ellipseIn: head.insetBy(dx: -iw * 0.05, dy: -iw * 0.05)),
-                       with: .radialGradient(Gradient(colors: [c, c.opacity(0.55), c.opacity(0)]),
-                                             center: CGPoint(x: head.midX, y: head.midY - iw * 0.04),
-                                             startRadius: 0, endRadius: iw * 0.30))
+                l.addFilter(.blur(radius: iw * 0.04))
+                l.fill(mickey,
+                       with: .radialGradient(Gradient(colors: [c, c.opacity(0.75), c.opacity(0.28)]),
+                                             center: CGPoint(x: head.midX, y: head.midY - iw * 0.05),
+                                             startRadius: 0, endRadius: iw * 0.42))
             }
         }
-        // Engraved outline.
-        ctx.stroke(mickey, with: .color(engrave.opacity(0.85)), lineWidth: max(1, iw * 0.022))
-        ctx.stroke(mickey.offsetBy(dx: 0, dy: max(0.5, iw * 0.006)), with: .color(Color.white.opacity(0.35)), lineWidth: max(0.5, iw * 0.008))
+        // Dark recessed stencil outline (stays dark when unlit).
+        ctx.stroke(mickey, with: .color(engrave.opacity(0.95)), lineWidth: max(1, iw * 0.022))
     }
 }

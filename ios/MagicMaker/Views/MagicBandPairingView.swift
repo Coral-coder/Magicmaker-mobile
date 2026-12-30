@@ -89,8 +89,20 @@ struct SettingsMagicBandSection: View {
 struct MagicBandPairingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var band: MagicBandDirectClient = MagicBandDirectClient.shared
+    @ObservedObject private var vfd: VFDSettings = VFDSettings.shared
 
     init() {}
+
+    private var isVfd: Bool { vfd.theme == .vfd }
+    private var bgColor: Color { isVfd ? Color.black : MMTheme.navy }
+    private var panelColor: Color { isVfd ? Color(red: 0.03, green: 0.03, blue: 0.03) : MMTheme.panel }
+    private var accentColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.highlight)]) : MMTheme.cyan }
+    private var accentDim: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.cyanDim }
+    private var primaryText: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.text)]) : MMTheme.textPrimary }
+    private var dimText: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.textDim }
+    private var lineColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.panelLine }
+    private var errorColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.alarm)]) : MMTheme.error }
+    private var radius: CGFloat { isVfd ? 0 : 6 }
 
     var body: some View {
         NavigationStack {
@@ -101,21 +113,25 @@ struct MagicBandPairingSheet: View {
                     discoveredList
                     Text("Tip: Hold the button on the back of your MagicBand+ until it pulses blue before pairing for the first time. Accept the iOS Bluetooth pairing prompt when it appears.")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.textDim)
+                        .foregroundStyle(dimText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(12)
             }
-            .background(MMTheme.navy)
+            .background(bgColor)
             .navigationTitle("MagicBand+ Pairing")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(bgColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(MMTheme.cyan)
+                        .foregroundStyle(accentColor)
                 }
             }
         }
+        .tint(accentColor)
+        .preferredColorScheme(.dark)
     }
 
     private var statusPanel: some View {
@@ -123,48 +139,48 @@ struct MagicBandPairingSheet: View {
             HStack {
                 Text("STATUS")
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.textDim)
+                    .foregroundStyle(dimText)
                 Spacer()
                 Text(band.phase.label)
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(band.isReady ? MMTheme.cyan : (band.isError ? MMTheme.error : MMTheme.textPrimary))
+                    .foregroundStyle(band.isReady ? accentColor : (band.isError ? errorColor : primaryText))
             }
             if !band.connectedName.isEmpty || !band.pairedName.isEmpty {
                 HStack {
                     Text("PAIRED BAND")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.textDim)
+                        .foregroundStyle(dimText)
                     Spacer()
                     Text(band.connectedName.isEmpty ? band.pairedName : band.connectedName)
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.textPrimary)
+                        .foregroundStyle(primaryText)
                 }
             }
             if let colors = band.bandColors {
                 HStack(spacing: 6) {
                     Text("BAND COLORS")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.textDim)
+                        .foregroundStyle(dimText)
                     Spacer()
                     ForEach(0..<colors.count, id: \.self) { idx in
                         Circle()
                             .fill(rgb8Color(colors[idx]))
                             .frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(MMTheme.panelLine, lineWidth: 0.5))
+                            .overlay(Circle().stroke(lineColor, lineWidth: 0.5))
                     }
                 }
             }
             if !band.statusText.isEmpty {
                 Text(band.statusText)
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(band.isError ? MMTheme.error : MMTheme.cyanDim)
+                    .foregroundStyle(band.isError ? errorColor : accentDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
-        .background(MMTheme.panel)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(band.isReady ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(panelColor)
+        .overlay(RoundedRectangle(cornerRadius: radius).stroke(band.isReady ? accentColor : lineColor, lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: radius))
     }
 
     private var actionControls: some View {
@@ -179,11 +195,11 @@ struct MagicBandPairingSheet: View {
                 } label: {
                     Text(band.phase == .scanning ? "STOP SCAN" : "SCAN & PAIR")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.navy)
+                        .foregroundStyle(bgColor)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
-                        .background(MMTheme.cyan)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .background(accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: radius))
                 }
                 .buttonStyle(.plain)
 
@@ -223,7 +239,7 @@ struct MagicBandPairingSheet: View {
 
             if band.hasSavedBand {
                 Button { band.forgetPaired() } label: {
-                    outlineButtonLabel("FORGET PAIRED BAND", color: MMTheme.textDim)
+                    outlineButtonLabel("FORGET PAIRED BAND", color: dimText)
                 }
                 .buttonStyle(.plain)
             }
@@ -236,7 +252,7 @@ struct MagicBandPairingSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("NEARBY / KNOWN BANDS (TAP TO PAIR)")
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.cyanDim)
+                    .foregroundStyle(accentDim)
                 ForEach(band.discovered) { item in
                     let active: Bool = (item.id == band.connectedId && band.isReady)
                     Button {
@@ -246,20 +262,20 @@ struct MagicBandPairingSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name)
                                     .font(MMTheme.techLabel())
-                                    .foregroundStyle(MMTheme.textPrimary)
+                                    .foregroundStyle(primaryText)
                                 Text("\(item.rssi) dBm")
                                     .font(MMTheme.techLabel(9))
-                                    .foregroundStyle(MMTheme.textDim)
+                                    .foregroundStyle(dimText)
                             }
                             Spacer()
                             Text(active ? "LINKED" : "PAIR")
                                 .font(MMTheme.techLabel())
-                                .foregroundStyle(MMTheme.cyan)
+                                .foregroundStyle(accentColor)
                         }
                         .padding(8)
-                        .background(active ? MMTheme.cyan.opacity(0.14) : MMTheme.panel)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.75))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .background(active ? accentColor.opacity(0.14) : panelColor)
+                        .overlay(RoundedRectangle(cornerRadius: radius).stroke(active ? accentColor : lineColor, lineWidth: 0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: radius))
                     }
                     .buttonStyle(.plain)
                 }
@@ -267,13 +283,14 @@ struct MagicBandPairingSheet: View {
         }
     }
 
-    private func outlineButtonLabel(_ title: String, color: Color = MMTheme.cyan) -> some View {
-        Text(title)
+    private func outlineButtonLabel(_ title: String, color: Color? = nil) -> some View {
+        let fg: Color = color ?? accentColor
+        return Text(title)
             .font(MMTheme.techLabel())
-            .foregroundStyle(color)
+            .foregroundStyle(fg)
             .frame(maxWidth: .infinity)
             .frame(height: 30)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.75), lineWidth: 0.75))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(fg.opacity(0.75), lineWidth: 0.75))
             .contentShape(Rectangle())
     }
 }
@@ -367,6 +384,7 @@ struct BandPaletteStudioView: View {
     let labHex: String
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var band: MagicBandDirectClient = MagicBandDirectClient.shared
+    @ObservedObject private var vfd: VFDSettings = VFDSettings.shared
 
     @State private var selectedPaletteId: String = MagicBandDirectProtocol.palettes.first?.id ?? "classic_cyan"
     @State private var useCustom: Bool = false
@@ -382,6 +400,17 @@ struct BandPaletteStudioView: View {
     init(labHex: String) {
         self.labHex = labHex
     }
+
+    private var isVfd: Bool { vfd.theme == .vfd }
+    private var bgColor: Color { isVfd ? Color.black : MMTheme.navy }
+    private var panelColor: Color { isVfd ? Color(red: 0.03, green: 0.03, blue: 0.03) : MMTheme.panel }
+    private var accentColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.highlight)]) : MMTheme.cyan }
+    private var accentDim: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.cyanDim }
+    private var primaryText: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.text)]) : MMTheme.textPrimary }
+    private var dimText: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.textDim }
+    private var lineColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.panelLine }
+    private var errorColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.alarm)]) : MMTheme.error }
+    private var radius: CGFloat { isVfd ? 0 : 6 }
 
     private var activePalette: MagicBandDirectProtocol.ColorPalette {
         if useCustom {
@@ -412,10 +441,10 @@ struct BandPaletteStudioView: View {
                     Button { band.reconnectSaved() } label: {
                         Text("RECONNECT TO \(band.pairedName.uppercased())")
                             .font(MMTheme.techLabel())
-                            .foregroundStyle(MMTheme.cyan)
+                            .foregroundStyle(accentColor)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.cyan, lineWidth: 0.75))
+                            .overlay(RoundedRectangle(cornerRadius: radius).stroke(accentColor, lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
                 }
@@ -423,7 +452,7 @@ struct BandPaletteStudioView: View {
                 if !feedback.isEmpty {
                     Text(feedback)
                         .font(MMTheme.techLabel(9))
-                        .foregroundStyle(band.isError ? MMTheme.error : MMTheme.cyan)
+                        .foregroundStyle(band.isError ? errorColor : accentColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ScrollView {
@@ -437,16 +466,20 @@ struct BandPaletteStudioView: View {
                 }
             }
             .padding(10)
-            .background(MMTheme.navy)
+            .background(bgColor)
             .navigationTitle("Band Palette Studio")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(bgColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(MMTheme.cyan)
+                        .foregroundStyle(accentColor)
                 }
             }
         }
+        .tint(accentColor)
+        .preferredColorScheme(.dark)
     }
 
     private var previewCard: some View {
@@ -458,21 +491,21 @@ struct BandPaletteStudioView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(activePalette.name.uppercased())
                     .font(MMTheme.techHeader())
-                    .foregroundStyle(MMTheme.cyan)
+                    .foregroundStyle(accentColor)
                 Text("\(style.label) · \(currentFrames.count) FRAMES · \(byteCount) / \(Animagictotl.maxCustomAssetBytes) B")
                     .font(MMTheme.techLabel(9))
-                    .foregroundStyle(MMTheme.cyanDim)
+                    .foregroundStyle(accentDim)
                 Text(style.note)
                     .font(MMTheme.techLabel(9))
-                    .foregroundStyle(MMTheme.textDim)
+                    .foregroundStyle(dimText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(MMTheme.panel)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(panelColor)
+        .overlay(RoundedRectangle(cornerRadius: radius).stroke(lineColor, lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: radius))
     }
 
     private var bandActionRow: some View {
@@ -487,10 +520,10 @@ struct BandPaletteStudioView: View {
             } label: {
                 Text("PREVIEW")
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.cyan)
+                    .foregroundStyle(accentColor)
                     .frame(maxWidth: .infinity)
                     .frame(height: 30)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.cyan, lineWidth: 0.75))
+                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(accentColor, lineWidth: 0.75))
             }
             .buttonStyle(.plain)
             .disabled(band.busy)
@@ -505,10 +538,10 @@ struct BandPaletteStudioView: View {
             } label: {
                 Text("SET PALETTE")
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.cyan)
+                    .foregroundStyle(accentColor)
                     .frame(maxWidth: .infinity)
                     .frame(height: 30)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.cyan, lineWidth: 0.75))
+                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(accentColor, lineWidth: 0.75))
             }
             .buttonStyle(.plain)
             .disabled(band.busy)
@@ -523,11 +556,11 @@ struct BandPaletteStudioView: View {
             } label: {
                 Text("SET DEFAULT")
                     .font(MMTheme.techLabel())
-                    .foregroundStyle(MMTheme.navy)
+                    .foregroundStyle(bgColor)
                     .frame(maxWidth: .infinity)
                     .frame(height: 30)
-                    .background(MMTheme.cyan)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .background(accentColor)
+                    .clipShape(RoundedRectangle(cornerRadius: radius))
             }
             .buttonStyle(.plain)
             .disabled(band.busy)
@@ -540,17 +573,17 @@ struct BandPaletteStudioView: View {
             HStack {
                 Text("COLOR PALETTES (ALL UNLOCKED)")
                     .font(MMTheme.techHeader())
-                    .foregroundStyle(MMTheme.cyan)
+                    .foregroundStyle(accentColor)
                 Spacer()
                 Button {
                     useCustom.toggle()
                 } label: {
                     Text(useCustom ? "PRESETS" : "CUSTOM RGB")
                         .font(MMTheme.techLabel(9))
-                        .foregroundStyle(MMTheme.cyan)
+                        .foregroundStyle(accentColor)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.cyan, lineWidth: 0.75))
+                        .overlay(RoundedRectangle(cornerRadius: isVfd ? 0 : 5).stroke(accentColor, lineWidth: 0.75))
                 }
                 .buttonStyle(.plain)
             }
@@ -579,15 +612,15 @@ struct BandPaletteStudioView: View {
                                 Circle().fill(rgb8Color(pal.accent)).frame(width: 9, height: 9)
                                 Text(pal.name)
                                     .font(MMTheme.techLabel(9))
-                                    .foregroundStyle(picked ? MMTheme.cyan : MMTheme.textPrimary)
+                                    .foregroundStyle(picked ? accentColor : primaryText)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 7)
                             .padding(.vertical, 7)
-                            .background(picked ? MMTheme.cyan.opacity(0.16) : MMTheme.panel)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(picked ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.75))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .background(picked ? accentColor.opacity(0.16) : panelColor)
+                            .overlay(RoundedRectangle(cornerRadius: radius).stroke(picked ? accentColor : lineColor, lineWidth: 0.75))
+                            .clipShape(RoundedRectangle(cornerRadius: radius))
                         }
                         .buttonStyle(.plain)
                     }
@@ -605,20 +638,20 @@ struct BandPaletteStudioView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("SEQUENCE GENERATOR")
                 .font(MMTheme.techHeader())
-                .foregroundStyle(MMTheme.cyan)
+                .foregroundStyle(accentColor)
             LazyVGrid(columns: cols, spacing: 4) {
                 ForEach(MagicBandDirectProtocol.SequenceStyle.allCases) { opt in
                     let on: Bool = (style == opt)
                     Button { style = opt } label: {
                         Text(opt.label)
                             .font(MMTheme.techLabel(9))
-                            .foregroundStyle(on ? MMTheme.cyan : MMTheme.textDim)
+                            .foregroundStyle(on ? accentColor : dimText)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
-                            .background(on ? MMTheme.cyan.opacity(0.16) : MMTheme.panel)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.5))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .background(on ? accentColor.opacity(0.16) : panelColor)
+                            .overlay(RoundedRectangle(cornerRadius: radius).stroke(on ? accentColor : lineColor, lineWidth: 0.5))
+                            .clipShape(RoundedRectangle(cornerRadius: radius))
                     }
                     .buttonStyle(.plain)
                 }
@@ -633,14 +666,14 @@ struct BandPaletteStudioView: View {
                 HStack {
                     Text("FRAME SPEED")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.textDim)
+                        .foregroundStyle(dimText)
                     Spacer()
                     Text("\(Int(speedMs)) ms/frame")
                         .font(MMTheme.techLabel())
-                        .foregroundStyle(MMTheme.cyan)
+                        .foregroundStyle(accentColor)
                 }
                 Slider(value: $speedMs, in: 60...350, step: 10)
-                    .tint(MMTheme.cyan)
+                    .tint(accentColor)
             }
         }
     }
@@ -650,27 +683,27 @@ struct BandPaletteStudioView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("DEFAULT BAND SLOT")
                 .font(MMTheme.techHeader())
-                .foregroundStyle(MMTheme.cyan)
+                .foregroundStyle(accentColor)
             LazyVGrid(columns: cols, spacing: 4) {
                 ForEach(MagicBandDirectProtocol.AssetTarget.allCases) { opt in
                     let on: Bool = (target == opt)
                     Button { target = opt } label: {
                         Text(opt.label)
                             .font(MMTheme.techLabel(9))
-                            .foregroundStyle(on ? MMTheme.cyan : MMTheme.textDim)
+                            .foregroundStyle(on ? accentColor : dimText)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
-                            .background(on ? MMTheme.cyan.opacity(0.16) : MMTheme.panel)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.5))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .background(on ? accentColor.opacity(0.16) : panelColor)
+                            .overlay(RoundedRectangle(cornerRadius: radius).stroke(on ? accentColor : lineColor, lineWidth: 0.5))
+                            .clipShape(RoundedRectangle(cornerRadius: radius))
                     }
                     .buttonStyle(.plain)
                 }
             }
             Text(target.note)
                 .font(MMTheme.techLabel(9))
-                .foregroundStyle(MMTheme.textDim)
+                .foregroundStyle(dimText)
         }
     }
 }
@@ -680,6 +713,15 @@ private struct CustomPaletteEditorView: View {
     @Binding var c2: RGB8
     @Binding var c3: RGB8
     @Binding var selectedSlot: Int
+    @ObservedObject private var vfd: VFDSettings = VFDSettings.shared
+
+    private var isVfd: Bool { vfd.theme == .vfd }
+    private var bgColor: Color { isVfd ? Color.black : MMTheme.navy }
+    private var panelColor: Color { isVfd ? Color(red: 0.03, green: 0.03, blue: 0.03) : MMTheme.panel }
+    private var accentColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.highlight)]) : MMTheme.cyan }
+    private var dimText: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.textDim }
+    private var lineColor: Color { isVfd ? VFDSettings.color(vfd.palette[Int(VFDInk.dim)]) : MMTheme.panelLine }
+    private var radius: CGFloat { isVfd ? 0 : 6 }
 
     private var current: RGB8 {
         if selectedSlot == 0 { return c1 }
@@ -711,9 +753,9 @@ private struct CustomPaletteEditorView: View {
             }
         }
         .padding(8)
-        .background(MMTheme.panel)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(MMTheme.panelLine, lineWidth: 0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(panelColor)
+        .overlay(RoundedRectangle(cornerRadius: radius).stroke(lineColor, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: radius))
     }
 
     private func slotChip(_ idx: Int, _ title: String, _ rgb: RGB8) -> some View {
@@ -723,14 +765,14 @@ private struct CustomPaletteEditorView: View {
                 Circle().fill(rgb8Color(rgb)).frame(width: 11, height: 11)
                 Text(title)
                     .font(MMTheme.techLabel(9))
-                    .foregroundStyle(on ? MMTheme.cyan : MMTheme.textDim)
+                    .foregroundStyle(on ? accentColor : dimText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .background(on ? MMTheme.cyan.opacity(0.16) : MMTheme.navy)
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? MMTheme.cyan : MMTheme.panelLine, lineWidth: 0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .background(on ? accentColor.opacity(0.16) : bgColor)
+            .overlay(RoundedRectangle(cornerRadius: isVfd ? 0 : 5).stroke(on ? accentColor : lineColor, lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: isVfd ? 0 : 5))
         }
         .buttonStyle(.plain)
     }

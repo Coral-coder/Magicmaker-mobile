@@ -227,6 +227,22 @@ fun MagicMakerAppRoot() {
             }
         }
     }
+    val closeTab: (AppTab) -> Unit = { target ->
+        val remaining: List<AppTab> = recentTabs.filter { it != target }
+        if (remaining.isEmpty()) {
+            recentTabs = listOf(AppTab.Scan)
+            tab = AppTab.Scan
+        } else {
+            recentTabs = remaining
+            if (tab == target) {
+                tab = remaining.first()
+            }
+        }
+    }
+    var tab2 by remember { mutableStateOf(AppTab.Logs) }
+    var secondaryOpen by remember { mutableStateOf(true) }
+    var pane2PickerOpen by remember { mutableStateOf(false) }
+
     if (vfdSettings.theme == VFDTheme.vfd) {
         VFDRoot(
             app = app,
@@ -234,6 +250,7 @@ fun MagicMakerAppRoot() {
             tab = vfdKey(tab),
             recent = recentTabs.map { vfdKey(it) },
             onSelectTab = { key -> appTabForVfdKey(key)?.let { tab = it } },
+            onCloseTab = { key -> appTabForVfdKey(key)?.let { closeTab(it) } },
             host = VFDHost(
                 coreGranted = coreGranted,
                 wifiGranted = wifiGranted,
@@ -247,6 +264,34 @@ fun MagicMakerAppRoot() {
 
     val skin: MMSkin = MMSkinState.skin
     val tabItems: List<GridTabItem> = remember { AppTab.entries.map { GridTabItem(it.label, tabIcon(it)) } }
+    val cfg = LocalConfiguration.current
+    val isLandscapeWide: Boolean = cfg.screenWidthDp >= 600 && cfg.screenWidthDp > cfg.screenHeightDp
+    val canSplit: Boolean = vfdSettings.multiViewEnabled && isLandscapeWide
+    val showSplit: Boolean = canSplit && secondaryOpen
+
+    @Composable
+    fun RenderTabContent(which: AppTab) {
+        when (which) {
+            AppTab.Scan -> ScanTab(state, loadInLab)
+            AppTab.Transmit -> TransmitTab(app, state, loadInLab)
+            AppTab.Wand -> WandTab(
+                app = app,
+                storeRevision = state.storeRevision,
+                starlightLoopEnabled = state.starlightLoopEnabled,
+                starlightLoopPacketId = state.starlightLoopPacketId,
+                starlightIntervalMs = state.starlightIntervalMs,
+                wandDisplayColorIndex = state.wandDisplayColorIndex,
+                running = state.running,
+            )
+            AppTab.Auto -> AutoTab(app, state)
+            AppTab.Relay -> RelayTab(state, coreGranted, wifiGranted) { wifiPermLauncher.launch(wifiPerms.toTypedArray()) }
+            AppTab.Logs -> LogsTab(app, state)
+            AppTab.Imagine -> ImagineTab(app, state, loadInLab)
+            AppTab.Diagnostics -> DiagnosticsTab(state)
+            AppTab.Lab -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
+            AppTab.Settings -> SettingsTabScreen(app, state.storeRevision)
+        }
+    }
 
     Scaffold(
         containerColor = AppColors.Navy,
@@ -258,8 +303,8 @@ fun MagicMakerAppRoot() {
             }
         },
         bottomBar = {
-            // What is on air (every tab), then the Windows-style taskbar: a START menu of every tab
-            // plus the current tab as the active window.
+            // What is on air (every tab), then the Windows-style taskbar: a START menu of every tab,
+            // open windows with close (×) buttons, and a split toggle on wide landscape displays.
             Column(Modifier.background(AppColors.Panel).navigationBarsPadding()) {
                 if (coreGranted) OnAirBar(state)
                 MMTaskBar(
@@ -267,6 +312,16 @@ fun MagicMakerAppRoot() {
                     selectedIndex = AppTab.entries.indexOf(tab),
                     onSelect = { index -> AppTab.entries.getOrNull(index)?.let { tab = it } },
                     recent = recentTabs.map { AppTab.entries.indexOf(it) },
+                    onCloseTab = { index -> AppTab.entries.getOrNull(index)?.let { closeTab(it) } },
+                    canSplit = canSplit,
+                    splitOpen = secondaryOpen,
+                    onToggleSplit = { secondaryOpen = !secondaryOpen },
+                    onOpenInSplit = { index ->
+                        AppTab.entries.getOrNull(index)?.let {
+                            tab2 = it
+                            secondaryOpen = true
+                        }
+                    },
                 )
             }
         },
@@ -278,27 +333,88 @@ fun MagicMakerAppRoot() {
                     Spacer(Modifier.height(AppDimens.gap))
                     OutlinedButton({ permLauncher.launch(allPerms.toTypedArray()) }) { Text("GRANT", style = techLabel()) }
                 }
-            } else {
-                when (tab) {
-                    AppTab.Scan -> ScanTab(state, loadInLab)
-                    AppTab.Transmit -> TransmitTab(app, state, loadInLab)
-                    AppTab.Wand -> WandTab(
-                        app = app,
-                        storeRevision = state.storeRevision,
-                        starlightLoopEnabled = state.starlightLoopEnabled,
-                        starlightLoopPacketId = state.starlightLoopPacketId,
-                        starlightIntervalMs = state.starlightIntervalMs,
-                        wandDisplayColorIndex = state.wandDisplayColorIndex,
-                        running = state.running,
-                    )
-                    AppTab.Auto -> AutoTab(app, state)
-                    AppTab.Relay -> RelayTab(state, coreGranted, wifiGranted) { wifiPermLauncher.launch(wifiPerms.toTypedArray()) }
-                    AppTab.Logs -> LogsTab(app, state)
-                    AppTab.Imagine -> ImagineTab(app, state, loadInLab)
-                    AppTab.Diagnostics -> DiagnosticsTab(state)
-                    AppTab.Lab -> LabTabScreen(app, LocalContext.current, state.storeRevision, state.labLoadTick)
-                    AppTab.Settings -> SettingsTabScreen(app, state.storeRevision)
+            } else if (showSplit) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        RenderTabContent(tab)
+                    }
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(AppColors.PanelLine))
+                    Column(Modifier.width(340.dp).fillMaxHeight().background(AppColors.Navy)) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(AppColors.Panel)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("SPLIT", style = techLabel(), color = AppColors.TextDim)
+                            Box {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(AppColors.Radius))
+                                        .background(AppColors.Navy)
+                                        .border(1.dp, AppColors.PanelLine, RoundedCornerShape(AppColors.Radius))
+                                        .clickable { pane2PickerOpen = true }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(tab2.label, style = techLabel(), color = AppColors.Cyan)
+                                    Text("▾", style = techLabel(), color = AppColors.Cyan)
+                                }
+                                DropdownMenu(
+                                    expanded = pane2PickerOpen,
+                                    onDismissRequest = { pane2PickerOpen = false },
+                                    modifier = Modifier.background(AppColors.Panel),
+                                ) {
+                                    AppTab.entries.forEach { candidate ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    candidate.label + if (candidate == tab2) " ✓" else "",
+                                                    style = techLabel(),
+                                                    color = if (candidate == tab2) AppColors.Cyan else AppColors.TextPrimary,
+                                                )
+                                            },
+                                            onClick = {
+                                                tab2 = candidate
+                                                pane2PickerOpen = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "⇄",
+                                style = techLabel(),
+                                color = AppColors.Cyan,
+                                modifier = Modifier
+                                    .clickable {
+                                        val prev = tab
+                                        tab = tab2
+                                        tab2 = prev
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                            Text(
+                                "×",
+                                style = techLabel(),
+                                color = AppColors.TextDim,
+                                modifier = Modifier
+                                    .clickable { secondaryOpen = false }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
+                        HorizontalDivider(color = AppColors.PanelLine, thickness = 0.5.dp)
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            RenderTabContent(tab2)
+                        }
+                    }
                 }
+            } else {
+                RenderTabContent(tab)
             }
         }
     }

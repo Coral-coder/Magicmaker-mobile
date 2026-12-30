@@ -168,21 +168,24 @@ private struct LinkRelayPanel: View {
 
     /// MY ANDROID PHONE: any phone, each Android relay seen or remembered by name, or a typed name.
     private var myAndroidPhonePicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Menu {
-                Button(vm.myAndroidPhone.isEmpty ? "Any phone ✓" : "Any phone") {
-                    vm.setMyAndroidPhone("")
-                }
-                ForEach(MyAndroidPhone.choices(), id: \.self) { (name: String) in
-                    Button(MyAndroidPhone.fold(name) == MyAndroidPhone.fold(vm.myAndroidPhone) ? name + " ✓" : name) {
-                        vm.setMyAndroidPhone(name)
-                    }
-                }
-                Button("Type a name…") {
-                    typedPhoneName = vm.myAndroidPhone
-                    showPhoneNamePrompt = true
-                }
-            } label: {
+        let choices: [String] = MyAndroidPhone.choices()
+        var opts: [MMAttachedDropdownOption] = [
+            MMAttachedDropdownOption(id: "any", title: "Any phone", selected: vm.myAndroidPhone.isEmpty) {
+                vm.setMyAndroidPhone("")
+            }
+        ]
+        for name in choices {
+            let isSel: Bool = MyAndroidPhone.fold(name) == MyAndroidPhone.fold(vm.myAndroidPhone)
+            opts.append(MMAttachedDropdownOption(id: "phone-\(name)", title: name, selected: isSel) {
+                vm.setMyAndroidPhone(name)
+            })
+        }
+        opts.append(MMAttachedDropdownOption(id: "type", title: "Type a name…") {
+            typedPhoneName = vm.myAndroidPhone
+            showPhoneNamePrompt = true
+        })
+        return VStack(alignment: .leading, spacing: 6) {
+            MMAttachedDropdown(options: opts) {
                 HStack {
                     Text("MY ANDROID PHONE")
                         .font(MMTheme.techLabel())
@@ -191,9 +194,13 @@ private struct LinkRelayPanel: View {
                     Text(vm.myAndroidPhone.isEmpty ? "ANY PHONE" : vm.myAndroidPhone)
                         .font(MMTheme.techLabel())
                         .foregroundStyle(MMTheme.textPrimary)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9))
+                        .foregroundStyle(MMTheme.cyanDim)
                 }
                 .padding(8)
                 .background(MMTheme.panel)
+                .overlay(Rectangle().stroke(MMTheme.panelLine, lineWidth: 0.5))
             }
             noteText(vm.myAndroidPhone.isEmpty
                      ? "Links to any Android phone in BLE GATT mode. Pick yours to ignore the others."

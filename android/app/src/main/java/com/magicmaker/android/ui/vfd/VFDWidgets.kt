@@ -470,7 +470,8 @@ object VFDW {
      *  onSelect are kept for signature/frame compatibility. */
     fun tabBar(fb: VFDFrameBuffer, L: VFDLayout, selected: String, recent: List<String>? = null,
                tabs: List<VFDTab>? = null, onSelect: ((String) -> Unit)? = null,
-               onStart: (() -> Unit)? = null, onWin: ((String) -> Unit)? = null) {
+               onStart: (() -> Unit)? = null, onWin: ((String) -> Unit)? = null,
+               onClose: ((String) -> Unit)? = null) {
         val sel: String = tabKey(selected) ?: VFDText.strip(selected).lowercase()
         val keys: List<String> = if (recent != null && recent.isNotEmpty())
             recent.map { tabKey(it) ?: VFDText.strip(it).lowercase() } else listOf(sel)
@@ -483,7 +484,7 @@ object VFDW {
         val r: Int = L.tabRows.last()
         val h: Int = L.tabH
         fb.hline(L.left, r - 3, L.width, VFDInk.dim)
-        val start = "MENU"
+        val start = "START"
         val startW: Int = VFDText.width(start) + 10
         fb.fill(L.left, r, startW, h, VFDInk.highlight)
         fb.text(L.left + 5, r + ctrlText, start, VFDSize.small, VFDInk.unlit)
@@ -494,15 +495,24 @@ object VFDW {
         val gap = 2
         val baseW: Int = VFDMath.floorDiv(avail - gap * (n - 1), n)
         val extra: Int = (avail - gap * (n - 1)) - baseW * n
+        val canClose: Boolean = onClose != null && n > 1
         var x: Int = winStart
         for ((i, key) in shown.withIndex()) {
             val bw: Int = baseW + (if (i < extra) 1 else 0)
             val active: Boolean = key == sel
             fb.box(x, r, bw, h, if (active) VFDInk.highlight else VFDInk.dim)
-            val lab: String = VFDText.fit(L.tabLabel(key), bw - 2)
-            fb.text(cx(x, bw, lab), r + ctrlText, lab, VFDSize.small, if (active) VFDInk.highlight else VFDInk.text)
+            val showClose: Boolean = canClose && bw >= 26
+            val closeW: Int = if (showClose) 9 else 0
+            val lab: String = VFDText.fit(L.tabLabel(key), bw - closeW - 2)
+            fb.text(cx(x, bw - closeW, lab), r + ctrlText, lab, VFDSize.small, if (active) VFDInk.highlight else VFDInk.text)
             val winAction: (() -> Unit)? = onWin?.let { cb -> { cb(key) } }
-            fb.tap(x, r, bw, h + 2, name = "win:$key", action = winAction)
+            fb.tap(x, r, bw - closeW, h + 2, name = "win:$key", action = winAction)
+            if (showClose) {
+                val cxPos: Int = x + bw - closeW
+                fb.text(cxPos + 2, r + ctrlText, "X", VFDSize.small, if (active) VFDInk.highlight else VFDInk.dim)
+                val closeAction: (() -> Unit)? = onClose?.let { cb -> { cb(key) } }
+                fb.tap(cxPos, r, closeW, h + 2, name = "close:$key", action = closeAction)
+            }
             x += bw + gap
         }
     }
@@ -515,12 +525,14 @@ object VFDW {
               rightTap: String? = null, recent: List<String>? = null,
               tabs: List<VFDTab>? = null, onBack: (() -> Unit)? = null,
               onRight: (() -> Unit)? = null, onTab: ((String) -> Unit)? = null,
-              onStart: (() -> Unit)? = null, onWin: ((String) -> Unit)? = null) {
+              onStart: (() -> Unit)? = null, onWin: ((String) -> Unit)? = null,
+              onClose: ((String) -> Unit)? = null) {
         fb.pushClip(0, L.safeTop, fb.cols, L.safeEnd - L.safeTop)
         header(fb, L, title, back = back, right = right, rightColor = rightColor, rightTap = rightTap,
                onBack = onBack, onRight = onRight)
         VFDW.telemetry(fb, L, telemetry)
-        tabBar(fb, L, selected = tab, recent = recent, tabs = tabs, onSelect = onTab, onStart = onStart, onWin = onWin)
+        tabBar(fb, L, selected = tab, recent = recent, tabs = tabs, onSelect = onTab, onStart = onStart, onWin = onWin,
+               onClose = onClose)
         fb.popClip()
         fb.pushClip(0, L.contentTop, fb.cols, L.contentH, dy = -scroll)
     }
