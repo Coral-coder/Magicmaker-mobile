@@ -1065,6 +1065,22 @@ do {
     expect(WandLab.record(log, wand: 0, experiment: "sl-frames", step: 0, result: "").count == 1, "an empty result clears the entry")
 }
 
+// 24. Hawkeye AMA control channel: protobuf wire writer + ControlEnvelope read commands.
+do {
+    expect(HawkeyeProtobuf.varint(0) == [0x00], "varint 0")
+    expect(HawkeyeProtobuf.varint(300) == [0xAC, 0x02], "varint 300 = AC 02")
+    expect(HawkeyeProtobuf.tag(field: 20, wire: .lengthDelimited) == [0xA2, 0x01], "tag f20 LEN = A2 01")
+    expect(HawkeyeProtobuf.hex(HawkeyeProtobuf.message { $0.varintField(1, 300) }) == "08AC02", "varint field 1 = 300")
+    expect(HawkeyeProtobuf.hex(HawkeyeProtobuf.message { $0.stringField(1, "A") }) == "0A0141", "string field 1 = A")
+    expect(HawkeyeProtobuf.hex(HawkeyeProtobuf.message { $0.messageField(20) { _ in } }) == "A20100", "empty sub-message at field 20")
+    // DIRECTIVE (command=1) + empty GetDeviceInformation (field 20) payload.
+    expect(HawkeyeProtobuf.hex(HawkeyeBand.readEnvelope(.getDeviceInformation)) == "0801A20100", "GetDeviceInformation envelope")
+    // GetFirmwareInformation is field 90: tag = (90<<3)|2 = 722 = D2 05.
+    expect(HawkeyeProtobuf.hex(HawkeyeBand.readEnvelope(.getFirmwareInformation)) == "0801D20500", "GetFirmwareInformation envelope (read-only)")
+    expect(HawkeyeBand.Command.getFirmwareInformation.isRead && !HawkeyeBand.Command.setState.isRead, "reads vs writes classified")
+    expect(HawkeyeBand.serviceUUID.hasPrefix("0000FE03"), "AMA service UUID 0xFE03")
+}
+
 print("BLOCKS: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
 

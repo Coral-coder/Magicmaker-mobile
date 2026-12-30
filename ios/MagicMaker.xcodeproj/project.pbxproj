@@ -190,6 +190,8 @@
 		09B774D27999230997816576 /* VFDWandLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */; };
 		127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */; };
 		9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154AB14FCED642472BE1D29A /* StripSettingsClient.swift */; };
+		3DD23A697A918592F6CEF944 /* HawkeyeProtobuf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75790124736C7A021F487BF7 /* HawkeyeProtobuf.swift */; };
+		702EE4E2E539978480B25327 /* HawkeyeBand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36254E62B31E66286421561B /* HawkeyeBand.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -385,6 +387,8 @@
 		7E740B9B5ECF5145110AADD2 /* VFDWandLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VFDWandLab.swift; sourceTree = "<group>"; };
 		DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsView.swift; sourceTree = "<group>"; };
 		154AB14FCED642472BE1D29A /* StripSettingsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSettingsClient.swift; sourceTree = "<group>"; };
+		75790124736C7A021F487BF7 /* HawkeyeProtobuf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HawkeyeProtobuf.swift; sourceTree = "<group>"; };
+		36254E62B31E66286421561B /* HawkeyeBand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HawkeyeBand.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -528,6 +532,8 @@
 				584D2B45DEC933B5A931F1BF /* TransmitRouter.swift */,
 				BF6C60447487CF6B74A4E2E4 /* WandLab.swift */,
 				A1B2C3D4E5F600112233AA02 /* WandCodeExplorer.swift */,
+				75790124736C7A021F487BF7 /* HawkeyeProtobuf.swift */,
+				36254E62B31E66286421561B /* HawkeyeBand.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -926,6 +932,8 @@
 				09B774D27999230997816576 /* VFDWandLab.swift in Sources */,
 				127791A6ED7C54E77217258A /* StripSettingsView.swift in Sources */,
 				9FB1BFA7AC564AF5984A4A72 /* StripSettingsClient.swift in Sources */,
+				3DD23A697A918592F6CEF944 /* HawkeyeProtobuf.swift in Sources */,
+				702EE4E2E539978480B25327 /* HawkeyeBand.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
