@@ -172,8 +172,16 @@ class MagicBandDirectProtocolTest {
         assertNotNull(parsedFeat)
         assertEquals(MagicBandDirectProtocol.CMD_GET_DEVICE_FEATURES, parsedFeat!!.command)
 
-        // 3. Stream 6 Alexa.Discovery / Discover directive
+        // 3. Stream 6 Alexa.Discovery / Discover directive.
+        // Must equal Amazon's Alexa Gadgets reference Discover directive byte-for-byte (31 bytes):
+        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }.
         val discover = MagicBandDirectProtocol.buildDiscoverDirective("disc-1")
+        val discoverRef = byteArrayOf(
+            0x0a, 0x1d, 0x0a, 0x1b, 0x0a, 0x0f,
+            0x41, 0x6c, 0x65, 0x78, 0x61, 0x2e, 0x44, 0x69, 0x73, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x79,
+            0x12, 0x08, 0x44, 0x69, 0x73, 0x63, 0x6f, 0x76, 0x65, 0x72,
+        )
+        assertArrayEquals("Discover directive matches Amazon's Alexa Gadgets reference bytes", discoverRef, discover)
         val parsedDisc = MagicBandDirectProtocol.parseEnvelope(discover)
         assertNotNull(parsedDisc)
         assertEquals(MagicBandDirectProtocol.NS_DISCOVERY, parsedDisc!!.namespace)

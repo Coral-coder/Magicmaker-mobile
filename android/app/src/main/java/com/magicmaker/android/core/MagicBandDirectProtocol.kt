@@ -1,6 +1,5 @@
 package com.magicmaker.android.core
 
-import java.util.Base64
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -391,9 +390,9 @@ object MagicBandDirectProtocol {
     }
 
     /**
-     * Wraps a nanopb payload inside the MagicBand+ Alexa Gadgets `Directive` protobuf:
-     *   field 1 (LEN): Header { field 1: namespace, field 2: name, field 3: messageId }
-     *   field 3 (LEN): payload UTF-8 JSON `{"data":"<base64>"}`
+     * Wraps a nanopb payload in the MagicBand+ Alexa Gadgets envelope:
+     *   DirectiveParserProto { directive(1) = Directive { header(1) = Header { namespace(1), name(2) }, payload(2) } }
+     * The band does not require a messageId (Amazon's reference omits it), so it is left off.
      */
     fun buildDirectiveEnvelope(
         namespace: String,
@@ -404,15 +403,16 @@ object MagicBandDirectProtocol {
         val header = ProtoWriter()
         header.writeStringField(1, namespace)
         header.writeStringField(2, name)
-        header.writeStringField(3, messageId)
 
-        val b64: String = Base64.getEncoder().encodeToString(innerProtobuf)
-        val jsonPayload: ByteArray = "{\"data\":\"$b64\"}".toByteArray(Charsets.UTF_8)
+        val directive = ProtoWriter()
+        directive.writeBytesField(1, header.toByteArray())
+        if (innerProtobuf.isNotEmpty()) {
+            directive.writeBytesField(2, innerProtobuf)
+        }
 
-        val dir = ProtoWriter()
-        dir.writeBytesField(1, header.toByteArray())
-        dir.writeBytesField(3, jsonPayload)
-        return dir.toByteArray()
+        val envelope = ProtoWriter()
+        envelope.writeBytesField(1, directive.toByteArray())
+        return envelope.toByteArray()
     }
 
     fun buildSetPersonalizedColorDirective(palette: ColorPalette, messageId: String = "mm-color"): ByteArray =
@@ -456,16 +456,9 @@ object MagicBandDirectProtocol {
     }
 
     fun buildDiscoverDirective(messageId: String = "mm-discover"): ByteArray {
-        val header = ProtoWriter()
-        header.writeStringField(1, NS_DISCOVERY)
-        header.writeStringField(2, DIR_DISCOVER)
-        header.writeStringField(3, messageId)
-        header.writeStringField(5, "3")
-
-        val dir = ProtoWriter()
-        dir.writeBytesField(1, header.toByteArray())
-        dir.writeBytesField(3, "{}".toByteArray(Charsets.UTF_8))
-        return dir.toByteArray()
+        // Exactly Amazon's Alexa Gadgets reference Discover directive (31 bytes):
+        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }, no payload.
+        return buildDirectiveEnvelope(NS_DISCOVERY, DIR_DISCOVER, ByteArray(0))
     }
 
     // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
@@ -784,8 +777,8 @@ object MagicBandDirectProtocol {
 
     /** Parses an Alexa Gadgets Event/Directive protobuf envelope sent back by the band. */
     fun parseEnvelope(data: ByteArray): IncomingEvent? {
-        var headerBytes: ByteArray? = null
-        var payloadBytes: ByteArray? = null
+        // EventParserProto { event(1) = Event { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
+        var eventBytes: ByteArray? = null
         val r = ProtoReader(data)
         while (r.hasMore()) {
             val tag: Int = r.readTag() ?: break
@@ -793,16 +786,30 @@ object MagicBandDirectProtocol {
             val wire: Int = tag and 7
             if (wire == 2) {
                 val bytes: ByteArray = r.readBytes() ?: break
-                if (field == 1) headerBytes = bytes
-                else if (field == 3 || field == 2) {
-                    // Event envelope uses field 2 (payload) or field 3 (payload)
-                    if (payloadBytes == null || field == 3) payloadBytes = bytes
-                }
+                if (field == 1) eventBytes = bytes
             } else {
                 if (!r.skip(wire)) break
             }
         }
+        val eb: ByteArray = eventBytes ?: return null
+
+        var headerBytes: ByteArray? = null
+        var payloadBytes: ByteArray? = null
+        val er = ProtoReader(eb)
+        while (er.hasMore()) {
+            val tag: Int = er.readTag() ?: break
+            val field: Int = tag ushr 3
+            val wire: Int = tag and 7
+            if (wire == 2) {
+                val bytes: ByteArray = er.readBytes() ?: break
+                if (field == 1) headerBytes = bytes
+                else if (field == 2) payloadBytes = bytes
+            } else {
+                if (!er.skip(wire)) break
+            }
+        }
         val hb: ByteArray = headerBytes ?: return null
+
         var ns = ""
         var name = ""
         val hr = ProtoReader(hb)
@@ -819,7 +826,7 @@ object MagicBandDirectProtocol {
             }
         }
         if (ns.isEmpty() && name.isEmpty()) return null
-        val inner: ByteArray = payloadBytes?.let { extractJsonBase64(it) } ?: ByteArray(0)
+        val inner: ByteArray = payloadBytes ?: ByteArray(0)
         return IncomingEvent(ns, name, inner)
     }
 
@@ -846,21 +853,6 @@ object MagicBandDirectProtocol {
             RGB8(vals[3], vals[4], vals[5]),
             RGB8(vals[6], vals[7], vals[8]),
         )
-    }
-
-    private fun extractJsonBase64(raw: ByteArray): ByteArray {
-        val text: String = raw.toString(Charsets.UTF_8)
-        val keyIdx: Int = text.indexOf("\"data\"")
-        if (keyIdx < 0) return ByteArray(0)
-        val colon: Int = text.indexOf(':', keyIdx + 6)
-        if (colon < 0) return ByteArray(0)
-        val q1: Int = text.indexOf('"', colon + 1)
-        if (q1 < 0) return ByteArray(0)
-        val q2: Int = text.indexOf('"', q1 + 1)
-        if (q2 <= q1) return ByteArray(0)
-        val b64: String = text.substring(q1 + 1, q2)
-        if (b64.isEmpty()) return ByteArray(0)
-        return runCatching { Base64.getDecoder().decode(b64) }.getOrDefault(ByteArray(0))
     }
 
     // MARK: - Minimal Protobuf Wire Writer / Reader

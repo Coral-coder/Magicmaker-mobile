@@ -499,19 +499,21 @@ enum MagicBandDirectProtocol {
         innerProtobuf: Data,
         messageId: String = "mm-1"
     ) -> Data {
+        // Alexa Gadgets DirectiveParserProto { directive(1) = Directive { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
+        // The band does not require a messageId (Amazon's reference omits it), so it is left off.
         var header = ProtoWriter()
         header.writeStringField(1, namespace)
         header.writeStringField(2, name)
-        header.writeStringField(3, messageId)
 
-        let b64: String = innerProtobuf.base64EncodedString()
-        let jsonStr: String = "{\"data\":\"" + b64 + "\"}"
-        let jsonBytes: [UInt8] = Array(jsonStr.utf8)
+        var directive = ProtoWriter()
+        directive.writeBytesField(1, header.bytes)
+        if !innerProtobuf.isEmpty {
+            directive.writeBytesField(2, [UInt8](innerProtobuf))
+        }
 
-        var dir = ProtoWriter()
-        dir.writeBytesField(1, header.bytes)
-        dir.writeBytesField(3, jsonBytes)
-        return Data(dir.bytes)
+        var envelope = ProtoWriter()
+        envelope.writeBytesField(1, directive.bytes)
+        return Data(envelope.bytes)
     }
 
     static func buildSetPersonalizedColorDirective(_ palette: ColorPalette, messageId: String = "mm-color") -> Data {
@@ -540,16 +542,9 @@ enum MagicBandDirectProtocol {
     }
 
     static func buildDiscoverDirective(messageId: String = "mm-discover") -> Data {
-        var header = ProtoWriter()
-        header.writeStringField(1, nsDiscovery)
-        header.writeStringField(2, dirDiscover)
-        header.writeStringField(3, messageId)
-        header.writeStringField(5, "3")
-
-        var dir = ProtoWriter()
-        dir.writeBytesField(1, header.bytes)
-        dir.writeBytesField(3, Array("{}".utf8))
-        return Data(dir.bytes)
+        // Exactly Amazon's Alexa Gadgets reference Discover directive (31 bytes):
+        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }, no payload.
+        return buildDirectiveEnvelope(namespace: nsDiscovery, name: dirDiscover, innerProtobuf: Data())
     }
 
     // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
@@ -877,8 +872,8 @@ enum MagicBandDirectProtocol {
     }
 
     static func parseEnvelope(_ data: Data) -> IncomingEvent? {
-        var headerBytes: [UInt8]? = nil
-        var payloadBytes: [UInt8]? = nil
+        // EventParserProto { event(1) = Event { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
+        var eventBytes: [UInt8]? = nil
         var r = ProtoReader([UInt8](data))
         while r.hasMore {
             guard let tag = r.readTag() else { break }
@@ -886,16 +881,30 @@ enum MagicBandDirectProtocol {
             let wire: Int = Int(tag & 7)
             if wire == 2 {
                 guard let b = r.readBytes() else { break }
-                if field == 1 {
-                    headerBytes = b
-                } else if field == 3 || field == 2 {
-                    if payloadBytes == nil || field == 3 { payloadBytes = b }
-                }
+                if field == 1 { eventBytes = b }
             } else {
                 if !r.skip(wire) { break }
             }
         }
+        guard let eb = eventBytes else { return nil }
+
+        var headerBytes: [UInt8]? = nil
+        var payloadBytes: [UInt8]? = nil
+        var er = ProtoReader(eb)
+        while er.hasMore {
+            guard let tag = er.readTag() else { break }
+            let field: Int = Int(tag >> 3)
+            let wire: Int = Int(tag & 7)
+            if wire == 2 {
+                guard let b = er.readBytes() else { break }
+                if field == 1 { headerBytes = b }
+                else if field == 2 { payloadBytes = b }
+            } else {
+                if !er.skip(wire) { break }
+            }
+        }
         guard let hb = headerBytes else { return nil }
+
         var ns: String = ""
         var name: String = ""
         var hr = ProtoReader(hb)
@@ -913,7 +922,7 @@ enum MagicBandDirectProtocol {
             }
         }
         if ns.isEmpty && name.isEmpty { return nil }
-        let inner: Data = payloadBytes.map { extractJsonBase64($0) } ?? Data()
+        let inner: Data = payloadBytes.map { Data($0) } ?? Data()
         return IncomingEvent(namespace: ns, name: name, innerProtobuf: inner)
     }
 
@@ -939,20 +948,6 @@ enum MagicBandDirectProtocol {
             RGB8(r: vals[3], g: vals[4], b: vals[5]),
             RGB8(r: vals[6], g: vals[7], b: vals[8]),
         ]
-    }
-
-    private static func extractJsonBase64(_ raw: [UInt8]) -> Data {
-        guard let text = String(bytes: raw, encoding: .utf8),
-              let keyRange = text.range(of: "\"data\"") else { return Data() }
-        let afterKey = text[keyRange.upperBound...]
-        guard let colon = afterKey.firstIndex(of: ":") else { return Data() }
-        let afterColon = afterKey[text.index(after: colon)...]
-        guard let q1 = afterColon.firstIndex(of: "\"") else { return Data() }
-        let afterQ1 = afterColon[text.index(after: q1)...]
-        guard let q2 = afterQ1.firstIndex(of: "\"") else { return Data() }
-        let b64 = String(afterQ1[..<q2])
-        if b64.isEmpty { return Data() }
-        return Data(base64Encoded: b64) ?? Data()
     }
 
     // MARK: - Minimal Protobuf Wire Writer / Reader
