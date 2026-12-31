@@ -197,6 +197,7 @@
 		BB99C5B21ED3432FFAD621B0 /* EffectFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1A1E6F27CFCCEFDDA99451 /* EffectFingerprint.swift */; };
 		3DD23A697A918592F6CEF944 /* HawkeyeProtobuf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75790124736C7A021F487BF7 /* HawkeyeProtobuf.swift */; };
 		702EE4E2E539978480B25327 /* HawkeyeBand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36254E62B31E66286421561B /* HawkeyeBand.swift */; };
+		E00B7D408C1E09D89E5205E7 /* HawkeyeBandView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 337D6029ECDF4B0F22BF828F /* HawkeyeBandView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -399,6 +400,7 @@
 		AB1A1E6F27CFCCEFDDA99451 /* EffectFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectFingerprint.swift; sourceTree = "<group>"; };
 		75790124736C7A021F487BF7 /* HawkeyeProtobuf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HawkeyeProtobuf.swift; sourceTree = "<group>"; };
 		36254E62B31E66286421561B /* HawkeyeBand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HawkeyeBand.swift; sourceTree = "<group>"; };
+		337D6029ECDF4B0F22BF828F /* HawkeyeBandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HawkeyeBandView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -654,6 +656,7 @@
 				E7F01F69DAF6644FE495BDA7 /* MMSkin.swift */,
 				AB78FA60FC66E329ED740C71 /* DotBandFaceView.swift */,
 				DC6F6A076C7F2ECC4A84B849 /* StripSettingsView.swift */,
+				337D6029ECDF4B0F22BF828F /* HawkeyeBandView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -954,6 +957,7 @@
 				BB99C5B21ED3432FFAD621B0 /* EffectFingerprint.swift in Sources */,
 				3DD23A697A918592F6CEF944 /* HawkeyeProtobuf.swift in Sources */,
 				702EE4E2E539978480B25327 /* HawkeyeBand.swift in Sources */,
+				E00B7D408C1E09D89E5205E7 /* HawkeyeBandView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -65,6 +65,8 @@ struct SettingsScreen: View {
                 header
                 SettingsAppearanceSection()
                     .padding(.top, 8)
+                SettingsBandSection()
+                    .padding(.top, 8)
                 SettingsMapSection()
                     .padding(.top, 8)
                 transmissionSection
@@ -475,6 +477,23 @@ struct SettingsScreen: View {
 
 /// THEME (STANDARD / VFD) and, under the VFD theme, its BASE COLOUR: the six presets and CUSTOM
 /// with the system colour picker. Both themes read these from `VFDSettings`.
+private struct SettingsBandSection: View {
+    @State private var show = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("MAGICBAND")
+                .font(MMTheme.techHeader())
+                .foregroundStyle(MMTheme.cyan)
+            Text("Connect to your MagicBand+ over Bluetooth to read it and set colours and animations.")
+                .font(MMTheme.techLabel())
+                .foregroundStyle(MMTheme.textDim)
+            MMPrimaryButton(title: "Connect to MagicBand", enabled: true) { show = true }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $show) { HawkeyeBandView() }
+    }
+}
+
 private struct SettingsAppearanceSection: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
     /// VFD theme only: the standard street map inside the grid (DIAG). Off by default.
