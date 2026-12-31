@@ -58,6 +58,8 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     @Published private(set) var isError: Bool = false
     @Published private(set) var bandColors: [RGB8]? = nil
     @Published private(set) var busy: Bool = false
+    /// What was sent and received during the current (or last) connection, newest last.
+    @Published private(set) var trace: [String] = []
 
     var isReady: Bool {
         (phase == .ready || phase == .busy) && handshakeStage == .complete && connectedId != nil && rxChar != nil
@@ -70,11 +72,25 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     private enum HandshakeStage: Equatable {
         case none
         case waitVersion
+        case waitDeviceInfo
         case waitDeviceFeatures
+        case waitFirmwareInfo
         case waitDiscoverResponse
-        case waitCentralInfo
         case sendingCentralInfo
         case complete
+
+        var label: String {
+            switch self {
+            case .none: return "connect"
+            case .waitVersion: return "Bluetooth pairing / version packet"
+            case .waitDeviceInfo: return "device info"
+            case .waitDeviceFeatures: return "device features"
+            case .waitFirmwareInfo: return "firmware info"
+            case .waitDiscoverResponse: return "discover"
+            case .sendingCentralInfo: return "phone info"
+            case .complete: return "connected"
+            }
+        }
     }
 
     private struct QueuedOp {
@@ -99,8 +115,12 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     private var handshakeStepTimer: Timer?
     private var handshakeStage: HandshakeStage = .none
     private var bandPacketSize: Int = 0
-    private var nextTxnId: Int = 1
-    private var nextMsgId: Int = 1
+    private var nextTxnId: Int = 0
+    /// The app id the band gave this phone in its AppId event (0 until then).
+    private var bandAppId: Int = 0
+    /// The band's serial number, which is also its endpoint id in every custom directive.
+    private var bandSerial: String = ""
+    private var traceStart: Date = Date()
     private var opQueue: [QueuedOp] = []
     private var chunkQueue: [Data] = []
     private var currentOpLabel: String = ""
@@ -193,14 +213,14 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
     // MARK: - High-level MagicBand+ commands
 
     func readPersonalizedColor() {
-        let env: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(messageId: nextId())
+        let env: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(endpointId: bandSerial)
         enqueueDirective(label: "Reading band colors", envelope: env)
     }
 
     func setPersonalizedColor(_ palette: MagicBandDirectProtocol.ColorPalette) {
-        let setEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, messageId: nextId())
+        let setEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, endpointId: bandSerial)
         enqueueDirective(label: "Palette: \(palette.name)", envelope: setEnv)
-        let getEnv: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(messageId: nextId())
+        let getEnv: Data = MagicBandDirectProtocol.buildGetPersonalizedColorDirective(endpointId: bandSerial)
         enqueueDirective(label: "Confirming colors", envelope: getEnv)
     }
 
@@ -208,7 +228,7 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         let env: Data = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(
             frames: frames,
             loopCount: loopCount,
-            messageId: nextId()
+            endpointId: bandSerial
         )
         enqueueDirective(label: "Preview: \(label)", envelope: env)
     }
@@ -218,13 +238,13 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         frames: [AnimagictotlFrame],
         target: MagicBandDirectProtocol.AssetTarget = .defaultTheme
     ) {
-        let colorEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, messageId: nextId())
+        let colorEnv: Data = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, endpointId: bandSerial)
         enqueueDirective(label: "Palette: \(palette.name)", envelope: colorEnv)
         for slotId in target.slotIds {
             if let assetEnv = MagicBandDirectProtocol.buildCustomizeAssetDirective(
                 assetId: slotId,
                 frames: frames,
-                messageId: nextId()
+                endpointId: bandSerial
             ) {
                 enqueueDirective(label: "Writing slot \(slotId)", envelope: assetEnv)
             }
@@ -232,7 +252,7 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         let playEnv: Data = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(
             frames: frames,
             loopCount: 1,
-            messageId: nextId()
+            endpointId: bandSerial
         )
         enqueueDirective(label: "Playing \(palette.name)", envelope: playEnv)
     }
@@ -245,10 +265,15 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         }
     }
 
-    private func nextId() -> String {
-        let s = "mm-\(nextMsgId)"
-        nextMsgId += 1
-        return s
+    /// One line in the pairing log. The log survives a disconnect, so a failed attempt can be read.
+    private func note(_ line: String) {
+        let ms: Int = Int(Date().timeIntervalSince(traceStart) * 1000)
+        trace.append("\(ms)ms \(line)")
+        if trace.count > 120 { trace.removeFirst(trace.count - 120) }
+    }
+
+    private static func hex(_ data: Data) -> String {
+        return data.map { String(format: "%02X", $0) }.joined()
     }
 
     private func clearLink() {
@@ -260,6 +285,9 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         handshakeStepTimer = nil
         handshakeStage = .none
         bandPacketSize = 0
+        nextTxnId = 0
+        bandAppId = 0
+        bandSerial = ""
         writeInFlight = false
         opQueue = []
         chunkQueue = []
@@ -347,6 +375,9 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         phase = .connecting
         statusText = "Connecting to \(display)..."
         isError = false
+        trace = []
+        traceStart = Date()
+        note("CONNECT \(display)")
         cm.connect(p, options: nil)
     }
 
@@ -372,37 +403,37 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
             guard let self = self, self.handshakeStage != .complete, self.handshakeStage != .none else { return }
             self.phase = .error
             self.busy = false
-            self.statusText = "Pairing handshake timed out — hold band button until blue pulse and retry"
+            self.statusText = "No answer from the band at step: \(self.handshakeStage.label)"
             self.isError = true
+            self.note("TIMEOUT at \(self.handshakeStage.label)")
+            self.handshakeStage = .none
             if let p = self.peripheral {
                 self.central?.cancelPeripheralConnection(p)
             }
         }
     }
 
+    /// The band's handshake is strictly one question at a time: version packet, device info,
+    /// features, firmware info, Discover, then our own details. Each is sent only once the
+    /// previous answer has arrived.
     private func startAmaControlHandshake() {
         guard handshakeStage == .waitVersion else { return }
         handshakeStepTimer?.invalidate()
         handshakeStepTimer = nil
-        handshakeStage = .waitDeviceFeatures
         phase = .connecting
-        statusText = "Handshake 1/3: Reading band info & features..."
+        sendHandshakeStep(.waitDeviceInfo, step: 1, MagicBandDirectProtocol.amaStreamControl,
+                          MagicBandDirectProtocol.buildGetDeviceInformationControl())
+    }
+
+    private func sendHandshakeStep(_ stage: HandshakeStage, step: Int, _ streamId: UInt8, _ payload: Data) {
+        handshakeStage = stage
+        statusText = "Handshake \(step)/5: \(stage.label)..."
         isError = false
         enqueueOp(
             QueuedOp(
-                label: "Handshake 1/3: Device info",
-                streamId: MagicBandDirectProtocol.amaStreamControl,
-                payload: MagicBandDirectProtocol.buildGetDeviceInformationControl(),
-                rawPacket: nil,
-                isHandshake: true,
-                completesHandshake: false
-            )
-        )
-        enqueueOp(
-            QueuedOp(
-                label: "Handshake 1/3: Device features",
-                streamId: MagicBandDirectProtocol.amaStreamControl,
-                payload: MagicBandDirectProtocol.buildGetDeviceFeaturesControl(),
+                label: "Handshake \(step)/5: \(stage.label)",
+                streamId: streamId,
+                payload: payload,
                 rawPacket: nil,
                 isHandshake: true,
                 completesHandshake: false
@@ -410,35 +441,38 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         )
     }
 
-    private func sendDiscoverHandshake() {
-        guard handshakeStage == .waitDeviceFeatures else { return }
-        handshakeStage = .waitDiscoverResponse
-        statusText = "Handshake 2/3: Discovering MagicBand+..."
-        isError = false
-        enqueueOp(
-            QueuedOp(
-                label: "Handshake 2/3: Discover",
-                streamId: MagicBandDirectProtocol.amaStreamGadget,
-                payload: MagicBandDirectProtocol.buildDiscoverDirective(messageId: nextId()),
-                rawPacket: nil,
-                isHandshake: true,
-                completesHandshake: false
-            )
-        )
+    /// Moves on when the answer to the current question arrives.
+    private func handleControlResponse(_ ctrl: MagicBandDirectProtocol.ControlMessage) {
+        switch (handshakeStage, ctrl.command) {
+        case (.waitDeviceInfo, MagicBandDirectProtocol.cmdGetDeviceInformation):
+            bandSerial = ctrl.deviceSerial
+            if !ctrl.deviceName.isEmpty { connectedName = ctrl.deviceName }
+            sendHandshakeStep(.waitDeviceFeatures, step: 2, MagicBandDirectProtocol.amaStreamControl,
+                              MagicBandDirectProtocol.buildGetDeviceFeaturesControl())
+        case (.waitDeviceFeatures, MagicBandDirectProtocol.cmdGetDeviceFeatures):
+            sendHandshakeStep(.waitFirmwareInfo, step: 3, MagicBandDirectProtocol.amaStreamControl,
+                              MagicBandDirectProtocol.buildGetFirmwareInformationControl())
+        case (.waitFirmwareInfo, MagicBandDirectProtocol.cmdGetFirmwareInformation):
+            sendHandshakeStep(.waitDiscoverResponse, step: 4, MagicBandDirectProtocol.amaStreamGadget,
+                              MagicBandDirectProtocol.buildDiscoverDirective())
+        default:
+            break
+        }
     }
 
     private func sendCentralInfoReply() {
         handshakeStepTimer?.invalidate()
         handshakeStepTimer = nil
-        let finishing: Bool = (handshakeStage != .complete)
+        // It ends the handshake only as the last step; an early or repeated request is just answered.
+        let finishing: Bool = (handshakeStage == .waitDiscoverResponse)
         if finishing {
             handshakeStage = .sendingCentralInfo
-            statusText = "Handshake 3/3: Confirming iPhone platform..."
+            statusText = "Handshake 5/5: phone info..."
             isError = false
         }
         enqueueOp(
             QueuedOp(
-                label: "Handshake 3/3: Platform info",
+                label: "Handshake 5/5: phone info",
                 streamId: MagicBandDirectProtocol.amaStreamControl,
                 payload: MagicBandDirectProtocol.buildCentralInformationResponse(
                     name: "MagicMaker",
@@ -466,6 +500,7 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         busy = false
         statusText = "Paired & connected to \(name)"
         isError = false
+        note("CONNECTED")
         readPersonalizedColor()
     }
 
@@ -532,8 +567,11 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
             if let raw = nextOp.rawPacket {
                 chunkQueue = [raw]
             } else {
-                let tid: Int = nextTxnId
-                nextTxnId = nextTxnId >= 15 ? 1 : (nextTxnId + 1)
+                var tid: Int = 0
+                if !nextOp.isHandshake {
+                    tid = MagicBandDirectProtocol.transactionNibble(appId: bandAppId, transaction: nextTxnId)
+                    nextTxnId = (nextTxnId + 1) & 0x03
+                }
                 let writeType: CBCharacteristicWriteType = effectiveWriteType(for: rx)
                 let localMax: Int = max(20, min(244, p.maximumWriteValueLength(for: writeType)))
                 let maxLen: Int = bandPacketSize >= 20 ? min(localMax, bandPacketSize) : localMax
@@ -556,6 +594,7 @@ final class MagicBandDirectClient: NSObject, ObservableObject {
         let chunk: Data = chunkQueue.removeFirst()
         let writeType: CBCharacteristicWriteType = effectiveWriteType(for: rx)
         writeInFlight = true
+        note("TX \(Self.hex(chunk))")
         writeTimer?.invalidate()
         if writeType == .withResponse {
             writeTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
@@ -624,6 +663,7 @@ extension MagicBandDirectClient: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        note("LINK UP")
         statusText = "Discovering MagicBand+ services..."
         isError = false
         peripheral.discoverServices([Self.amaServiceUUID])
@@ -637,12 +677,25 @@ extension MagicBandDirectClient: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        let wasHandshaking: Bool = handshakeStage != .none && handshakeStage != .complete
+        guard self.peripheral == nil || self.peripheral?.identifier == peripheral.identifier else { return }
+        let failedStage: HandshakeStage = handshakeStage
+        let wasHandshaking: Bool = failedStage != .none && failedStage != .complete
         let hadError: Bool = error != nil || wasHandshaking
+        let reason: String = error.map { "\($0.localizedDescription) [\(($0 as NSError).domain) \(($0 as NSError).code)]" } ?? "no reason given"
+        note("DISCONNECTED at \(failedStage.label): \(reason)")
+        // A timeout already explained itself and then closed the link: keep its message.
+        if failedStage == .none && phase == .error {
+            clearLink()
+            return
+        }
         clearLink()
         phase = wasHandshaking ? .error : .idle
         if wasHandshaking {
-            statusText = "Band disconnected during handshake — hold band button until blue pulse and retry"
+            if (error as? CBError)?.code == .peerRemovedPairingInformation {
+                statusText = "The band no longer knows this iPhone. In iOS Settings > Bluetooth, forget the MagicBand+, then hold the band's button until it pulses blue and pair again"
+            } else {
+                statusText = "Band disconnected at step: \(failedStage.label) — \(reason)"
+            }
         } else {
             statusText = hadError ? "Band disconnected — tap Reconnect" : "Disconnected"
         }
@@ -696,6 +749,7 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
         if let err = error {
             handshakeStage = .none
             phase = .error
+            note("NOTIFY FAILED: \(err.localizedDescription)")
             statusText = "Pairing required: \(err.localizedDescription)"
             isError = true
             return
@@ -705,7 +759,10 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
             statusText = "Waiting for MagicBand+ AMA handshake..."
             isError = false
             handshakeStepTimer?.invalidate()
-            handshakeStepTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            // The band speaks first. Asking before its version packet breaks the sequence, so this
+            // is only for a link another app already opened, where that packet has been and gone.
+            handshakeStepTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+                self?.note("NO VERSION PACKET, starting anyway")
                 self?.startAmaControlHandshake()
             }
         }
@@ -716,6 +773,7 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
         writeTimer = nil
         writeInFlight = false
         if let err = error {
+            note("WRITE FAILED: \(err.localizedDescription)")
             chunkQueue = []
             opQueue = []
             currentOpCompletesHandshake = false
@@ -730,6 +788,7 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard error == nil, let data = characteristic.value else { return }
+        note("RX \(Self.hex(data))")
 
         // 1. Check for the 20-byte AMA Transport Version Packet (FE 03 03 00 <pktSize> <maxTx> ...).
         if let ver = MagicBandDirectProtocol.parseAmaVersionPacket(data) {
@@ -762,11 +821,7 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
         if frame.streamId == MagicBandDirectProtocol.amaStreamControl {
             guard let ctrl = MagicBandDirectProtocol.parseControlEnvelope(frame.payload) else { return }
             if ctrl.isResponse {
-                if ctrl.command == MagicBandDirectProtocol.cmdGetDeviceInformation && !ctrl.deviceName.isEmpty {
-                    connectedName = ctrl.deviceName
-                } else if ctrl.command == MagicBandDirectProtocol.cmdGetDeviceFeatures {
-                    sendDiscoverHandshake()
-                }
+                handleControlResponse(ctrl)
             } else if ctrl.command == MagicBandDirectProtocol.cmdGetCentralInformation {
                 sendCentralInfoReply()
             }
@@ -774,18 +829,17 @@ extension MagicBandDirectClient: CBPeripheralDelegate {
         }
 
         if frame.streamId == MagicBandDirectProtocol.amaStreamGadget {
+            // Whatever the band says first after Discover, the phone's details come next.
+            if handshakeStage == .waitDiscoverResponse {
+                sendCentralInfoReply()
+            }
             guard let evt = MagicBandDirectProtocol.parseEnvelope(frame.payload) else { return }
+            if evt.name == "AppId" {
+                bandAppId = MagicBandDirectProtocol.parseAppId(evt.innerProtobuf)
+                note("APP ID \(bandAppId)")
+            }
             if evt.name == MagicBandDirectProtocol.evtDiscoverResponse {
-                if handshakeStage == .waitDiscoverResponse {
-                    handshakeStage = .waitCentralInfo
-                    statusText = "Handshake 3/3: Confirming link..."
-                    isError = false
-                    handshakeStepTimer?.invalidate()
-                    handshakeStepTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
-                        guard let self = self, self.handshakeStage == .waitCentralInfo else { return }
-                        self.completeHandshake()
-                    }
-                }
+                return
             } else if evt.name == "PersonalizedColorStatus" {
                 if let colors = MagicBandDirectProtocol.parsePersonalizedColorStatus(evt.innerProtobuf) {
                     bandColors = colors

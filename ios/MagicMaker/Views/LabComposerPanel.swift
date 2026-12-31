@@ -696,6 +696,7 @@ private struct LabGallerySheet: View {
                 .padding(12)
             }
             .background(MMTheme.navy)
+            .mmFullWidth()
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -947,6 +948,7 @@ private struct LabStepEditorSheet: View {
                     }
                 }
             }
+            .mmFullWidth()
             .navigationTitle((step?.title ?? "STEP").uppercased())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

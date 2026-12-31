@@ -144,6 +144,7 @@ private struct LabControlDetailSheet: View {
                 .padding(16)
             }
             .background(MMTheme.navy)
+            .mmFullWidth()
             .navigationTitle(control.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("CLOSE") { onClose() } } }

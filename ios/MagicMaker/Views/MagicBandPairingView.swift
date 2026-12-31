@@ -111,6 +111,7 @@ struct MagicBandPairingSheet: View {
                     statusPanel
                     actionControls
                     discoveredList
+                    traceLog
                     Text("Tip: Hold the button on the back of your MagicBand+ until it pulses blue before pairing for the first time. Accept the iOS Bluetooth pairing prompt when it appears.")
                         .font(MMTheme.techLabel())
                         .foregroundStyle(dimText)
@@ -119,6 +120,7 @@ struct MagicBandPairingSheet: View {
                 .padding(12)
             }
             .background(bgColor)
+            .mmFullWidth()
             .navigationTitle("MagicBand+ Pairing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(bgColor, for: .navigationBar)
@@ -279,6 +281,31 @@ struct MagicBandPairingSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+    }
+
+    /// The exact packets of the last attempt, so a failed pairing can be copied and diagnosed.
+    @ViewBuilder
+    private var traceLog: some View {
+        if !band.trace.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("PAIRING LOG")
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(accentDim)
+                Text(band.trace.joined(separator: "\n"))
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(primaryText)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(panelColor)
+                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(lineColor, lineWidth: 0.75))
+                Button { UIPasteboard.general.string = band.trace.joined(separator: "\n") } label: {
+                    outlineButtonLabel("COPY PAIRING LOG")
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -467,6 +494,7 @@ struct BandPaletteStudioView: View {
             }
             .padding(10)
             .background(bgColor)
+            .mmFullWidth()
             .navigationTitle("Band Palette Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(bgColor, for: .navigationBar)

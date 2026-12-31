@@ -90,7 +90,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     # App Store Connect only accepts builds made with the iOS 27 SDK (Xcode 27) or later.
-    runs-on: xcode-26.5
+    runs-on: xcode-27
     timeout-minutes: 90
     concurrency:
       group: ios-testflight-upload

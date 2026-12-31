@@ -40,6 +40,7 @@ enum MagicBandDirectProtocol {
     static let cmdGetDeviceInformation: Int = 20
     static let cmdGetDeviceConfiguration: Int = 21
     static let cmdGetDeviceFeatures: Int = 28
+    static let cmdGetFirmwareInformation: Int = 90
     static let cmdGetCentralInformation: Int = 103
 
     /// AMA CentralInformation.Platform enum (`0x0adc7d` in 61.gbl).
@@ -493,58 +494,118 @@ enum MagicBandDirectProtocol {
         return Data(pb.bytes)
     }
 
+    /// Header ids the band sees for this app run (32 hex digits, as a UUID without dashes).
+    private static let sessionMessageId: String = hexId()
+    private static let sessionCorrelationToken: String = hexId()
+    private static let sessionBearerToken: String = hexId()
+    private static let payloadVersion: String = "3.0"
+
+    private static func hexId() -> String {
+        return UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+    }
+
+    /// Envelope { header(1) = Header { namespace(1), name(2), messageId(3), correlationToken(4),
+    /// payloadVersion(5) }, endpoint(2) = Endpoint { id(1) }, payload(3) }. There is no outer
+    /// wrapper message: a header one level deeper is unreadable to the band.
+    private static func buildEnvelope(namespace: String, name: String, endpointId: String, payload: [UInt8]) -> Data {
+        var header = ProtoWriter()
+        header.writeStringField(1, namespace)
+        header.writeStringField(2, name)
+        header.writeStringField(3, sessionMessageId)
+        header.writeStringField(4, sessionCorrelationToken)
+        header.writeStringField(5, payloadVersion)
+
+        var envelope = ProtoWriter()
+        envelope.writeBytesField(1, header.bytes)
+        if !endpointId.isEmpty {
+            var endpoint = ProtoWriter()
+            endpoint.writeStringField(1, endpointId)
+            envelope.writeBytesField(2, endpoint.bytes)
+        }
+        envelope.writeBytesField(3, payload)
+        return Data(envelope.bytes)
+    }
+
+    /// A Custom.DisneyMagicBand.* directive. `endpointId` is the band's serial number (from
+    /// GET_DEVICE_INFORMATION); the protobuf travels base64 encoded inside a small JSON object.
     static func buildDirectiveEnvelope(
         namespace: String,
         name: String,
         innerProtobuf: Data,
-        messageId: String = "mm-1"
+        endpointId: String = ""
     ) -> Data {
-        // Alexa Gadgets DirectiveParserProto { directive(1) = Directive { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
-        // The band does not require a messageId (Amazon's reference omits it), so it is left off.
-        var header = ProtoWriter()
-        header.writeStringField(1, namespace)
-        header.writeStringField(2, name)
+        return buildEnvelope(namespace: namespace, name: name, endpointId: endpointId,
+                             payload: encodeJsonData(innerProtobuf))
+    }
 
-        var directive = ProtoWriter()
-        directive.writeBytesField(1, header.bytes)
-        if !innerProtobuf.isEmpty {
-            directive.writeBytesField(2, [UInt8](innerProtobuf))
+    /// `{"data":<base64>}`. The value is NOT quoted and each base64 line (76 characters) ends in a
+    /// line feed: the band is known to accept exactly this form, so keep it byte for byte.
+    static func encodeJsonData(_ inner: Data) -> [UInt8] {
+        let b64: [UInt8] = Array(inner.base64EncodedString().utf8)
+        var out: [UInt8] = Array("{\"data\":".utf8)
+        var i: Int = 0
+        while i < b64.count {
+            let end: Int = min(i + 76, b64.count)
+            out.append(contentsOf: b64[i..<end])
+            out.append(0x0A)
+            i = end
         }
-
-        var envelope = ProtoWriter()
-        envelope.writeBytesField(1, directive.bytes)
-        return Data(envelope.bytes)
+        out.append(0x7D)
+        return out
     }
 
-    static func buildSetPersonalizedColorDirective(_ palette: ColorPalette, messageId: String = "mm-color") -> Data {
+    /// The protobuf inside a `{"data": ...}` payload, quoted or not. Empty when there is none.
+    static func decodeJsonData(_ payload: [UInt8]) -> Data {
+        guard let text = String(bytes: payload, encoding: .utf8),
+              let key = text.range(of: "\"data\""),
+              let colon = text[key.upperBound...].firstIndex(of: ":") else { return Data() }
+        var b64: String = ""
+        for ch in text[text.index(after: colon)...] {
+            if ch == "}" || ch == "," { break }
+            if ch == "\"" {
+                if b64.isEmpty { continue }
+                break
+            }
+            if ch == "\\" || ch.isWhitespace { continue }
+            b64.append(ch)
+        }
+        return Data(base64Encoded: b64) ?? Data()
+    }
+
+    static func buildSetPersonalizedColorDirective(_ palette: ColorPalette, endpointId: String = "") -> Data {
         let inner: Data = encodeSetPersonalizedColorPayload(palette.primary, palette.secondary, palette.accent)
-        return buildDirectiveEnvelope(namespace: nsInPark, name: dirSetPersonalizedColor, innerProtobuf: inner, messageId: messageId)
+        return buildDirectiveEnvelope(namespace: nsInPark, name: dirSetPersonalizedColor, innerProtobuf: inner, endpointId: endpointId)
     }
 
-    static func buildGetPersonalizedColorDirective(messageId: String = "mm-get-color") -> Data {
-        return buildDirectiveEnvelope(namespace: nsInPark, name: dirGetPersonalizedColor, innerProtobuf: Data(), messageId: messageId)
+    static func buildGetPersonalizedColorDirective(endpointId: String = "") -> Data {
+        return buildDirectiveEnvelope(namespace: nsInPark, name: dirGetPersonalizedColor, innerProtobuf: Data(), endpointId: endpointId)
     }
 
-    static func buildCustomizeAssetDirective(assetId: Int, frames: [AnimagictotlFrame], messageId: String = "mm-asset") -> Data? {
+    static func buildCustomizeAssetDirective(assetId: Int, frames: [AnimagictotlFrame], endpointId: String = "") -> Data? {
         let anim: Data = Animagictotl.encode(clampFrames(frames))
         guard let inner = encodeCustomizeAssetPayload(assetId: assetId, animBytes: anim) else { return nil }
-        return buildDirectiveEnvelope(namespace: nsAsset, name: dirCustomizeAsset, innerProtobuf: inner, messageId: messageId)
+        return buildDirectiveEnvelope(namespace: nsAsset, name: dirCustomizeAsset, innerProtobuf: inner, endpointId: endpointId)
     }
 
     static func buildPlayCustomAnimationDirective(
         frames: [AnimagictotlFrame],
         loopCount: Int = 2,
-        messageId: String = "mm-play"
+        endpointId: String = ""
     ) -> Data {
         let anim: Data = Animagictotl.encode(clampFrames(frames))
         let inner: Data = encodePlayCustomAnimationPayload(animBytes: anim, loopCount: loopCount)
-        return buildDirectiveEnvelope(namespace: nsAnimation, name: dirPlayCustomAnimation, innerProtobuf: inner, messageId: messageId)
+        return buildDirectiveEnvelope(namespace: nsAnimation, name: dirPlayCustomAnimation, innerProtobuf: inner, endpointId: endpointId)
     }
 
-    static func buildDiscoverDirective(messageId: String = "mm-discover") -> Data {
-        // Exactly Amazon's Alexa Gadgets reference Discover directive (31 bytes):
-        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }, no payload.
-        return buildDirectiveEnvelope(namespace: nsDiscovery, name: dirDiscover, innerProtobuf: Data())
+    /// Alexa.Discovery / Discover, whose payload is Discover { scope(1) = Scope { bearerToken(1) = { token(1) } } }.
+    static func buildDiscoverDirective() -> Data {
+        var bearer = ProtoWriter()
+        bearer.writeStringField(1, sessionBearerToken)
+        var scope = ProtoWriter()
+        scope.writeBytesField(1, bearer.bytes)
+        var discover = ProtoWriter()
+        discover.writeBytesField(1, scope.bytes)
+        return buildEnvelope(namespace: nsDiscovery, name: dirDiscover, endpointId: "", payload: discover.bytes)
     }
 
     // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
@@ -567,11 +628,10 @@ enum MagicBandDirectProtocol {
         return AmaVersionInfo(major: major, minor: minor, packetSize: pktSize, maxTransactionSize: maxTx)
     }
 
-    /// Builds a Stream 0 AMA ControlEnvelope command with an empty submessage payload at `payloadTag`.
-    static func buildControlCommand(_ command: Int, payloadTag: Int? = nil) -> Data {
+    /// A Stream 0 ControlEnvelope request: the command number (field 1) and nothing else.
+    static func buildControlCommand(_ command: Int) -> Data {
         var pb = ProtoWriter()
         pb.writeVarintField(1, UInt32(command))
-        pb.writeBytesField(payloadTag ?? command, [])
         return Data(pb.bytes)
     }
 
@@ -581,6 +641,27 @@ enum MagicBandDirectProtocol {
 
     static func buildGetDeviceFeaturesControl() -> Data {
         return buildControlCommand(cmdGetDeviceFeatures)
+    }
+
+    static func buildGetFirmwareInformationControl() -> Data {
+        return buildControlCommand(cmdGetFirmwareInformation)
+    }
+
+    /// Low nibble of a packet's first byte: the app id the band assigned (0...3) and a
+    /// transaction number (0...3). The handshake always uses 0 / 0.
+    static func transactionNibble(appId: Int, transaction: Int) -> Int {
+        return ((appId & 0x03) << 2) | (transaction & 0x03)
+    }
+
+    /// The app id in a Custom.DisneyMagicBand.System / AppId event: AppIDEventPayload { app_id(1) }.
+    static func parseAppId(_ innerProtobuf: Data) -> Int {
+        var r = ProtoReader([UInt8](innerProtobuf))
+        while r.hasMore {
+            guard let tag = r.readTag() else { break }
+            if tag == 0x08 { return Int((r.readVarint() ?? 0) & 0x03) }
+            if !r.skip(Int(tag & 7)) { break }
+        }
+        return 0
     }
 
     /// Builds the Stream 0 `ControlEnvelope` response to `GET_CENTRAL_INFORMATION` (103),
@@ -694,8 +775,7 @@ enum MagicBandDirectProtocol {
     ) -> [Data] {
         let raw: [UInt8] = [UInt8](payload)
         let mtu: Int = max(20, maxWriteBytes)
-        let rawTid: Int = (txnId - 1) & 0x0F
-        let tid: UInt8 = UInt8(rawTid == 0 ? 1 : rawTid)
+        let tid: UInt8 = UInt8(txnId & 0x0F)
         let totalLen: Int = raw.count
         let ackFlag: UInt8 = requestAck ? 0x02 : 0x00
         var out: [Data] = []
@@ -872,8 +952,9 @@ enum MagicBandDirectProtocol {
     }
 
     static func parseEnvelope(_ data: Data) -> IncomingEvent? {
-        // EventParserProto { event(1) = Event { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
-        var eventBytes: [UInt8]? = nil
+        // Envelope { header(1), endpoint(2), payload(3) }, as buildEnvelope.
+        var headerBytes: [UInt8]? = nil
+        var payloadBytes: [UInt8]? = nil
         var r = ProtoReader([UInt8](data))
         while r.hasMore {
             guard let tag = r.readTag() else { break }
@@ -881,26 +962,10 @@ enum MagicBandDirectProtocol {
             let wire: Int = Int(tag & 7)
             if wire == 2 {
                 guard let b = r.readBytes() else { break }
-                if field == 1 { eventBytes = b }
+                if field == 1 { headerBytes = b }
+                else if field == 3 { payloadBytes = b }
             } else {
                 if !r.skip(wire) { break }
-            }
-        }
-        guard let eb = eventBytes else { return nil }
-
-        var headerBytes: [UInt8]? = nil
-        var payloadBytes: [UInt8]? = nil
-        var er = ProtoReader(eb)
-        while er.hasMore {
-            guard let tag = er.readTag() else { break }
-            let field: Int = Int(tag >> 3)
-            let wire: Int = Int(tag & 7)
-            if wire == 2 {
-                guard let b = er.readBytes() else { break }
-                if field == 1 { headerBytes = b }
-                else if field == 2 { payloadBytes = b }
-            } else {
-                if !er.skip(wire) { break }
             }
         }
         guard let hb = headerBytes else { return nil }
@@ -922,7 +987,7 @@ enum MagicBandDirectProtocol {
             }
         }
         if ns.isEmpty && name.isEmpty { return nil }
-        let inner: Data = payloadBytes.map { Data($0) } ?? Data()
+        let inner: Data = payloadBytes.map { decodeJsonData($0) } ?? Data()
         return IncomingEvent(namespace: ns, name: name, innerProtobuf: inner)
     }
 

@@ -1489,3 +1489,26 @@ func agoText(_ ms: Int64) -> String {
     let days: Int64 = hours / 24
     return "\(days)d"
 }
+
+// MARK: - Full width on iPhone Duo
+
+/// iPhone Duo reserves a column beside the content for its status bar (84 pt on the cover display
+/// and on the inner display in landscape). It stays reserved with the status bar hidden, so
+/// the screens have to claim it themselves. Every other iPhone in portrait has no side insets,
+/// where both of these change nothing.
+extension View {
+    /// Lays the content out to both side edges of the display.
+    func mmFullWidth() -> some View {
+        ignoresSafeArea(.container, edges: .horizontal)
+    }
+
+    /// For the bar at the top of a full-width screen: keeps its text beside the camera, which sits
+    /// at the top of that column, and makes it tall enough that nothing below is under the camera.
+    func mmClearOfCamera(leading: CGFloat, trailing: CGFloat) -> some View {
+        let beside: Bool = max(leading, trailing) > 40
+        return padding(.leading, leading)
+            .padding(.trailing, trailing)
+            .frame(minHeight: beside ? 92 : nil, alignment: .top)
+            .background(MMTheme.navy)
+    }
+}

@@ -140,12 +140,13 @@ struct ContentView: View {
             let isLandscape: Bool = geo.size.width > geo.size.height
             let canSplit: Bool = vfdSettings.multiViewEnabled && isDuoInner && isLandscape
             let showSplit: Bool = canSplit && secondaryOpen
+            let side: EdgeInsets = geo.safeAreaInsets
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
                     if showSplit {
-                        widePanes
+                        widePanes(side)
                     } else {
-                        singlePane
+                        singlePane(side)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -177,6 +178,7 @@ struct ContentView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .mmFullWidth()
             .animation(.easeOut(duration: 0.14), value: startMenuOpen)
             // A story skin changes every colour: rebuild the screens so all of them re-read it.
             .id(vfdSettings.skin)
@@ -185,10 +187,13 @@ struct ContentView: View {
     }
 
     /// Single-screen focus (portrait phones, Duo portrait / outer display, iPad, or Multi-View off).
-    private var singlePane: some View {
+    private func singlePane(_ side: EdgeInsets) -> some View {
         VStack(spacing: 0) {
-            TelemetryBar()
-            MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+            VStack(spacing: 0) {
+                TelemetryBar()
+                MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+            }
+            .mmClearOfCamera(leading: side.leading, trailing: side.trailing)
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -201,11 +206,12 @@ struct ContentView: View {
     }
 
     /// Landscape unfolded Duo split view: primary active screen + closeable/swappable secondary screen.
-    private var widePanes: some View {
+    private func widePanes(_ side: EdgeInsets) -> some View {
         HStack(spacing: 0) {
             // Primary pane: the active screen, driven by the taskbar.
             VStack(spacing: 0) {
                 MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+                    .mmClearOfCamera(leading: side.leading, trailing: 0)
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -216,6 +222,7 @@ struct ContentView: View {
             // Secondary pane: a second screen with attached dropdown selector, swap, and close.
             VStack(spacing: 0) {
                 secondaryHeader
+                    .mmClearOfCamera(leading: 0, trailing: side.trailing)
                 secondaryContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
