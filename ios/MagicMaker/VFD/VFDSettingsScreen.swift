@@ -34,6 +34,7 @@ enum VFDSettingsScreen: VFDScreen {
         y = VFDW.textBlock(fb, L, c, y, w, headerNote, color: VFDInk.dim)
         y = appearance(ctx, c, y, w)
         y = bandPreview(ctx, c, y, w)
+        y = magicBand(ctx, c, y, w)
         y = mapBlock(ctx, c, y, w)
         y = transmission(ctx, c, y, w)
         y = scanFilter(ctx, c, y, w)
@@ -44,6 +45,24 @@ enum VFDSettingsScreen: VFDScreen {
         y = boardPower(ctx, c, y, w)
         y = ledStrip(ctx, c, y, w)
         y = about(ctx, c, y, w)
+        return y
+    }
+
+    /// MAGICBAND: connect directly to the band over Bluetooth (AMA / Hawkeye). Opens the
+    /// cross-theme HawkeyeBandView sheet. No firmware is ever written to the band.
+    static func magicBand(_ ctx: VFDContext, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let fb: VFDFrameBuffer = ctx.fb
+        let L: VFDLayout = ctx.L
+        var y: Int = VFDW.section(fb, L, c, top, w, "MAGICBAND")
+        y = VFDW.textBlock(fb, L, c, y + 1, w,
+                           "Connect to your MagicBand+ over Bluetooth to read it and set colours and animations.",
+                           color: VFDInk.dim)
+        y = VFDW.button(fb, L, c, y + 2, nil, "Connect to MagicBand", primary: true,
+                        name: "button:CONNECT BAND", action: {
+                            ctx.sheet(id: "band.connect") {
+                                HawkeyeBandView()
+                            }
+                        })
         return y
     }
 
