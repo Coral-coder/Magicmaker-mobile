@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -115,6 +118,7 @@ private fun rememberDirectUiPalette(): DirectUiPalette {
 @Composable
 fun MagicBandPairingSection() {
     val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val st by MagicBandDirectClient.state.collectAsState()
     val ui = rememberDirectUiPalette()
 
@@ -296,6 +300,42 @@ fun MagicBandPairingSection() {
                         color = ui.accent,
                     )
                 }
+            }
+        }
+
+        // Live pairing log: every TX/RX packet in hex, each handshake step, and the real error,
+        // with a Copy button so the whole log can be shared when a pair fails.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(ui.panel)
+                .border(1.dp, ui.line, shape)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("PAIRING LOG", style = techLabel(), color = ui.dim, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = { clipboard.setText(AnnotatedString(st.pairingLog.joinToString("\n"))) },
+                    enabled = st.pairingLog.isNotEmpty(),
+                    shape = shape,
+                    colors = outlineBtnColors,
+                    border = outlineBorder,
+                ) { Text("COPY", style = techLabel(), color = ui.accent) }
+            }
+            if (st.pairingLog.isEmpty()) {
+                Text("No pairing activity yet. Tap SCAN & PAIR to begin.", style = techLabel(), color = ui.dim)
+            } else {
+                Text(
+                    st.pairingLog.joinToString("\n"),
+                    style = techLabel(),
+                    color = ui.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
             }
         }
 

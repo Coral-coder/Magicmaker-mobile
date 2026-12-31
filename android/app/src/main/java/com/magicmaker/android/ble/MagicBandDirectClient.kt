@@ -67,6 +67,8 @@ object MagicBandDirectClient {
         val isError: Boolean = false,
         val bandColors: List<RGB8>? = null,
         val busy: Boolean = false,
+        /** On-screen pairing log: every TX/RX packet in hex, each handshake step, and the real error. */
+        val pairingLog: List<String> = emptyList(),
     ) {
         val isReady: Boolean get() = (phase == Phase.READY || phase == Phase.BUSY) && connectedAddress.isNotEmpty()
         val hasSavedBand: Boolean get() = pairedAddress.isNotEmpty()
@@ -92,17 +94,19 @@ object MagicBandDirectClient {
     private var rxChar: BluetoothGattCharacteristic? = null
     private var txChar: BluetoothGattCharacteristic? = null
     private var maxWriteBytes: Int = 20
-    private var nextTxnId: Int = 1
-    private var nextMsgId: Int = 1
+    private var bandSerial: String = ""
+    private var bandAppId: Int = 0
+    private var dataTxn: Int = 0
     private val reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
 
     private enum class HandshakeStage {
         NONE,
-        WAIT_VERSION,
-        WAIT_DEVICE_FEATURES,
-        WAIT_DISCOVER_RESPONSE,
-        WAIT_CENTRAL_INFO,
-        SENDING_CENTRAL_INFO,
+        WAIT_VERSION,       // subscribed; waiting for the band's 20-byte version packet
+        WAIT_DEVICE_INFO,   // sent GetDeviceInformation (08 14)
+        WAIT_FEATURES,      // sent GetDeviceFeatures (08 1C)
+        WAIT_FIRMWARE,      // sent GetFirmwareInformation (08 5A)
+        WAIT_DISCOVER,      // sent Discover; waiting for the band's next message
+        WAIT_CENTRAL_SENT,  // sent CentralInformation
         COMPLETE,
     }
 
@@ -140,16 +144,10 @@ object MagicBandDirectClient {
             }
         }
     }
-    private val versionFallback = Runnable {
-        if (handshakeStage == HandshakeStage.WAIT_VERSION) {
-            startAmaControlHandshake()
-        }
-    }
-    private val centralInfoFallback = Runnable {
-        if (handshakeStage == HandshakeStage.WAIT_CENTRAL_INFO) {
-            gatt?.let { completeHandshake(it) }
-        }
-    }
+    // The handshake now waits for the band's version packet; there is no timed fallback start,
+    // and central info is sent on the band's next message after Discover (no timed complete).
+    private val versionFallback = Runnable { }
+    private val centralInfoFallback = Runnable { }
     private val writeWatchdog = Runnable {
         if (writeInFlight) {
             writeInFlight = false
@@ -356,8 +354,10 @@ object MagicBandDirectClient {
                 statusText = "Connecting to $displayName...",
                 isError = false,
                 busy = false,
+                pairingLog = emptyList(),
             )
         }
+        logLine("connecting to band...")
         gatt = dev.connectGatt(ctx, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -408,6 +408,9 @@ object MagicBandDirectClient {
         mainHandler.removeCallbacks(centralInfoFallback)
         handshakeStage = HandshakeStage.NONE
         bandPacketSize = 0
+        bandSerial = ""
+        bandAppId = 0
+        dataTxn = 0
         writeInFlight = false
         pendingNotifyEnable = false
         opQueue.clear()
@@ -437,21 +440,21 @@ object MagicBandDirectClient {
     // MARK: - High-level MagicBand+ commands
 
     fun readPersonalizedColor() {
-        enqueueDirective("Reading band colors", MagicBandDirectProtocol.buildGetPersonalizedColorDirective(nextId()))
+        enqueueDirective("Reading band colors", MagicBandDirectProtocol.buildGetPersonalizedColorDirective(bandSerial))
     }
 
     fun setPersonalizedColor(palette: MagicBandDirectProtocol.ColorPalette) {
         enqueueDirective(
             "Palette: ${palette.name}",
-            MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, nextId()),
+            MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, bandSerial),
         )
-        enqueueDirective("Confirming colors", MagicBandDirectProtocol.buildGetPersonalizedColorDirective(nextId()))
+        enqueueDirective("Confirming colors", MagicBandDirectProtocol.buildGetPersonalizedColorDirective(bandSerial))
     }
 
     fun previewSequence(frames: List<AnimagictotlFrame>, loopCount: Int = 2, label: String = "Preview") {
         enqueueDirective(
             "Preview: $label",
-            MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, loopCount = loopCount, messageId = nextId()),
+            MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, serial = bandSerial, loopCount = loopCount),
         )
     }
 
@@ -462,42 +465,60 @@ object MagicBandDirectClient {
     ) {
         enqueueDirective(
             "Palette: ${palette.name}",
-            MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, nextId()),
+            MagicBandDirectProtocol.buildSetPersonalizedColorDirective(palette, bandSerial),
         )
         for (slotId in target.slotIds) {
             enqueueDirective(
                 "Writing slot $slotId",
-                MagicBandDirectProtocol.buildCustomizeAssetDirective(slotId, frames, nextId()),
+                MagicBandDirectProtocol.buildCustomizeAssetDirective(slotId, frames, bandSerial),
             )
         }
         enqueueDirective(
             "Playing ${palette.name}",
-            MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, loopCount = 1, messageId = nextId()),
+            MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, serial = bandSerial, loopCount = 1),
         )
     }
 
-    private fun nextId(): String = "mm-${nextMsgId++}"
+    private fun logLine(line: String) {
+        updateState {
+            val merged: List<String> = it.pairingLog + line
+            it.copy(pairingLog = if (merged.size > 400) merged.takeLast(400) else merged)
+        }
+    }
+
+    private fun hex(data: ByteArray): String =
+        data.joinToString("") { String.format("%02x", it.toInt() and 0xFF) }
 
     // MARK: - AMA + AGT Handshake State Machine
 
-    private fun startAmaControlHandshake() {
+    // Step 2: GetDeviceInformation (08 14). Sent only after the version packet arrives.
+    private fun sendDeviceInfo() {
         if (handshakeStage != HandshakeStage.WAIT_VERSION) return
         mainHandler.removeCallbacks(versionFallback)
-        handshakeStage = HandshakeStage.WAIT_DEVICE_FEATURES
+        handshakeStage = HandshakeStage.WAIT_DEVICE_INFO
         updateState {
-            it.copy(phase = Phase.CONNECTING, statusText = "Handshake 1/3: Reading band info & features...", isError = false)
+            it.copy(phase = Phase.CONNECTING, statusText = "Handshake 1/5: Reading device info...", isError = false)
         }
+        logLine("step 1/5: GetDeviceInformation (08 14)")
         enqueueOp(
             QueuedOp(
-                label = "Handshake 1/3: Device info",
+                label = "Handshake 1/5: Device info",
                 streamId = MagicBandDirectProtocol.AMA_STREAM_CONTROL,
                 payload = MagicBandDirectProtocol.buildGetDeviceInformationControl(),
                 isHandshake = true,
             ),
         )
+    }
+
+    // Step 3: GetDeviceFeatures (08 1C). Sent after the device-info reply.
+    private fun sendDeviceFeatures() {
+        if (handshakeStage != HandshakeStage.WAIT_DEVICE_INFO) return
+        handshakeStage = HandshakeStage.WAIT_FEATURES
+        updateState { it.copy(statusText = "Handshake 2/5: Reading features...", isError = false) }
+        logLine("step 2/5: GetDeviceFeatures (08 1C)")
         enqueueOp(
             QueuedOp(
-                label = "Handshake 1/3: Device features",
+                label = "Handshake 2/5: Device features",
                 streamId = MagicBandDirectProtocol.AMA_STREAM_CONTROL,
                 payload = MagicBandDirectProtocol.buildGetDeviceFeaturesControl(),
                 isHandshake = true,
@@ -505,41 +526,59 @@ object MagicBandDirectClient {
         )
     }
 
-    private fun sendDiscoverHandshake() {
-        if (handshakeStage != HandshakeStage.WAIT_DEVICE_FEATURES) return
-        handshakeStage = HandshakeStage.WAIT_DISCOVER_RESPONSE
-        updateState {
-            it.copy(statusText = "Handshake 2/3: Discovering MagicBand+...", isError = false)
-        }
+    // Step 4: GetFirmwareInformation (08 5A), a read. Sent after the features reply.
+    private fun sendFirmwareInfo() {
+        if (handshakeStage != HandshakeStage.WAIT_FEATURES) return
+        handshakeStage = HandshakeStage.WAIT_FIRMWARE
+        updateState { it.copy(statusText = "Handshake 3/5: Reading firmware...", isError = false) }
+        logLine("step 3/5: GetFirmwareInformation (08 5A)")
         enqueueOp(
             QueuedOp(
-                label = "Handshake 2/3: Discover",
-                streamId = MagicBandDirectProtocol.AMA_STREAM_GADGET,
-                payload = MagicBandDirectProtocol.buildDiscoverDirective(nextId()),
+                label = "Handshake 3/5: Firmware info",
+                streamId = MagicBandDirectProtocol.AMA_STREAM_CONTROL,
+                payload = MagicBandDirectProtocol.buildGetFirmwareInformationControl(),
                 isHandshake = true,
             ),
         )
     }
 
-    private fun sendCentralInfoReply() {
-        mainHandler.removeCallbacks(centralInfoFallback)
-        val finishing: Boolean = (handshakeStage != HandshakeStage.COMPLETE)
-        if (finishing) {
-            handshakeStage = HandshakeStage.SENDING_CENTRAL_INFO
-            updateState {
-                it.copy(statusText = "Handshake 3/3: Confirming Android platform...", isError = false)
-            }
+    // Step 5: Discover on stream 6. Sent after the firmware reply.
+    private fun sendDiscoverHandshake() {
+        if (handshakeStage != HandshakeStage.WAIT_FIRMWARE) return
+        handshakeStage = HandshakeStage.WAIT_DISCOVER
+        updateState {
+            it.copy(statusText = "Handshake 4/5: Discovering MagicBand+...", isError = false)
         }
+        logLine("step 4/5: Discover on stream 6")
         enqueueOp(
             QueuedOp(
-                label = "Handshake 3/3: Platform info",
+                label = "Handshake 4/5: Discover",
+                streamId = MagicBandDirectProtocol.AMA_STREAM_GADGET,
+                payload = MagicBandDirectProtocol.buildDiscoverDirective(),
+                isHandshake = true,
+            ),
+        )
+    }
+
+    // Step 6: On the band's next message after Discover, send CentralInformation on control.
+    private fun sendCentralInfoReply() {
+        if (handshakeStage != HandshakeStage.WAIT_DISCOVER) return
+        mainHandler.removeCallbacks(centralInfoFallback)
+        handshakeStage = HandshakeStage.WAIT_CENTRAL_SENT
+        updateState {
+            it.copy(statusText = "Handshake 5/5: Confirming Android platform...", isError = false)
+        }
+        logLine("step 5/5: CentralInformation (field 1 = 103, Android)")
+        enqueueOp(
+            QueuedOp(
+                label = "Handshake 5/5: Platform info",
                 streamId = MagicBandDirectProtocol.AMA_STREAM_CONTROL,
                 payload = MagicBandDirectProtocol.buildCentralInformationResponse(
                     name = "MagicMaker",
                     platform = MagicBandDirectProtocol.PLATFORM_ANDROID,
                 ),
-                isHandshake = finishing,
-                completesHandshake = finishing,
+                isHandshake = true,
+                completesHandshake = true,
             ),
         )
     }
@@ -626,13 +665,22 @@ object MagicBandDirectClient {
             if (raw != null) {
                 chunkQueue.addLast(raw)
             } else {
-                val tid: Int = nextTxnId
-                nextTxnId = if (nextTxnId >= 15) 1 else nextTxnId + 1
+                // Handshake runs on app 0, transaction 0. After pairing, directives use the app id
+                // from the band's AppId event and a transaction that cycles 0-3.
+                val appIdForOp: Int = if (nextOp.isHandshake) 0 else bandAppId
+                val txnForOp: Int = if (nextOp.isHandshake) {
+                    0
+                } else {
+                    val t = dataTxn
+                    dataTxn = (dataTxn + 1) and 0x3
+                    t
+                }
                 val effectiveMax: Int = if (bandPacketSize >= 20) minOf(maxWriteBytes, bandPacketSize) else maxWriteBytes
                 val chunks: List<ByteArray> = MagicBandDirectProtocol.frameAmaPacket(
                     streamId = nextOp.streamId,
                     payload = nextOp.payload,
-                    txnId = tid,
+                    appId = appIdForOp,
+                    transaction = txnForOp,
                     maxWriteBytes = effectiveMax,
                     requestAck = false,
                 )
@@ -646,6 +694,7 @@ object MagicBandDirectClient {
         }
 
         val chunk: ByteArray = chunkQueue.pollFirst() ?: return
+        logLine("TX ${hex(chunk)}")
         writeInFlight = true
         mainHandler.removeCallbacks(writeWatchdog)
         mainHandler.postDelayed(writeWatchdog, 6_000L)
@@ -721,9 +770,8 @@ object MagicBandDirectClient {
         mainHandler.removeCallbacks(handshakeTimeout)
         mainHandler.postDelayed(handshakeTimeout, 25_000L)
         if (handshakeStage == HandshakeStage.WAIT_VERSION) {
-            updateState { it.copy(phase = Phase.CONNECTING, statusText = "Waiting for MagicBand+ AMA handshake...", isError = false) }
-            mainHandler.removeCallbacks(versionFallback)
-            mainHandler.postDelayed(versionFallback, 1_500L)
+            updateState { it.copy(phase = Phase.CONNECTING, statusText = "Waiting for MagicBand+ version packet...", isError = false) }
+            logLine("step 0/5: subscribed, waiting for 20-byte version packet")
         }
     }
 
@@ -739,6 +787,7 @@ object MagicBandDirectClient {
                 } else {
                     val wasConnected: Boolean = _state.value.connectedAddress.isNotEmpty()
                     val wasHandshaking: Boolean = handshakeStage != HandshakeStage.NONE && handshakeStage != HandshakeStage.COMPLETE
+                    logLine("error: disconnected (handshaking: $wasHandshaking, status: $status)")
                     closeGattOnly()
                     updateState {
                         it.copy(
@@ -747,7 +796,7 @@ object MagicBandDirectClient {
                             connectedName = "",
                             busy = false,
                             statusText = when {
-                                wasHandshaking -> "Band disconnected during handshake — hold band button until blue pulse and retry"
+                                wasHandshaking -> "Band disconnected during handshake (status $status). Hold the band button until it pulses blue and retry; if it keeps failing, remove the band in Android Bluetooth settings and pair again."
                                 status == BluetoothGatt.GATT_SUCCESS -> "Disconnected"
                                 else -> "Connection dropped (status $status)"
                             },
@@ -864,14 +913,17 @@ object MagicBandDirectClient {
 
     private fun handleIncomingNotification(packet: ByteArray) {
         mainHandler.post {
+            logLine("RX ${hex(packet)}")
+
             // 1. Check for 20-byte AMA Transport Version Packet (FE 03 03 00 <pktSize> <maxTx> ...).
             val ver = MagicBandDirectProtocol.parseAmaVersionPacket(packet)
             if (ver != null) {
                 if (ver.packetSize >= 20) {
                     bandPacketSize = minOf(244, maxOf(20, ver.packetSize))
                 }
+                logLine("rx: version packet (packet size ${ver.packetSize})")
                 if (handshakeStage == HandshakeStage.WAIT_VERSION) {
-                    startAmaControlHandshake()
+                    sendDeviceInfo()
                 }
                 return@post
             }
@@ -894,13 +946,27 @@ object MagicBandDirectClient {
 
             if (frame.streamId == MagicBandDirectProtocol.AMA_STREAM_CONTROL) {
                 val ctrl = MagicBandDirectProtocol.parseControlEnvelope(frame.payload) ?: return@post
-                if (ctrl.isResponse) {
-                    if (ctrl.command == MagicBandDirectProtocol.CMD_GET_DEVICE_INFORMATION && ctrl.deviceName.isNotEmpty()) {
-                        updateState { it.copy(connectedName = ctrl.deviceName) }
-                    } else if (ctrl.command == MagicBandDirectProtocol.CMD_GET_DEVICE_FEATURES) {
-                        sendDiscoverHandshake()
-                    }
-                } else if (ctrl.command == MagicBandDirectProtocol.CMD_GET_CENTRAL_INFORMATION) {
+                if (ctrl.isResponse && ctrl.command == MagicBandDirectProtocol.CMD_GET_DEVICE_INFORMATION &&
+                    handshakeStage == HandshakeStage.WAIT_DEVICE_INFO) {
+                    // Save the serial: response field 9 > device info field 3 > serial field 1.
+                    if (ctrl.deviceSerial.isNotEmpty()) bandSerial = ctrl.deviceSerial
+                    if (ctrl.deviceName.isNotEmpty()) updateState { it.copy(connectedName = ctrl.deviceName) }
+                    logLine("rx: device info (serial ${if (bandSerial.isEmpty()) "not found" else "saved"})")
+                    sendDeviceFeatures()
+                } else if (ctrl.isResponse && ctrl.command == MagicBandDirectProtocol.CMD_GET_DEVICE_FEATURES &&
+                    handshakeStage == HandshakeStage.WAIT_FEATURES) {
+                    logLine("rx: device features")
+                    sendFirmwareInfo()
+                } else if (ctrl.isResponse && ctrl.command == MagicBandDirectProtocol.CMD_GET_FIRMWARE_INFORMATION &&
+                    handshakeStage == HandshakeStage.WAIT_FIRMWARE) {
+                    logLine("rx: firmware info")
+                    sendDiscoverHandshake()
+                } else if (!ctrl.isResponse && ctrl.command == MagicBandDirectProtocol.CMD_GET_CENTRAL_INFORMATION) {
+                    logLine("rx: GetCentralInformation request")
+                    sendCentralInfoReply()
+                } else if (handshakeStage == HandshakeStage.WAIT_DISCOVER) {
+                    // The band's next message after Discover arrived on control; reply with central info.
+                    logLine("rx: control frame after Discover (cmd ${ctrl.command})")
                     sendCentralInfoReply()
                 }
                 return@post
@@ -908,12 +974,11 @@ object MagicBandDirectClient {
 
             if (frame.streamId == MagicBandDirectProtocol.AMA_STREAM_GADGET) {
                 val evt = MagicBandDirectProtocol.parseEnvelope(frame.payload) ?: return@post
-                if (evt.name == MagicBandDirectProtocol.EVT_DISCOVER_RESPONSE) {
-                    if (handshakeStage == HandshakeStage.WAIT_DISCOVER_RESPONSE) {
-                        handshakeStage = HandshakeStage.WAIT_CENTRAL_INFO
-                        updateState { it.copy(statusText = "Handshake 3/3: Confirming link...", isError = false) }
-                        mainHandler.removeCallbacks(centralInfoFallback)
-                        mainHandler.postDelayed(centralInfoFallback, 3_000L)
+                if (evt.namespace == MagicBandDirectProtocol.NS_SYSTEM && evt.name == MagicBandDirectProtocol.EVT_APP_ID) {
+                    val appId: Int? = MagicBandDirectProtocol.parseAppId(evt.innerProtobuf)
+                    if (appId != null) {
+                        bandAppId = appId
+                        logLine("rx: AppId event -> app id $appId")
                     }
                 } else if (evt.name == "PersonalizedColorStatus") {
                     val colors: List<RGB8>? = MagicBandDirectProtocol.parsePersonalizedColorStatus(evt.innerProtobuf)
@@ -924,6 +989,12 @@ object MagicBandDirectClient {
                     if (handshakeStage == HandshakeStage.COMPLETE) {
                         updateState { it.copy(statusText = "Band confirmed: $currentOpLabel", isError = false) }
                     }
+                }
+                if (handshakeStage == HandshakeStage.WAIT_DISCOVER) {
+                    // The band's next message after Discover (Discover.Response, AppId, etc.) arrived
+                    // on stream 6; reply with central info to finish the handshake.
+                    logLine("rx: gadget message after Discover (${evt.name.ifEmpty { "event" }})")
+                    sendCentralInfoReply()
                 }
             }
         }

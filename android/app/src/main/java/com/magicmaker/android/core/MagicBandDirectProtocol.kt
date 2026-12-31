@@ -28,9 +28,11 @@ object MagicBandDirectProtocol {
     const val NS_IN_PARK: String = "Custom.DisneyMagicBand.InPark"
     const val NS_ASSET: String = "Custom.DisneyMagicBand.Asset"
     const val NS_ANIMATION: String = "Custom.DisneyMagicBand.Animation"
+    const val NS_SYSTEM: String = "Custom.DisneyMagicBand.System"
 
     const val DIR_DISCOVER: String = "Discover"
     const val EVT_DISCOVER_RESPONSE: String = "Discover.Response"
+    const val EVT_APP_ID: String = "AppId"
     const val DIR_SET_PERSONALIZED_COLOR: String = "SetPersonalizedColor"
     const val DIR_GET_PERSONALIZED_COLOR: String = "GetPersonalizedColor"
     const val DIR_CUSTOMIZE_ASSET: String = "CustomizeAsset"
@@ -44,6 +46,7 @@ object MagicBandDirectProtocol {
     const val CMD_GET_DEVICE_INFORMATION: Int = 20
     const val CMD_GET_DEVICE_CONFIGURATION: Int = 21
     const val CMD_GET_DEVICE_FEATURES: Int = 28
+    const val CMD_GET_FIRMWARE_INFORMATION: Int = 90
     const val CMD_GET_CENTRAL_INFORMATION: Int = 103
 
     /** AMA CentralInformation.Platform enum (`0x0adc7d` in 61.gbl). */
@@ -389,76 +392,110 @@ object MagicBandDirectProtocol {
         return pb.toByteArray()
     }
 
-    /**
-     * Wraps a nanopb payload in the MagicBand+ Alexa Gadgets envelope:
-     *   DirectiveParserProto { directive(1) = Directive { header(1) = Header { namespace(1), name(2) }, payload(2) } }
-     * The band does not require a messageId (Amazon's reference omits it), so it is left off.
-     */
-    fun buildDirectiveEnvelope(
-        namespace: String,
-        name: String,
-        innerProtobuf: ByteArray,
-        messageId: String = "mm-1",
-    ): ByteArray {
+    fun newHexId(): String {
+        val sb = StringBuilder(32)
+        repeat(16) { sb.append(String.format("%02x", (0..255).random())) }
+        return sb.toString()
+    }
+
+    /** Base64 of [bytes], with a line feed after every 76 characters and at the end. */
+    fun base64Mime(bytes: ByteArray): String {
+        val b64: String = java.util.Base64.getEncoder().encodeToString(bytes)
+        if (b64.isEmpty()) return "\n"
+        val out = StringBuilder()
+        var idx = 0
+        while (idx < b64.length) {
+            val end: Int = min(idx + 76, b64.length)
+            out.append(b64, idx, end)
+            out.append('\n')
+            idx = end
+        }
+        return out.toString()
+    }
+
+    /** The custom-directive payload text: {"data":<base64>} with the base64 unquoted. */
+    fun jsonDataPayload(inner: ByteArray): ByteArray =
+        ("{\"data\":" + base64Mime(inner) + "}").toByteArray(Charsets.UTF_8)
+
+    private fun headerBytes(namespace: String, name: String): ByteArray {
         val header = ProtoWriter()
         header.writeStringField(1, namespace)
         header.writeStringField(2, name)
-
-        val directive = ProtoWriter()
-        directive.writeBytesField(1, header.toByteArray())
-        if (innerProtobuf.isNotEmpty()) {
-            directive.writeBytesField(2, innerProtobuf)
-        }
-
-        val envelope = ProtoWriter()
-        envelope.writeBytesField(1, directive.toByteArray())
-        return envelope.toByteArray()
+        header.writeStringField(3, newHexId()) // messageId
+        header.writeStringField(4, newHexId()) // correlationToken
+        header.writeStringField(5, "3.0")      // payloadVersion
+        return header.toByteArray()
     }
 
-    fun buildSetPersonalizedColorDirective(palette: ColorPalette, messageId: String = "mm-color"): ByteArray =
+    /** Builds a custom directive: { 1: header, 2: endpoint{1:serial}, 3: {"data":base64} }. */
+    fun buildDirectiveEnvelope(
+        namespace: String,
+        name: String,
+        endpointSerial: String,
+        innerProtobuf: ByteArray,
+    ): ByteArray {
+        val env = ProtoWriter()
+        env.writeBytesField(1, headerBytes(namespace, name))
+        val ep = ProtoWriter()
+        ep.writeStringField(1, endpointSerial)
+        env.writeBytesField(2, ep.toByteArray())
+        if (innerProtobuf.isNotEmpty()) {
+            env.writeBytesField(3, jsonDataPayload(innerProtobuf))
+        }
+        return env.toByteArray()
+    }
+
+    fun buildSetPersonalizedColorDirective(palette: ColorPalette, serial: String): ByteArray =
         buildDirectiveEnvelope(
             namespace = NS_IN_PARK,
             name = DIR_SET_PERSONALIZED_COLOR,
+            endpointSerial = serial,
             innerProtobuf = encodeSetPersonalizedColorPayload(palette.primary, palette.secondary, palette.accent),
-            messageId = messageId,
         )
 
-    fun buildGetPersonalizedColorDirective(messageId: String = "mm-get-color"): ByteArray =
+    fun buildGetPersonalizedColorDirective(serial: String): ByteArray =
         buildDirectiveEnvelope(
             namespace = NS_IN_PARK,
             name = DIR_GET_PERSONALIZED_COLOR,
+            endpointSerial = serial,
             innerProtobuf = ByteArray(0),
-            messageId = messageId,
         )
 
-    fun buildCustomizeAssetDirective(assetId: Int, frames: List<AnimagictotlFrame>, messageId: String = "mm-asset"): ByteArray {
+    fun buildCustomizeAssetDirective(assetId: Int, frames: List<AnimagictotlFrame>, serial: String): ByteArray {
         val anim: ByteArray = Animagictotl.encode(clampFrames(frames))
         return buildDirectiveEnvelope(
             namespace = NS_ASSET,
             name = DIR_CUSTOMIZE_ASSET,
+            endpointSerial = serial,
             innerProtobuf = encodeCustomizeAssetPayload(assetId, anim),
-            messageId = messageId,
         )
     }
 
     fun buildPlayCustomAnimationDirective(
         frames: List<AnimagictotlFrame>,
+        serial: String,
         loopCount: Int = 2,
-        messageId: String = "mm-play",
     ): ByteArray {
         val anim: ByteArray = Animagictotl.encode(clampFrames(frames))
         return buildDirectiveEnvelope(
             namespace = NS_ANIMATION,
             name = DIR_PLAY_CUSTOM_ANIMATION,
+            endpointSerial = serial,
             innerProtobuf = encodePlayCustomAnimationPayload(anim, loopCount = loopCount),
-            messageId = messageId,
         )
     }
 
-    fun buildDiscoverDirective(messageId: String = "mm-discover"): ByteArray {
-        // Exactly Amazon's Alexa Gadgets reference Discover directive (31 bytes):
-        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }, no payload.
-        return buildDirectiveEnvelope(NS_DISCOVERY, DIR_DISCOVER, ByteArray(0))
+    /** Builds the Alexa.Discovery / Discover directive: no endpoint, payload { 1: { 1: { 1: token } } }. */
+    fun buildDiscoverDirective(): ByteArray {
+        val token = newHexId()
+        val l1 = ProtoWriter(); l1.writeStringField(1, token)
+        val l2 = ProtoWriter(); l2.writeBytesField(1, l1.toByteArray())
+        val payload = ProtoWriter(); payload.writeBytesField(1, l2.toByteArray())
+
+        val env = ProtoWriter()
+        env.writeBytesField(1, headerBytes(NS_DISCOVERY, DIR_DISCOVER))
+        env.writeBytesField(3, payload.toByteArray())
+        return env.toByteArray()
     }
 
     // MARK: - AMA Version Exchange & Stream 0 ControlEnvelope (verified against 61.gbl)
@@ -481,17 +518,18 @@ object MagicBandDirectProtocol {
         return AmaVersionInfo(major, minor, pktSize, maxTx)
     }
 
-    /** Builds a Stream 0 AMA ControlEnvelope command with an empty submessage payload at [payloadTag]. */
-    fun buildControlCommand(command: Int, payloadTag: Int = command): ByteArray {
+    /** Builds a Stream 0 AMA ControlEnvelope request: field 1 only (the command id), no submessage. */
+    fun buildControlCommand(command: Int): ByteArray {
         val pb = ProtoWriter()
         pb.writeVarintField(1, command)
-        pb.writeBytesField(payloadTag, ByteArray(0))
         return pb.toByteArray()
     }
 
     fun buildGetDeviceInformationControl(): ByteArray = buildControlCommand(CMD_GET_DEVICE_INFORMATION)
 
     fun buildGetDeviceFeaturesControl(): ByteArray = buildControlCommand(CMD_GET_DEVICE_FEATURES)
+
+    fun buildGetFirmwareInformationControl(): ByteArray = buildControlCommand(CMD_GET_FIRMWARE_INFORMATION)
 
     /**
      * Builds the Stream 0 `ControlEnvelope` response to `GET_CENTRAL_INFORMATION` (103),
@@ -601,12 +639,14 @@ object MagicBandDirectProtocol {
     fun frameAmaPacket(
         streamId: Int,
         payload: ByteArray,
-        txnId: Int,
+        appId: Int = 0,
+        transaction: Int = 0,
         maxWriteBytes: Int = 20,
         requestAck: Boolean = false,
     ): List<ByteArray> {
         val mtu: Int = max(20, maxWriteBytes)
-        val tid: Int = ((txnId - 1) and 0x0F).let { if (it == 0) 1 else it }
+        // byte 0 low nibble = appId<<2 | transaction (the handshake uses app 0, transaction 0).
+        val b0Low: Int = ((appId and 0x3) shl 2) or (transaction and 0x3)
         val totalLen: Int = payload.size
         val ackFlag: Int = if (requestAck) 0x02 else 0x00
         val out = ArrayList<ByteArray>()
@@ -632,7 +672,7 @@ object MagicBandDirectProtocol {
             val extFlag: Int = if (useExt) 0x01 else 0x00
             val pkt = ByteArray(baseHeaderSize + lenFieldSize + chunkLen)
             var p = 0
-            pkt[p++] = (((streamId and 0x0F) shl 4) or (tid and 0x0F)).toByte()
+            pkt[p++] = (((streamId and 0x0F) shl 4) or b0Low).toByte()
             pkt[p++] = (((seq and 0x0F) shl 4) or txnType or ackFlag or extFlag).toByte()
             if (isFirst) {
                 pkt[p++] = 0x00
@@ -659,18 +699,20 @@ object MagicBandDirectProtocol {
     /** Convenience wrapper framing an Alexa Gadgets payload on Stream 6 ([AMA_STREAM_GADGET]). */
     fun frameAmaGadget(
         payload: ByteArray,
-        txnId: Int,
+        appId: Int = 0,
+        transaction: Int = 0,
         maxWriteBytes: Int = 20,
         requestAck: Boolean = false,
-    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_GADGET, payload, txnId, maxWriteBytes, requestAck)
+    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_GADGET, payload, appId, transaction, maxWriteBytes, requestAck)
 
     /** Convenience wrapper framing a ControlEnvelope payload on Stream 0 ([AMA_STREAM_CONTROL]). */
     fun frameAmaControl(
         payload: ByteArray,
-        txnId: Int,
+        appId: Int = 0,
+        transaction: Int = 0,
         maxWriteBytes: Int = 20,
         requestAck: Boolean = false,
-    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_CONTROL, payload, txnId, maxWriteBytes, requestAck)
+    ): List<ByteArray> = frameAmaPacket(AMA_STREAM_CONTROL, payload, appId, transaction, maxWriteBytes, requestAck)
 
     // MARK: - Incoming Multi-Stream AMA Reassembler & Response Decoder
 
@@ -777,8 +819,9 @@ object MagicBandDirectProtocol {
 
     /** Parses an Alexa Gadgets Event/Directive protobuf envelope sent back by the band. */
     fun parseEnvelope(data: ByteArray): IncomingEvent? {
-        // EventParserProto { event(1) = Event { header(1) = Header { namespace(1), name(2) }, payload(2) } }.
-        var eventBytes: ByteArray? = null
+        // No outer wrapper: { 1: header, 2: endpoint, 3: payload }.
+        var headerBytes: ByteArray? = null
+        var payloadBytes: ByteArray? = null
         val r = ProtoReader(data)
         while (r.hasMore()) {
             val tag: Int = r.readTag() ?: break
@@ -786,26 +829,10 @@ object MagicBandDirectProtocol {
             val wire: Int = tag and 7
             if (wire == 2) {
                 val bytes: ByteArray = r.readBytes() ?: break
-                if (field == 1) eventBytes = bytes
+                if (field == 1) headerBytes = bytes
+                else if (field == 3) payloadBytes = bytes
             } else {
                 if (!r.skip(wire)) break
-            }
-        }
-        val eb: ByteArray = eventBytes ?: return null
-
-        var headerBytes: ByteArray? = null
-        var payloadBytes: ByteArray? = null
-        val er = ProtoReader(eb)
-        while (er.hasMore()) {
-            val tag: Int = er.readTag() ?: break
-            val field: Int = tag ushr 3
-            val wire: Int = tag and 7
-            if (wire == 2) {
-                val bytes: ByteArray = er.readBytes() ?: break
-                if (field == 1) headerBytes = bytes
-                else if (field == 2) payloadBytes = bytes
-            } else {
-                if (!er.skip(wire)) break
             }
         }
         val hb: ByteArray = headerBytes ?: return null
@@ -826,8 +853,56 @@ object MagicBandDirectProtocol {
             }
         }
         if (ns.isEmpty() && name.isEmpty()) return null
-        val inner: ByteArray = payloadBytes ?: ByteArray(0)
+        val inner: ByteArray = payloadBytes?.let { extractDataPayload(it) } ?: ByteArray(0)
         return IncomingEvent(ns, name, inner)
+    }
+
+    /**
+     * Decodes a {"data":<base64>} payload (base64 quoted or unquoted, line feeds ignored) to its
+     * inner protobuf. If there is no "data" field the bytes are returned unchanged.
+     */
+    fun extractDataPayload(raw: ByteArray): ByteArray {
+        val text: String = raw.toString(Charsets.UTF_8)
+        val key: Int = text.indexOf("\"data\"")
+        if (key < 0) return raw
+        val colon: Int = text.indexOf(':', key + 6)
+        if (colon < 0) return raw
+        val sb = StringBuilder()
+        var started = false
+        var i = colon + 1
+        while (i < text.length) {
+            val ch = text[i]
+            if (!started) {
+                if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') { i++; continue }
+                if (ch == '"') { started = true; i++; continue } // opening quote (quoted form)
+                started = true                                   // unquoted form begins here
+            }
+            if (ch == '"' || ch == '}') break
+            if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') { i++; continue }
+            sb.append(ch)
+            i++
+        }
+        if (sb.isEmpty()) return ByteArray(0)
+        return try {
+            java.util.Base64.getDecoder().decode(sb.toString())
+        } catch (e: IllegalArgumentException) {
+            ByteArray(0)
+        }
+    }
+
+    /** Reads the app ID (payload field 1) from the band's AppId event (Custom.DisneyMagicBand.System). */
+    fun parseAppId(inner: ByteArray): Int? {
+        val r = ProtoReader(inner)
+        while (r.hasMore()) {
+            val tag: Int = r.readTag() ?: break
+            val field: Int = tag ushr 3
+            val wire: Int = tag and 7
+            if (field == 1 && wire == 0) {
+                return r.readVarint()?.toInt()
+            }
+            if (!r.skip(wire)) break
+        }
+        return null
     }
 
     /** Decodes 9 varint fields (3 RGB triples) from a `PersonalizedColorStatus` inner protobuf. */

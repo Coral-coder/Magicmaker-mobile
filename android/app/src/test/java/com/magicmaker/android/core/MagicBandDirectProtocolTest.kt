@@ -79,7 +79,7 @@ class MagicBandDirectProtocolTest {
     @Test
     fun setPersonalizedColorDirectiveRoundTrip() {
         val pal = MagicBandDirectProtocol.PALETTES.first { it.id == "figment" }
-        val env = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(pal, messageId = "test-1")
+        val env = MagicBandDirectProtocol.buildSetPersonalizedColorDirective(pal, serial = "test-1")
         val parsed = MagicBandDirectProtocol.parseEnvelope(env)
         assertNotNull(parsed)
         assertEquals(MagicBandDirectProtocol.NS_IN_PARK, parsed!!.namespace)
@@ -100,7 +100,7 @@ class MagicBandDirectProtocolTest {
         assertEquals(MagicBandDirectProtocol.DIR_CUSTOMIZE_ASSET, parsedAsset.name)
         assertTrue(parsedAsset.innerProtobuf.size > 100)
 
-        val playEnv = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, loopCount = 2, messageId = "p-1")
+        val playEnv = MagicBandDirectProtocol.buildPlayCustomAnimationDirective(frames, serial = "p-1", loopCount = 2)
         val parsedPlay = MagicBandDirectProtocol.parseEnvelope(playEnv)
         assertNotNull(parsedPlay)
         assertEquals(MagicBandDirectProtocol.NS_ANIMATION, parsedPlay!!.namespace)
@@ -115,7 +115,7 @@ class MagicBandDirectProtocolTest {
         assertTrue("large multi-packet payload", env.size > 300)
 
         for (mtu in listOf(20, 64, 185)) {
-            val packets = MagicBandDirectProtocol.frameAmaGadget(env, txnId = 5, maxWriteBytes = mtu)
+            val packets = MagicBandDirectProtocol.frameAmaGadget(env, maxWriteBytes = mtu)
             assertTrue("at least one packet for mtu=$mtu", packets.isNotEmpty())
             assertEquals(6, MagicBandDirectProtocol.AMA_STREAM_GADGET)
             // Verify stream 6 & txnId on byte 0 and INITIAL/CONTINUE/FINAL on byte 1.
@@ -172,16 +172,15 @@ class MagicBandDirectProtocolTest {
         assertNotNull(parsedFeat)
         assertEquals(MagicBandDirectProtocol.CMD_GET_DEVICE_FEATURES, parsedFeat!!.command)
 
-        // 3. Stream 6 Alexa.Discovery / Discover directive.
-        // Must equal Amazon's Alexa Gadgets reference Discover directive byte-for-byte (31 bytes):
-        // DirectiveParserProto{ directive{ header{ namespace="Alexa.Discovery", name="Discover" } } }.
-        val discover = MagicBandDirectProtocol.buildDiscoverDirective("disc-1")
-        val discoverRef = byteArrayOf(
-            0x0a, 0x1d, 0x0a, 0x1b, 0x0a, 0x0f,
-            0x41, 0x6c, 0x65, 0x78, 0x61, 0x2e, 0x44, 0x69, 0x73, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x79,
-            0x12, 0x08, 0x44, 0x69, 0x73, 0x63, 0x6f, 0x76, 0x65, 0x72,
-        )
-        assertArrayEquals("Discover directive matches Amazon's Alexa Gadgets reference bytes", discoverRef, discover)
+        // 3. Stream 6 Alexa.Discovery / Discover directive (decompiled MDE layout): header (field 1),
+        // NO endpoint (no field 2), payload (field 3) = { 1: { 1: { 1: token } } } with a 32-hex token.
+        val discover = MagicBandDirectProtocol.buildDiscoverDirective()
+        val discFields = pbFieldNumbers(discover)
+        assertTrue("Discover has a header (field 1)", discFields.contains(1))
+        assertTrue("Discover has NO endpoint (no field 2)", !discFields.contains(2))
+        assertTrue("Discover has a payload (field 3)", discFields.contains(3))
+        val discToken = pbBytes(pbBytes(pbBytes(pbBytes(discover, 3)!!, 1)!!, 1)!!, 1)!!
+        assertEquals("Discover token is 32 hex chars", 32, discToken.size)
         val parsedDisc = MagicBandDirectProtocol.parseEnvelope(discover)
         assertNotNull(parsedDisc)
         assertEquals(MagicBandDirectProtocol.NS_DISCOVERY, parsedDisc!!.namespace)
@@ -196,8 +195,8 @@ class MagicBandDirectProtocolTest {
         assertEquals(0, parsedCentral.errorCode)
 
         // 5. Interleaved Stream 0 & Stream 6 reassembly
-        val s0Pkts = MagicBandDirectProtocol.frameAmaControl(centralResp, txnId = 2, maxWriteBytes = 20)
-        val s6Pkts = MagicBandDirectProtocol.frameAmaGadget(discover, txnId = 3, maxWriteBytes = 20)
+        val s0Pkts = MagicBandDirectProtocol.frameAmaControl(centralResp, maxWriteBytes = 20)
+        val s6Pkts = MagicBandDirectProtocol.frameAmaGadget(discover, maxWriteBytes = 20)
         assertTrue(s6Pkts.size >= 2)
         val reassembler = MagicBandDirectProtocol.AmaStreamReassembler()
         var got0: ByteArray? = null
@@ -219,5 +218,126 @@ class MagicBandDirectProtocolTest {
         }
         assertArrayEquals(centralResp, got0)
         assertArrayEquals(discover, got6)
+    }
+
+    @Test
+    fun directProtocolByteLayoutMatchesDecompiledSpec() {
+        val p = MagicBandDirectProtocol
+        // Control requests: field 1 only, no empty submessage (08 14 / 08 1C / 08 5A).
+        assertArrayEquals(byteArrayOf(0x08, 0x14), p.buildGetDeviceInformationControl())
+        assertArrayEquals(byteArrayOf(0x08, 0x1C), p.buildGetDeviceFeaturesControl())
+        assertArrayEquals(byteArrayOf(0x08, 0x5A), p.buildGetFirmwareInformationControl())
+        assertArrayEquals(byteArrayOf(0x08, 0x14), p.buildControlCommand(20))
+
+        // Framing byte 0 = stream<<4 | appId<<2 | transaction.
+        fun byte0(stream: Int, appId: Int, txn: Int): Int =
+            p.frameAmaPacket(stream, byteArrayOf(0x01), appId = appId, transaction = txn, maxWriteBytes = 244)[0][0].toInt() and 0xFF
+        assertEquals(0x00, byte0(p.AMA_STREAM_CONTROL, 0, 0))
+        assertEquals(0x60, byte0(p.AMA_STREAM_GADGET, 0, 0))
+        assertEquals(0x6B, byte0(p.AMA_STREAM_GADGET, 2, 3))
+        assertEquals(0x06, byte0(p.AMA_STREAM_CONTROL, 1, 2))
+
+        // Custom directive: { 1: header, 2: endpoint{1:serial}, 3: {"data":base64} }.
+        val serial = "ABC123XYZ"
+        val getDir = p.buildGetPersonalizedColorDirective(serial)
+        assertTrue("header", pbFieldNumbers(getDir).contains(1))
+        assertTrue("endpoint", pbFieldNumbers(getDir).contains(2))
+        assertEquals(serial, String(pbBytes(pbBytes(getDir, 2)!!, 1)!!, Charsets.UTF_8))
+        val header = pbBytes(getDir, 1)!!
+        assertEquals(32, pbBytes(header, 3)!!.size)   // messageId
+        assertEquals(32, pbBytes(header, 4)!!.size)   // correlationToken
+        assertEquals("3.0", String(pbBytes(header, 5)!!, Charsets.UTF_8))
+
+        // The JSON data payload wraps the inner protobuf (base64 unquoted) and round-trips.
+        val knownInner = byteArrayOf(0x08, 0x2A, 0x10, 0x01, 0x18, 0x7F)
+        val env = p.buildDirectiveEnvelope(p.NS_ANIMATION, p.DIR_PLAY_CUSTOM_ANIMATION, serial, knownInner)
+        val payloadText = String(pbBytes(env, 3)!!, Charsets.UTF_8)
+        assertTrue("data payload object", payloadText.startsWith("{\"data\":") && payloadText.endsWith("}"))
+        assertTrue("base64 is not quoted", !payloadText.startsWith("{\"data\":\""))
+        val parsed = p.parseEnvelope(env)!!
+        assertEquals(p.NS_ANIMATION, parsed.namespace)
+        assertEquals(p.DIR_PLAY_CUSTOM_ANIMATION, parsed.name)
+        assertArrayEquals(knownInner, parsed.innerProtobuf)
+
+        // The parser also accepts a quoted {"data":"base64"} form.
+        val quotedPayload = ("{\"data\":\"" + java.util.Base64.getEncoder().encodeToString(knownInner) + "\"}").toByteArray(Charsets.UTF_8)
+        val quotedEnv = pbWireField(1, pbBytes(env, 1)!!) + pbWireField(2, pbBytes(env, 2)!!) + pbWireField(3, quotedPayload)
+        assertArrayEquals(knownInner, p.parseEnvelope(quotedEnv)!!.innerProtobuf)
+
+        // base64Mime wraps at 76 characters and ends with a newline.
+        val probe = ByteArray(90) { it.toByte() }
+        val mime = p.base64Mime(probe)
+        assertTrue("ends with newline", mime.endsWith("\n"))
+        assertTrue("wraps at 76", mime.split("\n").all { it.length <= 76 })
+
+        // Central information: { 1: 103, 9: { 1: 0, 13: { 1: name, 2: platform } } }.
+        val central = p.buildCentralInformationResponse("MagicMaker", p.PLATFORM_ANDROID)
+        assertEquals(103L, pbVarint(central, 1))
+        val resp = pbBytes(central, 9)!!
+        assertEquals(0L, pbVarint(resp, 1))
+        val info = pbBytes(resp, 13)!!
+        assertEquals("MagicMaker", String(pbBytes(info, 1)!!, Charsets.UTF_8))
+        assertEquals(2L, pbVarint(info, 2))   // Android platform
+
+        // AppId event parses its app id from payload field 1.
+        assertEquals(5, p.parseAppId(byteArrayOf(0x08, 0x05)))
+    }
+
+    // --- Minimal protobuf field scanner (top level) for the byte-level checks ---
+    private data class PbField(val field: Int, val wire: Int, val bytes: ByteArray, val varint: Long)
+
+    private fun protoFields(bytes: ByteArray): List<PbField> {
+        val out = ArrayList<PbField>()
+        var i = 0
+        fun readVarint(): Long? {
+            var v = 0L
+            var shift = 0
+            while (i < bytes.size) {
+                val b = bytes[i].toInt() and 0xFF; i++
+                v = v or ((b.toLong() and 0x7F) shl shift)
+                if (b and 0x80 == 0) return v
+                shift += 7
+                if (shift > 63) return null
+            }
+            return null
+        }
+        while (i < bytes.size) {
+            val tag = readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 7).toInt()
+            when (wire) {
+                0 -> { val v = readVarint() ?: break; out.add(PbField(field, wire, ByteArray(0), v)) }
+                2 -> {
+                    val len = (readVarint() ?: break).toInt()
+                    if (len < 0 || i + len > bytes.size) break
+                    out.add(PbField(field, wire, bytes.copyOfRange(i, i + len), 0L))
+                    i += len
+                }
+                5 -> i += 4
+                1 -> i += 8
+                else -> break
+            }
+        }
+        return out
+    }
+
+    private fun pbFieldNumbers(b: ByteArray): Set<Int> = protoFields(b).map { it.field }.toSet()
+    private fun pbBytes(b: ByteArray, field: Int): ByteArray? =
+        protoFields(b).firstOrNull { it.field == field && it.wire == 2 }?.bytes
+    private fun pbVarint(b: ByteArray, field: Int): Long? =
+        protoFields(b).firstOrNull { it.field == field && it.wire == 0 }?.varint
+
+    private fun pbWireField(field: Int, value: ByteArray): ByteArray {
+        val out = ArrayList<Byte>()
+        var tag = (field.toLong() shl 3) or 2L
+        do {
+            var bb = (tag and 0x7F).toInt(); tag = tag ushr 7; if (tag != 0L) bb = bb or 0x80; out.add(bb.toByte())
+        } while (tag != 0L)
+        var len = value.size.toLong()
+        do {
+            var bb = (len and 0x7F).toInt(); len = len ushr 7; if (len != 0L) bb = bb or 0x80; out.add(bb.toByte())
+        } while (len != 0L)
+        value.forEach { out.add(it) }
+        return out.toByteArray()
     }
 }
