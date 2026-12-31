@@ -39,11 +39,31 @@ struct VFDConfirmRequest {
     }
 }
 
+struct VFDAnchorRect: Equatable {
+    let c: Int
+    let r: Int
+    let w: Int
+    let h: Int
+}
+
 struct VFDMenuRequest {
     let title: String
     let items: [VFDMenuItem]
     /// The current item: drawn as the selected row and scrolled into view on open.
     let selected: Int?
+    /// Cell rectangle of the root selector that opened this menu (attached dropdown).
+    let anchor: VFDAnchorRect?
+    /// True for the bottom-left Windows-style START menu.
+    let isStartMenu: Bool
+
+    init(title: String, items: [VFDMenuItem], selected: Int? = nil, anchor: VFDAnchorRect? = nil,
+         isStartMenu: Bool = false) {
+        self.title = title
+        self.items = items
+        self.selected = selected
+        self.anchor = anchor
+        self.isStartMenu = isStartMenu
+    }
 }
 
 /// A prompt or confirm waiting for the alert on screen to go away.
@@ -92,6 +112,7 @@ struct VFDFrameInputs {
     let tab: MainTab
     let recent: [MainTab]
     let selectTab: (MainTab) -> Void
+    let closeTab: ((MainTab) -> Void)?
 }
 
 /// Where one frame is drawn: the display view's size (points), device pixels per point and the
@@ -133,6 +154,7 @@ struct VFDRootView: View {
     /// The last four tabs visited, most recent first (the current tab is the front); the taskbar
     /// draws them as window buttons. Owned by ContentView and shared with the standard theme.
     var recent: [MainTab] = []
+    var onCloseTab: ((MainTab) -> Void)? = nil
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var store: MagicStore
     @EnvironmentObject var scan: ScanEngine
@@ -140,12 +162,13 @@ struct VFDRootView: View {
     @ObservedObject private var settings: VFDSettings = VFDSettings.shared
     @StateObject private var renderer: VFDRenderer = VFDRenderer()
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
-    /// Bumped each time the Start menu opens, to play the Starlight flourish over the MENU button.
+    /// Bumped each time the Start menu opens, to play the Starlight flourish over the START button.
     @State private var menuFlourish: Int = 0
 
-    init(tab: Binding<MainTab>, recent: [MainTab] = []) {
+    init(tab: Binding<MainTab>, recent: [MainTab] = [], onCloseTab: ((MainTab) -> Void)? = nil) {
         self._tab = tab
         self.recent = recent
+        self.onCloseTab = onCloseTab
     }
 
     /// The tab's `onShow` runs on first appearance, on every tab change, on the return from the
@@ -165,7 +188,7 @@ struct VFDRootView: View {
             .onChange(of: store.revision) { _, _ in
                 storeRevisionChanged()
             }
-            .onChange(of: renderer.menuOpen) { _, open in
+            .onChange(of: renderer.startMenuOpen) { _, open in
                 if open { menuFlourish += 1 }
             }
     }
@@ -242,7 +265,8 @@ struct VFDRootView: View {
             settings: settings,
             tab: tab,
             recent: recent,
-            selectTab: { next in binding.wrappedValue = next }
+            selectTab: { next in binding.wrappedValue = next },
+            closeTab: onCloseTab
         )
     }
 
@@ -891,13 +915,24 @@ private final class VFDClockProxy: NSObject {
     }
 }
 
-/// Standard SwiftUI in a sheet over the VFD screen, with a DONE button.
+/// Standard SwiftUI in a sheet over the VFD screen, themed in VFD black + active base colour.
 private struct VFDSheetContainer: View {
     private let content: () -> AnyView
+    @ObservedObject private var settings: VFDSettings = VFDSettings.shared
     @Environment(\.dismiss) private var dismiss
 
     init(content: @escaping () -> AnyView) {
         self.content = content
+    }
+
+    private var highlightColor: Color {
+        let rgb: VFDRGB = settings.palette[Int(VFDInk.highlight)]
+        return Color(red: Double(rgb.r) / 255.0, green: Double(rgb.g) / 255.0, blue: Double(rgb.b) / 255.0)
+    }
+
+    private var dimColor: Color {
+        let rgb: VFDRGB = settings.palette[Int(VFDInk.dim)]
+        return Color(red: Double(rgb.r) / 255.0, green: Double(rgb.g) / 255.0, blue: Double(rgb.b) / 255.0)
     }
 
     var body: some View {
@@ -908,17 +943,20 @@ private struct VFDSheetContainer: View {
                     dismiss()
                 } label: {
                     Text("DONE")
-                        .font(MMTheme.techHeader())
-                        .foregroundStyle(MMTheme.cyan)
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(highlightColor)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                 }
                 .buttonStyle(.plain)
             }
+            Rectangle().fill(dimColor.opacity(0.6)).frame(height: 1)
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(MMTheme.navy)
+        .background(Color.black)
+        .tint(highlightColor)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -1054,10 +1092,15 @@ final class VFDRenderer: ObservableObject {
 
     // menu
     private var menu: VFDMenuRequest? {
-        didSet { menuOpen = (menu != nil) }
+        didSet {
+            menuOpen = (menu != nil)
+            startMenuOpen = (menu?.isStartMenu == true)
+        }
     }
-    /// Published so the SwiftUI layer can play the Start-menu flourish when the menu opens.
+    /// Published so the SwiftUI layer can play the Start-menu flourish when the Start menu opens.
     @Published private(set) var menuOpen: Bool = false
+    @Published private(set) var startMenuOpen: Bool = false
+    private var lastTapAnchor: VFDAnchorRect?
     private var menuScroll: Int = 0
     private var menuMax: Int = 0
     /// Row to scroll into view when the open menu is first drawn.
@@ -1259,10 +1302,22 @@ final class VFDRenderer: ObservableObject {
     }
 
     func presentMenu(_ request: VFDMenuRequest) {
-        menu = request
+        let resolved: VFDMenuRequest
+        if !request.isStartMenu && request.anchor == nil, let anchor = lastTapAnchor {
+            resolved = VFDMenuRequest(
+                title: request.title,
+                items: request.items,
+                selected: request.selected,
+                anchor: anchor,
+                isStartMenu: false
+            )
+        } else {
+            resolved = request
+        }
+        menu = resolved
         menuScroll = 0
         menuMax = 0
-        menuReveal = request.selected
+        menuReveal = resolved.selected
         fling = nil
         requestRedraw()
     }
@@ -1294,15 +1349,28 @@ final class VFDRenderer: ObservableObject {
         requestRedraw()
     }
 
-    /// The taskbar START button (and the current-window button) open this: the Start menu, a tab
-    /// switcher listing every tab as a "window". Reuses the standard popup; picking one selects it.
+    /// Close an open window from the VFD taskbar's X button.
+    func closeTab(key: String) {
+        guard let target = MainTab.from(key), let inputs = self.inputs else { return }
+        menu = nil
+        fling = nil
+        inputs.closeTab?(target)
+        requestRedraw()
+    }
+
+    /// The taskbar START button opens this: a Windows-style Start menu rising directly from the
+    /// bottom-left START button. Tapping START while it is open toggles it closed.
     func presentStartMenu() {
+        if menu?.isStartMenu == true {
+            closeMenu()
+            return
+        }
         let tabs: [MainTab] = MainTab.allCases
         let items: [VFDMenuItem] = tabs.map { t in
             VFDMenuItem(t.title, action: { [weak self] in self?.selectTab(key: t.rawValue) })
         }
         let sel: Int? = MainTab.from(currentTab).flatMap { tabs.firstIndex(of: $0) }
-        presentMenu(VFDMenuRequest(title: "GO TO", items: items, selected: sel))
+        presentMenu(VFDMenuRequest(title: "START", items: items, selected: sel, anchor: nil, isStartMenu: true))
     }
 
     /// The shared tab changed (here or from `vm.requestedTab`): close what belongs to the old one.
@@ -1599,6 +1667,9 @@ final class VFDRenderer: ObservableObject {
         let onStart: () -> Void = { [weak self] in
             self?.presentStartMenu()
         }
+        let onClose: ((String) -> Void)? = inputs?.closeTab != nil ? { [weak self] key in
+            self?.closeTab(key: key)
+        } : nil
         // A telemetry line wider than the screen scrolls like a ticker (the frame then draws only
         // its rule); one that fits is drawn by the frame as before. "Fits" is the frame's own
         // layout (8-cell rules between tokens), not the ticker's wider " | " text, so a line the
@@ -1609,7 +1680,7 @@ final class VFDRenderer: ObservableObject {
         VFDW.frame(fb, L, tab: chrome.tab, title: chrome.title, telemetry: ticker ? "" : chrome.telemetry,
                    back: back != nil, right: rightText, rightColor: chrome.rightColor, scroll: scroll,
                    rightTap: nil, recent: chrome.recent, tabs: tabList, onBack: back,
-                   onRight: rightAction, onTab: onTab, onStart: onStart, onWin: onTab)
+                   onRight: rightAction, onTab: onTab, onStart: onStart, onWin: onTab, onClose: onClose)
         fb.popClip()
         if ticker {
             let seconds: Double = tickerSeconds(ctx.time, cycle: tickerWidth + VFDRenderer.tickerGap)
@@ -1720,31 +1791,83 @@ final class VFDRenderer: ObservableObject {
 
     // MARK: menu
 
-    /// The open menu over a blanked content region: a highlight panel with the title set into
-    /// its top border, one button row per item (a list that scrolls when it does not fit), then
-    /// CANCEL. A full-screen hit under it closes it on a tap anywhere else.
+    /// Attached dropdown menu (or bottom-left Windows Start menu): clears only its own bounds so
+    /// the root selector stays visible directly adjacent to the panel. Tapping outside closes it.
     private func drawMenu(_ m: VFDMenuRequest, fb: VFDFrameBuffer, L: VFDLayout) {
         while fb.clipDepth > 0 {
             fb.popClip()
         }
-        fb.fill(0, L.contentTop, fb.cols, L.contentH, VFDInk.unlit)
         fb.tap(0, 0, fb.cols, fb.rows, name: "menu:outside", action: { [weak self] in
             self?.closeMenu()
         })
-        let c: Int = L.left
-        let w: Int = L.width
         let hasTitle: Bool = !m.title.isEmpty
         let rowH: Int = VFDW.ctrlH + VFDW.gap
         let head: Int = hasTitle ? 10 : 4
         let foot: Int = rowH + 2
-        let room: Int = L.contentH - 4 - head - foot
-        let maxRows: Int = max(1, room / rowH)
-        let shownRows: Int = min(max(1, m.items.count), maxRows)
-        let listH: Int = shownRows * rowH
-        let panelH: Int = head + listH + foot
-        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
-        // the MENU button at the bottom-left, rather than floating centred in the content region.
-        let top: Int = max(L.contentTop + 2, L.contentBottom - panelH)
+        var maxLabelCols: Int = hasTitle ? VFDText.width(VFDW.upper(m.title)) + 8 : 0
+        for item in m.items {
+            let extra: Int = item.rgb != nil ? 12 : 0
+            let lw: Int = VFDText.width(VFDW.upper(item.label)) + extra
+            if lw > maxLabelCols { maxLabelCols = lw }
+        }
+
+        let c: Int
+        let w: Int
+        let top: Int
+        let shownRows: Int
+        let listH: Int
+        let panelH: Int
+
+        if m.isStartMenu {
+            // Windows-style Start menu: compact column anchored directly above the bottom-left START button.
+            w = min(L.width, max(98, maxLabelCols + 20))
+            c = L.left
+            let room: Int = max(rowH, L.contentH - 2 - head - foot)
+            let maxRows: Int = max(1, room / rowH)
+            shownRows = min(max(1, m.items.count), maxRows)
+            listH = shownRows * rowH
+            panelH = head + listH + foot
+            top = max(L.contentTop + 1, L.contentBottom - panelH)
+        } else if let anchor = m.anchor {
+            // Dropdown attached directly to its root selector (below if room, otherwise above).
+            w = min(L.width, max(anchor.w, max(84, maxLabelCols + 18)))
+            c = max(L.left, min(L.right - w + 1, anchor.c))
+            let belowTop: Int = max(L.contentTop + 1, anchor.r + anchor.h - 1)
+            let roomBelow: Int = max(0, L.contentBottom - belowTop)
+            let roomAbove: Int = max(0, (anchor.r + 1) - (L.contentTop + 1))
+            let fullH: Int = head + max(1, m.items.count) * rowH + foot
+            let minComfortH: Int = head + min(max(1, m.items.count), 3) * rowH + foot
+            if roomBelow >= min(fullH, minComfortH) || roomBelow >= roomAbove {
+                let availRows: Int = max(1, (roomBelow - head - foot) / rowH)
+                shownRows = min(max(1, m.items.count), availRows)
+                listH = shownRows * rowH
+                panelH = head + listH + foot
+                top = max(L.contentTop + 1, min(belowTop, L.contentBottom - panelH))
+            } else {
+                let availRows: Int = max(1, (roomAbove - head - foot) / rowH)
+                shownRows = min(max(1, m.items.count), availRows)
+                listH = shownRows * rowH
+                panelH = head + listH + foot
+                top = max(L.contentTop + 1, anchor.r + 1 - panelH)
+            }
+        } else {
+            w = L.width
+            c = L.left
+            let room: Int = max(rowH, L.contentH - 4 - head - foot)
+            let maxRows: Int = max(1, room / rowH)
+            shownRows = min(max(1, m.items.count), maxRows)
+            listH = shownRows * rowH
+            panelH = head + listH + foot
+            top = max(L.contentTop + 2, L.contentBottom - panelH)
+        }
+
+        // Clear only the dropdown panel area (with a 1-cell border margin) so the root selector stays visible.
+        let clearX: Int = max(0, c - 1)
+        let clearY: Int = max(0, top - 1)
+        let clearW: Int = min(fb.cols - clearX, w + 2)
+        let clearH: Int = min(fb.rows - clearY, panelH + 2)
+        fb.fill(clearX, clearY, clearW, clearH, VFDInk.unlit)
+
         let inner = VFDW.panelInner(c, top, w, title: hasTitle)
         let listTop: Int = inner.r
         let contentRows: Int = m.items.count * rowH
@@ -2022,9 +2145,10 @@ final class VFDRenderer: ObservableObject {
     /// 0.5 s after touch down: still down and not moved, on a hit with a long action.
     private func holdFired(_ serial: Int) {
         guard var t = touch, t.serial == serial, t.mode == .pending else { return }
-        guard let long = t.hit?.long else { return }
+        guard let h = t.hit, let long = h.long else { return }
         t.mode = .held
         touch = t
+        lastTapAnchor = VFDAnchorRect(c: h.c, r: h.r, w: h.w, h: h.h)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         long()
         requestRedraw()
@@ -2079,6 +2203,7 @@ final class VFDRenderer: ObservableObject {
     private func tap(_ t: VFDTouch, at point: CGPoint) {
         guard let h = t.hit else { return }
         if let action = h.action {
+            lastTapAnchor = VFDAnchorRect(c: h.c, r: h.r, w: h.w, h: h.h)
             action()
         } else if let drag = h.drag {
             // A tap on a slider bar sets the value there.

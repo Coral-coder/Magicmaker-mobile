@@ -236,9 +236,7 @@ struct StarlightWandView: View {
     // through every color to reach the one you want.
     private var pickerRow: some View {
         HStack(spacing: 8) {
-            Menu {
-                menuItems
-            } label: {
+            MMAttachedDropdown(options: dropdownOptions) {
                 pickerLabel
             }
 
@@ -256,20 +254,27 @@ struct StarlightWandView: View {
         .padding(.horizontal, 12)
     }
 
-    @ViewBuilder
-    private var menuItems: some View {
-        // The name AND the code, so you can tell exactly which one you are sending.
-        ForEach(Array(entries.enumerated()), id: \.offset) { idx, entry in
-            Button(menuTitle(entry)) { select(idx) }
+    private var dropdownOptions: [MMAttachedDropdownOption] {
+        var opts: [MMAttachedDropdownOption] = []
+        for (idx, entry) in entries.enumerated() {
+            opts.append(MMAttachedDropdownOption(
+                id: "wand-\(idx)",
+                title: menuTitle(entry),
+                selected: idx == selectedIndex
+            ) {
+                select(idx)
+            })
         }
         if deleteAt != nil, let entry = selectedEntry {
-            Divider()
-            Button(role: .destructive) {
+            opts.append(MMAttachedDropdownOption(
+                id: "wand-delete",
+                title: "DELETE " + colorName(entry.hex).uppercased(),
+                destructive: true
+            ) {
                 deleteSelected()
-            } label: {
-                Label("DELETE " + colorName(entry.hex).uppercased(), systemImage: "trash")
-            }
+            })
         }
+        return opts
     }
 
     private var pickerLabel: some View {

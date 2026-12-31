@@ -105,9 +105,9 @@ private fun GridTabCell(item: GridTabItem, selected: Boolean, onClick: () -> Uni
 }
 
 /**
- * Windows-style taskbar for the standard theme: a START button that opens a menu of every tab, and
- * the current tab shown as the active window. Replaces the tab grid for stage 1 of the nav rework;
- * MMGridTabBar stays defined for later stages.
+ * Windows-style taskbar for the standard theme: a START button that toggles a Windows-style Start
+ * menu anchored directly above it, open window chips with close (×) buttons, and an optional split
+ * toggle in wide landscape mode.
  */
 @Composable
 fun MMTaskBar(
@@ -115,13 +115,17 @@ fun MMTaskBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     recent: List<Int> = emptyList(),
+    onCloseTab: ((Int) -> Unit)? = null,
+    canSplit: Boolean = false,
+    splitOpen: Boolean = false,
+    onToggleSplit: (() -> Unit)? = null,
+    onOpenInSplit: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    // Bumped each time the MENU menu opens, to play the Starlight flourish over the button.
+    // Bumped each time the START menu opens, to play the Starlight flourish over the button.
     var flourish by remember { mutableStateOf(0) }
-    // Up to the four most-recently-visited tabs as window buttons (most recent first; the current
-    // tab is the active one). Fewer than four show until four distinct tabs have been visited.
+    // Up to the four open windows (most recent first; the current tab is active).
     val shown: List<Int> = run {
         val base: List<Int> = if (recent.isNotEmpty()) recent else listOf(selectedIndex)
         val out = ArrayList<Int>()
@@ -140,25 +144,74 @@ fun MMTaskBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
+                val startShape = RoundedCornerShape(AppColors.Radius)
                 Text(
-                    "MENU",
+                    "START",
                     style = techLabel().copy(fontSize = 11.sp),
-                    color = AppColors.Navy,
+                    color = if (open) AppColors.Cyan else AppColors.Navy,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(AppColors.Radius))
-                        .background(AppColors.Cyan)
+                        .clip(startShape)
+                        .then(
+                            if (open) Modifier.background(AppColors.Navy).border(1.5.dp, AppColors.Cyan, startShape)
+                            else Modifier.background(AppColors.Cyan),
+                        )
                         .clickable(role = Role.Button) {
-                            open = true
-                            flourish++
+                            open = !open
+                            if (open) flourish++
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    modifier = Modifier
+                        .background(AppColors.Panel)
+                        .border(1.dp, AppColors.Cyan, RoundedCornerShape(AppColors.Radius)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(AppColors.Cyan)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("START", style = techLabel().copy(fontSize = 11.sp), color = AppColors.Navy)
+                    }
                     tabs.forEachIndexed { index, item ->
+                        val activeItem: Boolean = index == selectedIndex
                         DropdownMenuItem(
-                            text = { Text(item.label) },
+                            leadingIcon = {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = null,
+                                    tint = if (activeItem) AppColors.Cyan else AppColors.TextDim,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        item.label,
+                                        style = techLabel(),
+                                        color = if (activeItem) AppColors.Cyan else AppColors.TextPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (canSplit && onOpenInSplit != null) {
+                                        Text(
+                                            "SPLIT",
+                                            style = techLabel().copy(fontSize = 9.sp),
+                                            color = AppColors.Amber,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    open = false
+                                                    onOpenInSplit(index)
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            },
                             onClick = {
                                 open = false
                                 onSelect(index)
@@ -171,22 +224,55 @@ fun MMTaskBar(
             shown.forEach { index ->
                 val active: Boolean = index == selectedIndex
                 val shape = RoundedCornerShape(AppColors.Radius)
-                Text(
-                    tabs.getOrNull(index)?.label ?: "",
-                    style = techLabel().copy(fontSize = 11.sp),
-                    color = if (active) AppColors.Navy else AppColors.Cyan,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
+                val canClose: Boolean = onCloseTab != null && shown.size > 1
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(shape)
                         .then(
                             if (active) Modifier.background(AppColors.Cyan)
                             else Modifier.border(1.dp, AppColors.PanelLine, shape),
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        tabs.getOrNull(index)?.label ?: "",
+                        style = techLabel().copy(fontSize = 11.sp),
+                        color = if (active) AppColors.Navy else AppColors.Cyan,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(role = Role.Button) { onSelect(index) }
+                            .padding(start = 6.dp, end = if (canClose) 2.dp else 6.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                    if (canClose) {
+                        Text(
+                            "×",
+                            style = techLabel().copy(fontSize = 12.sp),
+                            color = if (active) AppColors.Navy.copy(alpha = 0.85f) else AppColors.TextDim,
+                            modifier = Modifier
+                                .clickable(role = Role.Button) { onCloseTab?.invoke(index) }
+                                .padding(horizontal = 5.dp, vertical = 3.dp),
                         )
-                        .clickable(role = Role.Button) { onSelect(index) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    }
+                }
+            }
+            if (canSplit && onToggleSplit != null) {
+                val splitShape = RoundedCornerShape(AppColors.Radius)
+                Text(
+                    if (splitOpen) "2P" else "1P",
+                    style = techLabel().copy(fontSize = 10.sp),
+                    color = if (splitOpen) AppColors.Navy else AppColors.Cyan,
+                    modifier = Modifier
+                        .clip(splitShape)
+                        .then(
+                            if (splitOpen) Modifier.background(AppColors.Cyan)
+                            else Modifier.border(1.dp, AppColors.PanelLine, splitShape),
+                        )
+                        .clickable(role = Role.Button, onClick = onToggleSplit)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                 )
             }
         }

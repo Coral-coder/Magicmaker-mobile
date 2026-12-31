@@ -157,22 +157,15 @@ struct LabComposerPanel: View {
         }
     }
 
-    /// A row that opens a list of choices: "LABEL  value ⌄".
+    /// A row that opens an attached dropdown list of choices: "LABEL  value ⌄".
     private func choiceRow(_ label: String, _ value: String, _ options: [(value: Int, label: String)], _ current: Int,
                            _ pick: @escaping (Int) -> Void) -> some View {
-        Menu {
-            ForEach(options.indices, id: \.self) { i in
-                Button {
-                    pick(options[i].value)
-                } label: {
-                    if options[i].value == current {
-                        Label(options[i].label, systemImage: "checkmark")
-                    } else {
-                        Text(options[i].label)
-                    }
-                }
+        let dropdownOpts: [MMAttachedDropdownOption] = options.enumerated().map { (i: Int, opt: (value: Int, label: String)) in
+            MMAttachedDropdownOption(id: "c-\(i)-\(opt.value)", title: opt.label, selected: opt.value == current) {
+                pick(opt.value)
             }
-        } label: {
+        }
+        return MMAttachedDropdown(options: dropdownOpts) {
             HStack(spacing: 6) {
                 Text(label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
                 Text(value.uppercased())
@@ -180,7 +173,7 @@ struct LabComposerPanel: View {
                     .foregroundStyle(MMTheme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
+                Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 32)
@@ -327,37 +320,44 @@ struct LabComposerPanel: View {
     @ViewBuilder
     private func storedRow(_ p: String) -> some View {
         if let sendOther = onSendOther {
-            Menu {
-                ForEach(BandStored.ids, id: \.self) { id in
-                    Button("Send this to the band as " + BandStored.name(id)) {
-                        guard let program = BandStored.program(p), let store = BandStored.storePacket(program, id: id) else {
-                            message = "Too long to store: the band keeps 17 program bytes (colours + motion, without the buzz)"
-                            return
-                        }
-                        sendOther(store, "Store " + BandStored.name(id))
-                        BandStored.remember(id, program)
-                        message = BandStored.name(id) + " sent to the band — now use it in any packet"
-                    }
-                    if BandStored.known(id) != nil {
-                        Button("Use " + BandStored.name(id) + " in this packet") {
-                            apply(BandStored.callPacket(p, id: id), "This packet now runs " + BandStored.name(id) + " — add steps after it")
-                        }
-                        Button("Forget " + BandStored.name(id), role: .destructive) {
-                            BandStored.remember(id, nil)
-                            message = BandStored.name(id) + " forgotten by the app"
-                        }
-                    }
-                }
-            } label: {
+            let opts: [MMAttachedDropdownOption] = storedDropdownOptions(p, sendOther: sendOther)
+            MMAttachedDropdown(options: opts) {
                 HStack {
                     Text("STORED ON BAND").font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
                     Spacer(minLength: 4)
                     Text("KEEP 17 BYTES ON THE BAND · CALL THEM LATER").font(MMTheme.techLabel(8)).foregroundStyle(MMTheme.cyanDim)
+                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
                 }
                 .padding(.horizontal, 8).padding(.vertical, 8)
                 .background(MMTheme.panel, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.panelLine, lineWidth: 0.5))
             }
         }
+    }
+
+    private func storedDropdownOptions(_ p: String, sendOther: @escaping (String, String) -> Void) -> [MMAttachedDropdownOption] {
+        var opts: [MMAttachedDropdownOption] = []
+        for id in BandStored.ids {
+            opts.append(MMAttachedDropdownOption(id: "store-\(id)", title: "Send this to the band as " + BandStored.name(id)) {
+                guard let program = BandStored.program(p), let store = BandStored.storePacket(program, id: id) else {
+                    message = "Too long to store: the band keeps 17 program bytes (colours + motion, without the buzz)"
+                    return
+                }
+                sendOther(store, "Store " + BandStored.name(id))
+                BandStored.remember(id, program)
+                message = BandStored.name(id) + " sent to the band — now use it in any packet"
+            })
+            if BandStored.known(id) != nil {
+                opts.append(MMAttachedDropdownOption(id: "use-\(id)", title: "Use " + BandStored.name(id) + " in this packet") {
+                    apply(BandStored.callPacket(p, id: id), "This packet now runs " + BandStored.name(id) + " — add steps after it")
+                })
+                opts.append(MMAttachedDropdownOption(id: "forget-\(id)", title: "Forget " + BandStored.name(id), destructive: true) {
+                    BandStored.remember(id, nil)
+                    message = BandStored.name(id) + " forgotten by the app"
+                })
+            }
+        }
+        return opts
     }
 
     private func sceneOptions(last: Bool, removable: Bool) -> [(value: Int, label: String)] {
@@ -428,27 +428,20 @@ struct LabComposerPanel: View {
         }
     }
 
-    /// One engine parameter as a menu of its choices: "NAME  value".
+    /// One engine parameter as an attached dropdown of its choices: "NAME  value".
     private func paramRow(_ p: String, _ id: Int, _ value: Int, set: Bool, slot: Int? = nil, knob: String = "") -> some View {
         let options = BandParams.options(id)
-        return Menu {
-            ForEach(options.indices, id: \.self) { i in
-                Button {
-                    setParam(p, id, options[i].value, slot: slot, knob: knob)
-                } label: {
-                    if options[i].value == value {
-                        Label(options[i].label, systemImage: "checkmark")
-                    } else {
-                        Text(options[i].label)
-                    }
-                }
+        var dropdownOpts: [MMAttachedDropdownOption] = options.enumerated().map { (i: Int, opt: (value: Int, label: String)) in
+            MMAttachedDropdownOption(id: "p-\(id)-\(i)-\(opt.value)", title: opt.label, selected: opt.value == value) {
+                setParam(p, id, opt.value, slot: slot, knob: knob)
             }
-            Button("Type a byte…") {
-                typedByte = String(format: "%02X", value)
-                typingSlot = slot
-                typingParam = id
-            }
-        } label: {
+        }
+        dropdownOpts.append(MMAttachedDropdownOption(id: "p-\(id)-type", title: "Type a byte…") {
+            typedByte = String(format: "%02X", value)
+            typingSlot = slot
+            typingParam = id
+        })
+        return MMAttachedDropdown(options: dropdownOpts) {
             HStack(alignment: .top, spacing: 6) {
                 Text((slot == nil ? BandParams.name(id) : "KNOB · " + knob).uppercased())
                     .font(MMTheme.techLabel(9)).foregroundStyle(set ? MMTheme.cyan : MMTheme.textDim)
@@ -457,10 +450,12 @@ struct LabComposerPanel: View {
                 Text(BandParams.valueText(id, value))
                     .font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textPrimary)
                     .multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(MMTheme.cyanDim)
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(MMTheme.panel.opacity(set ? 1 : 0.5), in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(MMTheme.panelLine, lineWidth: 0.5))
         }
     }
 
@@ -701,6 +696,7 @@ private struct LabGallerySheet: View {
                 .padding(12)
             }
             .background(MMTheme.navy)
+            .mmFullWidth()
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -952,6 +948,7 @@ private struct LabStepEditorSheet: View {
                     }
                 }
             }
+            .mmFullWidth()
             .navigationTitle((step?.title ?? "STEP").uppercased())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -975,15 +972,22 @@ private struct LabStepEditorSheet: View {
                 LabByteField(value: current) { v in set(s, f, v) }
             default:
                 let options = BandComposer.options(f)
-                Picker(f.label, selection: Binding(get: { current }, set: { v in set(s, f, v) })) {
-                    if !options.contains(where: { $0.value == current }) {
-                        Text(String(format: "%02X", current)).tag(current)
-                    }
-                    ForEach(options.indices, id: \.self) { i in
-                        Text(options[i].label).tag(options[i].value)
+                let currentLabel: String = options.first(where: { $0.value == current })?.label ?? String(format: "%02X", current)
+                let dropdownOpts: [MMAttachedDropdownOption] = options.enumerated().map { (i: Int, opt: (value: Int, label: String)) in
+                    MMAttachedDropdownOption(id: "sf-\(i)-\(opt.value)", title: opt.label, selected: opt.value == current) {
+                        set(s, f, opt.value)
                     }
                 }
-                .pickerStyle(.menu)
+                MMAttachedDropdown(options: dropdownOpts) {
+                    HStack(spacing: 6) {
+                        Text(f.label.uppercased()).font(MMTheme.techLabel(9)).foregroundStyle(MMTheme.textDim)
+                        Spacer(minLength: 4)
+                        Text(currentLabel.uppercased()).font(MMTheme.techLabel(10)).foregroundStyle(MMTheme.textPrimary)
+                        Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(MMTheme.cyanDim)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
             }
         }
     }

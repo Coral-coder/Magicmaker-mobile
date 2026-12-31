@@ -483,7 +483,8 @@ enum VFDW {
     static func tabBar(_ fb: VFDFrameBuffer, _ L: VFDLayout, selected: String,
                        recent: [String]? = nil,
                        tabs: [(key: String, label: String)]? = nil, onSelect: ((String) -> Void)? = nil,
-                       onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil) {
+                       onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil,
+                       onClose: ((String) -> Void)? = nil) {
         let sel: String = tabKey(selected) ?? VFDText.strip(selected).lowercased()
         var keys: [String] = []
         if let recent = recent, !recent.isEmpty {
@@ -500,7 +501,7 @@ enum VFDW {
         let r: Int = L.tabRows[L.tabRows.count - 1]
         let h: Int = L.tabH
         fb.hline(L.left, r - 3, L.width, VFDInk.dim)
-        let start: String = "MENU"
+        let start: String = "START"
         let startW: Int = VFDText.width(start) + 10
         fb.fill(L.left, r, startW, h, VFDInk.highlight)
         fb.text(L.left + 5, r + VFDW.ctrlText, start, .small, VFDInk.unlit)
@@ -511,15 +512,23 @@ enum VFDW {
         let gap: Int = 2
         let baseW: Int = VFDMath.floorDiv(avail - gap * (n - 1), n)
         let extra: Int = (avail - gap * (n - 1)) - baseW * n
+        let canClose: Bool = onClose != nil && n > 1
         var x: Int = winStart
         for (i, key) in shown.enumerated() {
             let bw: Int = baseW + (i < extra ? 1 : 0)
             let active: Bool = key == sel
             fb.box(x, r, bw, h, active ? VFDInk.highlight : VFDInk.dim)
-            let lab: String = VFDText.fit(L.tabLabel(key), bw - 2)
-            fb.text(cx(x, bw, lab), r + VFDW.ctrlText, lab, .small, active ? VFDInk.highlight : VFDInk.text)
+            let showClose: Bool = canClose && bw >= 26
+            let closeW: Int = showClose ? 9 : 0
+            let lab: String = VFDText.fit(L.tabLabel(key), bw - closeW - 2)
+            fb.text(cx(x, bw - closeW, lab), r + VFDW.ctrlText, lab, .small, active ? VFDInk.highlight : VFDInk.text)
             let k: String = key
-            fb.tap(x, r, bw, h + 2, name: "win:" + key, action: onWin.map { cb in { cb(k) } })
+            fb.tap(x, r, bw - closeW, h + 2, name: "win:" + key, action: onWin.map { cb in { cb(k) } })
+            if showClose {
+                let cxPos: Int = x + bw - closeW
+                fb.text(cxPos + 2, r + VFDW.ctrlText, "X", .small, active ? VFDInk.highlight : VFDInk.dim)
+                fb.tap(cxPos, r, closeW, h + 2, name: "close:" + key, action: onClose.map { cb in { cb(k) } })
+            }
             x += bw + gap
         }
     }
@@ -533,12 +542,14 @@ enum VFDW {
                       recent: [String]? = nil,
                       tabs: [(key: String, label: String)]? = nil, onBack: (() -> Void)? = nil,
                       onRight: (() -> Void)? = nil, onTab: ((String) -> Void)? = nil,
-                      onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil) {
+                      onStart: (() -> Void)? = nil, onWin: ((String) -> Void)? = nil,
+                      onClose: ((String) -> Void)? = nil) {
         fb.pushClip(0, L.safeTop, fb.cols, L.safeEnd - L.safeTop)
         header(fb, L, title, back: back, right: right, rightColor: rightColor, rightTap: rightTap,
                onBack: onBack, onRight: onRight)
         telemetry(fb, L, telemetryText)
-        tabBar(fb, L, selected: tab, recent: recent, tabs: tabs, onSelect: onTab, onStart: onStart, onWin: onWin)
+        tabBar(fb, L, selected: tab, recent: recent, tabs: tabs, onSelect: onTab, onStart: onStart, onWin: onWin,
+               onClose: onClose)
         fb.popClip()
         fb.pushClip(0, L.contentTop, fb.cols, L.contentH, dy: -scroll)
     }

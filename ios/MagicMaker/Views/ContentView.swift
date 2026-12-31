@@ -58,20 +58,22 @@ struct ContentView: View {
     @ObservedObject private var vfdSettings: VFDSettings = VFDSettings.shared
     /// Opens like Android, on SCAN. Both themes show and change this tab.
     @State private var tab: MainTab = .scan
-    /// The last four tabs visited, most recent first (the current tab is the front). Both themes'
-    /// taskbars read it; it updates whenever the tab changes, by any route.
+    /// The last four open windows, most recent first (the current tab is the front). Both themes'
+    /// taskbars read it; users can switch between open windows or close them with ×.
     @State private var recentTabs: [MainTab] = [.scan]
-    /// The second screen shown beside the active one on the inner display (the "Also showing" pane).
-    /// Opens on LOGS so the inner display shows two different screens at once (SCAN + LOGS); any of
-    /// the ten can be picked from the pane's menu.
+    /// The second screen shown beside the active one on an unfolded Duo in landscape.
     @State private var tab2: MainTab = .logs
+    /// Whether the second split pane is currently open in landscape Duo mode.
+    @State private var secondaryOpen: Bool = true
+    /// Windows-style Start menu open state (anchored directly above the bottom-left START button).
+    @State private var startMenuOpen: Bool = false
+    /// Attached popover state for the secondary pane screen selector.
+    @State private var showPane2Picker: Bool = false
+    /// Bumped each time the START button opens the Start menu, to play the Starlight flourish.
+    @State private var startFlourish: Int = 0
     /// Compact on every iPhone (portrait only), regular on the iPhone Duo's inner display and on
-    /// iPad. Only the Duo's inner display gets the two-pane layout: that is regular width AND a phone
-    /// idiom (`isDuoInner`), which no other iPhone or iPad can be. Every other device, iPad included,
-    /// keeps the single-screen layout exactly as it was before the Duo work. Apple's HIG, "Designing
-    /// for iPhone Duo": a compact layout for the outer display and a regular one for the inner display
-    /// cover every pose, propped included; there is no iOS 17 API that names the Duo, so the
-    /// regular-width + phone-idiom pair is the narrowest gate that compiles on the iOS 17 target.
+    /// iPad. Only the Duo's inner display in LANDSCAPE gets the two-pane layout (portrait focuses
+    /// on a single screen, and the user can disable Multi-View in Settings).
     @Environment(\.horizontalSizeClass) private var hSize
 
     /// The relay link and status poll. Kept here, not built in `body`, so a redraw does not
@@ -106,64 +108,110 @@ struct ContentView: View {
         }
     }
 
+    /// Close an open window tab from the taskbar (or reset to SCAN if it was the only open window).
+    private func closeTab(_ target: MainTab) {
+        let remaining: [MainTab] = recentTabs.filter { $0 != target }
+        if remaining.isEmpty {
+            recentTabs = [.scan]
+            tab = .scan
+        } else {
+            recentTabs = remaining
+            if tab == target {
+                tab = remaining[0]
+            }
+        }
+    }
+
     /// Only the content changes with the theme; the relay poll and the hooks above stay.
     @ViewBuilder
     private var themedContent: some View {
         if vfdSettings.theme == .vfd {
-            VFDRootView(tab: $tab, recent: recentTabs)
+            VFDRootView(tab: $tab, recent: recentTabs, onCloseTab: closeTab)
                 .preferredColorScheme(.dark)
         } else {
             standardContent
         }
     }
 
-    /// The Duo's inner display gets the two-pane layout; every other device keeps the single-screen
-    /// layout. Each branch carries its own full modifier stack, so `compactContent` stays byte-for-byte
-    /// the pre-Duo layout (same modifier order and all) and no non-Duo device changes.
-    @ViewBuilder
+    /// Unfolded Duo gets split screen in LANDSCAPE only (when Multi-View is enabled in Settings);
+    /// portrait always focuses on one screen.
     private var standardContent: some View {
-        if isDuoInner {
-            wideContent
-        } else {
-            compactContent
+        GeometryReader { geo in
+            let isLandscape: Bool = geo.size.width > geo.size.height
+            let canSplit: Bool = vfdSettings.multiViewEnabled && isDuoInner && isLandscape
+            let showSplit: Bool = canSplit && secondaryOpen
+            let side: EdgeInsets = geo.safeAreaInsets
+            ZStack(alignment: .bottomLeading) {
+                VStack(spacing: 0) {
+                    if showSplit {
+                        widePanes(side)
+                    } else {
+                        singlePane(side)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MMTheme.navy)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MMTaskBar(
+                        selection: $tab,
+                        recent: recentTabs,
+                        startOpen: startMenuOpen,
+                        flourish: startFlourish,
+                        canSplit: canSplit,
+                        splitOpen: secondaryOpen,
+                        onToggleStart: {
+                            startMenuOpen.toggle()
+                            if startMenuOpen { startFlourish += 1 }
+                        },
+                        onCloseTab: closeTab,
+                        onToggleSplit: { secondaryOpen.toggle() }
+                    )
+                }
+
+                if startMenuOpen {
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .onTapGesture { startMenuOpen = false }
+                    windowsStartMenu(canSplit: canSplit)
+                        .padding(.leading, 8)
+                        .padding(.bottom, 38)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .mmFullWidth()
+            .animation(.easeOut(duration: 0.14), value: startMenuOpen)
+            // A story skin changes every colour: rebuild the screens so all of them re-read it.
+            .id(vfdSettings.skin)
+            .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
         }
     }
 
-    /// iPhone (portrait), the Duo's outer display and iPad: one screen with the 5-across tab grid along
-    /// the bottom. Byte-for-byte the pre-Duo layout; nothing here changed for the Duo work.
-    private var compactContent: some View {
+    /// Single-screen focus (portrait phones, Duo portrait / outer display, iPad, or Multi-View off).
+    private func singlePane(_ side: EdgeInsets) -> some View {
         VStack(spacing: 0) {
-            TelemetryBar()
-            MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+            VStack(spacing: 0) {
+                TelemetryBar()
+                MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+            }
+            .mmClearOfCamera(leading: side.leading, trailing: side.trailing)
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(MMTheme.navy)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMTaskBar(selection: $tab, recent: recentTabs)
-        }
-        // A story skin changes every colour: rebuild the screens so all of them re-read it.
-        .id(vfdSettings.skin)
-        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
     }
 
-    /// True only on the iPhone Duo's inner display: regular width (never true on a portrait-only
-    /// iPhone, including the Duo's narrow outer display) and a phone idiom (never true on iPad). This
-    /// is the one place the two-pane layout turns on; everything else keeps `compactContent`.
+    /// True only on the iPhone Duo's inner display (regular width + phone idiom). Split screen
+    /// further requires landscape orientation (`width > height`) and `multiViewEnabled`.
     private var isDuoInner: Bool {
         hSize == .regular && UIDevice.current.userInterfaceIdiom == .phone
     }
 
-    /// The Duo's inner display only: two screens at once. The active screen fills the leading side and
-    /// the bottom tab grid drives it, exactly as on a phone; a second screen fills the trailing side
-    /// and the "Also showing" menu picks it. The stats ticker is hidden here (the two screens already
-    /// show live state, and she asked for more content on the inner display, not a ticker). The panes
-    /// meet at the centre, where the Duo's folding region sits when partly open.
-    private var wideContent: some View {
+    /// Landscape unfolded Duo split view: primary active screen + closeable/swappable secondary screen.
+    private func widePanes(_ side: EdgeInsets) -> some View {
         HStack(spacing: 0) {
-            // Primary pane: the active screen, driven by the bottom tab grid.
+            // Primary pane: the active screen, driven by the taskbar.
             VStack(spacing: 0) {
                 MMSkinHeader(skin: vfdSettings.skin, title: tab.title)
+                    .mmClearOfCamera(leading: side.leading, trailing: 0)
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -171,9 +219,10 @@ struct ContentView: View {
             Rectangle()
                 .fill(MMTheme.panelLine)
                 .frame(width: 0.5)
-            // Secondary pane: a second screen, picked from the "Also showing" menu.
+            // Secondary pane: a second screen with attached dropdown selector, swap, and close.
             VStack(spacing: 0) {
                 secondaryHeader
+                    .mmClearOfCamera(leading: 0, trailing: side.trailing)
                 secondaryContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -182,42 +231,191 @@ struct ContentView: View {
             .background(MMTheme.navy)
         }
         .frame(maxHeight: .infinity)
-        .background(MMTheme.navy)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            MMTaskBar(selection: $tab, recent: recentTabs)
-        }
-        // A story skin changes every colour: rebuild the screens so all of them re-read it.
-        .id(vfdSettings.skin)
-        .environment(\.colorScheme, MMSkin.palette.light ? ColorScheme.light : ColorScheme.dark)
     }
 
-    /// The secondary pane's own header: a label and a menu that picks which screen it shows. Shown on
-    /// the inner display only, and always visible there (unlike `MMSkinHeader`, which the classic skin
-    /// hides) because it carries the pane's one control.
+    /// Windows-style Start Menu anchored directly above the bottom-left START button.
+    private func windowsStartMenu(canSplit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text("START")
+                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                Spacer(minLength: 0)
+                if isDuoInner {
+                    Button {
+                        vfdSettings.multiViewEnabled.toggle()
+                    } label: {
+                        Text(vfdSettings.multiViewEnabled ? "MULTI: ON" : "MULTI: OFF")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundColor(MMTheme.navy)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.25))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .foregroundColor(MMTheme.navy)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(MMTheme.cyan)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(MainTab.allCases) { (item: MainTab) in
+                        let isActive: Bool = item == tab
+                        HStack(spacing: 6) {
+                            Button {
+                                tab = item
+                                startMenuOpen = false
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: item.icon)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .frame(width: 18)
+                                    Text(item.title)
+                                        .font(.system(size: 12, weight: isActive ? .heavy : .semibold, design: .monospaced))
+                                    Spacer(minLength: 0)
+                                    if isActive {
+                                        Text("ACTIVE")
+                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                            .foregroundColor(MMTheme.navy)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(MMTheme.cyan)
+                                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                                    }
+                                }
+                                .foregroundColor(isActive ? MMTheme.cyan : MMTheme.textPrimary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 7)
+                                .background(isActive ? MMTheme.cyan.opacity(0.14) : Color.clear)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if canSplit {
+                                Button {
+                                    tab2 = item
+                                    secondaryOpen = true
+                                    startMenuOpen = false
+                                } label: {
+                                    Image(systemName: "rectangle.righthalf.inset.filled")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(tab2 == item && secondaryOpen ? MMTheme.amber : MMTheme.textDim)
+                                        .padding(6)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Open \(item.title) in split pane")
+                            }
+                        }
+                    }
+                }
+                .padding(6)
+            }
+            .frame(maxHeight: 360)
+        }
+        .frame(width: 230)
+        .background(MMTheme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(MMTheme.cyan, lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.55), radius: 12, x: 0, y: -4)
+    }
+
+    /// The secondary pane's header: an attached dropdown picker for `tab2`, a Swap button, and a Close button.
     private var secondaryHeader: some View {
         HStack(spacing: 8) {
-            Text("ALSO SHOWING")
-                .font(.system(size: 11, weight: .semibold))
+            Text("SPLIT")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .foregroundColor(MMTheme.textDim)
-            Spacer(minLength: 0)
-            Menu {
-                ForEach(MainTab.allCases) { (item: MainTab) in
-                    Button(item.title) { tab2 = item }
-                }
+            Button {
+                showPane2Picker.toggle()
             } label: {
                 HStack(spacing: 4) {
+                    Image(systemName: tab2.icon)
+                        .font(.system(size: 11, weight: .semibold))
                     Text(tab2.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                 }
                 .foregroundColor(MMTheme.cyan)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(MMTheme.navy)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(MMTheme.panelLine, lineWidth: 1))
             }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showPane2Picker, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(MainTab.allCases) { (item: MainTab) in
+                        Button {
+                            tab2 = item
+                            showPane2Picker = false
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 12))
+                                    .frame(width: 18)
+                                Text(item.title)
+                                    .font(.system(size: 12, weight: item == tab2 ? .bold : .regular, design: .monospaced))
+                                Spacer(minLength: 0)
+                                if item == tab2 {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                            }
+                            .foregroundColor(item == tab2 ? MMTheme.cyan : MMTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(6)
+                .frame(width: 190)
+                .background(MMTheme.panel)
+                .presentationCompactAdaptation(.popover)
+            }
+            Spacer(minLength: 0)
+            Button {
+                let prevPrimary: MainTab = tab
+                tab = tab2
+                tab2 = prevPrimary
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(MMTheme.cyan)
+                    .padding(6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Swap split panes")
+            Button {
+                secondaryOpen = false
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(MMTheme.textDim)
+                    .padding(6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close split pane")
         }
-        .padding(.horizontal, 14)
-        .frame(height: 58)
+        .padding(.horizontal, 10)
+        .frame(height: 44)
         .frame(maxWidth: .infinity)
         .background(MMTheme.panel)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
+        }
     }
 
     @ViewBuilder
@@ -297,16 +495,19 @@ struct ContentView: View {
     }
 }
 
-/// Windows-style taskbar for the standard theme: a START button that opens a menu of every tab,
-/// and the current tab shown as the active window. Replaces the bottom tab grid for stage 1 of the
-/// nav rework; MMGridTabBar stays defined for later stages.
+/// Windows-style taskbar for the standard theme: a START button that toggles the attached Start
+/// menu rising from the bottom-left, open window chips with close (×) buttons, and a split toggle
+/// in landscape Duo mode.
 private struct MMTaskBar: View {
     @Binding var selection: MainTab
-    /// The last four tabs visited, most recent first; drawn as window buttons with the current tab
-    /// active. Fewer than four show until four distinct tabs have been visited.
     var recent: [MainTab] = []
-    /// Bumped each time the MENU menu opens, to play the Starlight flourish over the button.
-    @State private var flourish: Int = 0
+    var startOpen: Bool = false
+    var flourish: Int = 0
+    var canSplit: Bool = false
+    var splitOpen: Bool = false
+    var onToggleStart: () -> Void
+    var onCloseTab: (MainTab) -> Void
+    var onToggleSplit: () -> Void
 
     private var shown: [MainTab] {
         let base: [MainTab] = recent.isEmpty ? [selection] : recent
@@ -319,39 +520,62 @@ private struct MMTaskBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Menu {
-                ForEach(MainTab.allCases) { (item: MainTab) in
-                    Button {
-                        selection = item
-                    } label: {
-                        Label(item.title, systemImage: item.icon)
-                    }
-                }
+        HStack(spacing: 5) {
+            Button {
+                onToggleStart()
             } label: {
-                Text("MENU")
-                    .font(.system(size: 12, weight: .heavy))
-                    .lineLimit(1)
-                    .foregroundColor(MMTheme.navy)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(MMTheme.cyan)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay { StarlightFlourish(trigger: flourish).allowsHitTesting(false) }
+                HStack(spacing: 4) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("START")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .lineLimit(1)
+                }
+                .foregroundColor(startOpen ? MMTheme.cyan : MMTheme.navy)
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(startOpen ? MMTheme.navy : MMTheme.cyan)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(MMTheme.cyan, lineWidth: startOpen ? 1.5 : 0)
+                )
+                .overlay { StarlightFlourish(trigger: flourish).allowsHitTesting(false) }
             }
-            .simultaneousGesture(TapGesture().onEnded { flourish += 1 })
+            .buttonStyle(.plain)
+
             ForEach(shown) { (item: MainTab) in
                 let active: Bool = item == selection
-                HStack(spacing: 5) {
-                    Image(systemName: item.icon)
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(item.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                HStack(spacing: 3) {
+                    HStack(spacing: 4) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(item.title)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { selection = item }
+
+                    if shown.count > 1 {
+                        Button {
+                            onCloseTab(item)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(active ? MMTheme.navy.opacity(0.8) : MMTheme.textDim)
+                                .frame(width: 18, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close \(item.title)")
+                    }
                 }
                 .foregroundColor(active ? MMTheme.navy : MMTheme.cyan)
-                .padding(.horizontal, 8)
+                .padding(.leading, 6)
+                .padding(.trailing, shown.count > 1 ? 2 : 6)
                 .frame(height: 28)
                 .frame(maxWidth: .infinity)
                 .background(active ? MMTheme.cyan : Color.clear)
@@ -360,8 +584,25 @@ private struct MMTaskBar: View {
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(active ? Color.clear : MMTheme.panelLine, lineWidth: 1)
                 )
-                .contentShape(Rectangle())
-                .onTapGesture { selection = item }
+            }
+
+            if canSplit {
+                Button {
+                    onToggleSplit()
+                } label: {
+                    Image(systemName: splitOpen ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(splitOpen ? MMTheme.navy : MMTheme.cyan)
+                        .frame(width: 28, height: 28)
+                        .background(splitOpen ? MMTheme.cyan : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(splitOpen ? Color.clear : MMTheme.panelLine, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(splitOpen ? "Hide split view" : "Show split view")
             }
         }
         .padding(.horizontal, 8)

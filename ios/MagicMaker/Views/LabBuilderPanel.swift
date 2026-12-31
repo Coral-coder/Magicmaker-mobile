@@ -1073,15 +1073,16 @@ struct LabPalettePicker: View {
 
     var body: some View {
         Button {
-            open = true
+            open.toggle()
         } label: {
             pickerLabel
         }
         .buttonStyle(.bordered)
         .tint(MMTheme.cyanDim)
         .disabled(options.isEmpty)
-        .sheet(isPresented: $open) {
-            pickerSheet
+        .popover(isPresented: $open, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            pickerPopover
+                .presentationCompactAdaptation(.popover)
         }
     }
 
@@ -1100,28 +1101,39 @@ struct LabPalettePicker: View {
         }
     }
 
-    private var pickerSheet: some View {
-        NavigationStack {
+    private var pickerPopover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(label.uppercased())
+                    .font(MMTheme.techLabel(10))
+                    .foregroundStyle(MMTheme.cyan)
+                Spacer(minLength: 0)
+                Button("CLOSE") { open = false }
+                    .font(MMTheme.techLabel(9))
+                    .foregroundStyle(MMTheme.textDim)
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(MMTheme.panel)
+            Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
             ScrollViewReader { proxy in
-                List {
-                    ForEach(options, id: \.0) { id, name in
-                        optionRow(id: id, name: name)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(options, id: \.0) { id, name in
+                            optionRow(id: id, name: name)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .id(id)
+                            Rectangle().fill(MMTheme.panelLine.opacity(0.4)).frame(height: 0.5)
+                        }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .background(MMTheme.navy)
                 .onAppear { proxy.scrollTo(selection, anchor: .center) }
             }
-            .navigationTitle(label.uppercased())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { open = false }
-                }
-            }
+            .frame(minWidth: 210, maxWidth: 270, maxHeight: 300)
         }
-        .presentationDetents([.medium, .large])
+        .background(MMTheme.navy)
     }
 
     private func optionRow(id: Int, name: String) -> some View {

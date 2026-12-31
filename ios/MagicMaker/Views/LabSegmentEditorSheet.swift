@@ -73,6 +73,7 @@ struct LabSegmentEditorSheet: View {
             .scrollContentBackground(.hidden)
             .background(MMTheme.navy)
             .scrollDismissesKeyboard(.interactively)
+            .mmFullWidth()
             .navigationTitle(seg.segment.title.uppercased())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

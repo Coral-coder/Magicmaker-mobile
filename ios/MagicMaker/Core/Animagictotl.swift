@@ -95,7 +95,40 @@ enum Animagictotl {
         return frames
     }
 
+    /// Maximum payload size accepted by CustomizeAsset on MagicBand+ firmware (0x2EE = 750 bytes).
+    static let maxCustomAssetBytes: Int = 750
+    /// Maximum number of 23-byte `fram` chunks that fit inside maxCustomAssetBytes: (750 - 16) / 23 = 31.
+    static let maxCustomAssetFrames: Int = (maxCustomAssetBytes - headerSize) / frameSize
+
+    /// Encode frames into the big-endian `animagictotl` container format (inverse of `decode`).
+    static func encode(_ frames: [AnimagictotlFrame]) -> Data {
+        var out: [UInt8] = []
+        out.reserveCapacity(headerSize + frames.count * frameSize)
+        out.append(contentsOf: headMagic)
+        out.append(contentsOf: tailMagic)
+        appendBeU32(&out, UInt32(frames.count))
+        for frame in frames {
+            out.append(contentsOf: framTag)
+            let dur: UInt32 = UInt32(max(1, frame.durationMs))
+            appendBeU32(&out, dur)
+            for led: Int in 0..<5 {
+                let c: RGB8 = led < frame.leds.count ? frame.leds[led] : RGB8(r: 0, g: 0, b: 0)
+                out.append(c.r)
+                out.append(c.g)
+                out.append(c.b)
+            }
+        }
+        return Data(out)
+    }
+
     private static func beU32(_ b: [UInt8], _ i: Int) -> UInt32 {
         (UInt32(b[i]) << 24) | (UInt32(b[i + 1]) << 16) | (UInt32(b[i + 2]) << 8) | UInt32(b[i + 3])
+    }
+
+    private static func appendBeU32(_ out: inout [UInt8], _ v: UInt32) {
+        out.append(UInt8((v >> 24) & 0xFF))
+        out.append(UInt8((v >> 16) & 0xFF))
+        out.append(UInt8((v >> 8) & 0xFF))
+        out.append(UInt8(v & 0xFF))
     }
 }

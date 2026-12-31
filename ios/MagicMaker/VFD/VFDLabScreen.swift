@@ -4260,7 +4260,44 @@ extension VFDLabScreen {
                 y += VFDW.line
             }
         }
-        return VFDW.statusLine(fb, L, c, y, w, ctx.tx.status) + VFDW.gap
+        y = VFDW.statusLine(fb, L, c, y, w, ctx.tx.status) + VFDW.gap
+        return bandPaletteButtons(ctx, fb, L, m, c, y, w)
+    }
+
+    /// Separate paired-band buttons in Lab (PALETTE STUDIO + PLAY ON BAND); does not affect SEND/SAVE/TAG.
+    fileprivate static func bandPaletteButtons(_ ctx: VFDContext, _ fb: VFDFrameBuffer, _ L: VFDLayout,
+                                               _ m: VFDLabModel, _ c: Int, _ top: Int, _ w: Int) -> Int {
+        let band: MagicBandDirectClient = MagicBandDirectClient.shared
+        let halfW: Int = (w - 4) / 2
+        let hexSnapshot: String = m.state.preview
+        VFDW.button(fb, L, c, top, halfW, "PALETTE STUDIO", primary: false, name: "button:BAND PALETTE STUDIO", action: {
+            ctx.sheet(id: "lab.bandPaletteStudio") {
+                BandPaletteStudioView(labHex: hexSnapshot)
+            }
+        })
+        VFDW.button(fb, L, c + halfW + 4, top, w - halfW - 4, "PLAY ON BAND", primary: false, name: "button:PLAY ON BAND", action: {
+            if !band.isReady {
+                ctx.confirm(title: "BAND NOT PAIRED", message: "Pair and connect your MagicBand+ in Settings first.", confirmLabel: "PAIR BAND") {
+                    ctx.sheet(id: "magicband.pair") {
+                        MagicBandPairingSheet()
+                    }
+                }
+            } else if let frames = MagicBandDirectProtocol.framesFromLabHex(hexSnapshot), !frames.isEmpty {
+                band.previewSequence(frames, loopCount: 2, label: "Lab Effect")
+            } else {
+                ctx.confirm(title: "NO E9 FRAMES", message: "This Lab packet has no E9 frames. Open Palette Studio to pick any palette and sequence.", confirmLabel: "STUDIO") {
+                    ctx.sheet(id: "lab.bandPaletteStudio") {
+                        BandPaletteStudioView(labHex: hexSnapshot)
+                    }
+                }
+            }
+        })
+        let y: Int = top + VFDW.ctrlH + VFDW.gap
+        let bandLine: String = band.isReady
+            ? ("BAND: " + VFDW.upper(band.connectedName.isEmpty ? "CONNECTED" : band.connectedName))
+            : "BAND: NOT PAIRED (SETUP -> MAGICBAND+)"
+        fb.textFit(c, y, bandLine, w, .small, band.isReady ? VFDInk.highlight : VFDInk.dim)
+        return y + VFDW.line + VFDW.gap
     }
 }
 

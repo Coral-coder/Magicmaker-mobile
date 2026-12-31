@@ -14,8 +14,10 @@ import com.magicmaker.android.data.MagicStore
 import com.magicmaker.android.service.MagicMakerForegroundService
 import com.magicmaker.android.service.ServiceState
 import com.magicmaker.android.sync.PacketSync
+import com.magicmaker.android.ble.MagicBandDirectClient
 import com.magicmaker.android.ui.BandFaceUi
 import com.magicmaker.android.ui.CLOUD_TOKEN_EXPLANATION
+import com.magicmaker.android.ui.MagicBandPairingSheet
 import com.magicmaker.android.ui.MapPrefsState
 import com.magicmaker.android.ui.UiPrefs
 import com.magicmaker.android.ui.cloudTokenStateText
@@ -54,11 +56,39 @@ object VFDSettingsScreen : VFDScreen {
         y = appearance(ctx, c, y, w)
         y = bandPreview(ctx, c, y, w)
         y = mapBlock(ctx, c, y, w)
+        y = magicBand(ctx, c, y, w)
         y = transmission(ctx, c, y, w)
         y = scanFilter(ctx, c, y, w)
         y = cloud(ctx, c, y, w)
         y = about(ctx, c, y, w)
         return y
+    }
+
+    /** MAGICBAND+ DIRECT PAIR: pair/connect over BLE GATT (0xFE03) to set default color palettes and sequences. */
+    fun magicBand(ctx: VFDContext, c: Int, top: Int, w: Int): Int {
+        val fb: VFDFrameBuffer = ctx.fb
+        val L: VFDLayout = ctx.L
+        val st: MagicBandDirectClient.State = MagicBandDirectClient.state.value
+        var y: Int = VFDW.section(fb, L, c, top, w, "MAGICBAND+ DIRECT PAIR")
+        y = VFDW.textBlock(
+            fb, L, c, y, w,
+            "PAIR DIRECTLY WITH YOUR MAGICBAND+ OVER BLUETOOTH (0XFE03) TO UNLOCK AND SET ANY DEFAULT COLOR PALETTE OR SEQUENCE.",
+            color = VFDInk.dim,
+        )
+        y = VFDW.kv(fb, L, c, y + 1, w, "STATUS", st.phase.label, color = if (st.isReady) VFDInk.highlight else VFDInk.text)
+        val bandLabel: String = st.connectedName.ifEmpty { st.pairedName }
+        if (bandLabel.isNotEmpty()) {
+            y = VFDW.kv(fb, L, c, y, w, "BAND", VFDW.upper(bandLabel), color = VFDInk.text)
+        }
+        val btnLabel: String = if (st.isReady) "MANAGE PAIRED BAND" else "PAIR / SETUP BAND"
+        return VFDW.button(
+            fb, L, c, y + 2, null, btnLabel, primary = true, name = "button:MAGICBAND PAIR",
+            action = {
+                ctx.sheet("magicband.pair") { scope ->
+                    MagicBandPairingSheet(onDismiss = scope.dismiss)
+                }
+            },
+        )
     }
 
     /** APPEARANCE: THEME [STANDARD] [VFD]; under VFD, BASE COLOUR (#RRGGBB right-aligned in
@@ -101,9 +131,17 @@ object VFDSettingsScreen : VFDScreen {
                                           ctx.redraw()
                                       }
                                   })
-        return VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, " +
+        var nextY: Int = VFDW.textBlock(fb, L, c, y, w, "ONE CHOICE FOR BOTH THEMES. DOT MATRIX: THE BAND ON THIS DISPLAY'S CELLS, " +
             "IN THE BAND PREVIEW STYLE BELOW. SMOOTH: THE STANDARD THEME'S SMOOTH BAND (ON THIS GRID THE BAND ALWAYS " +
             "DRAWS IN CELLS).", color = VFDInk.dim)
+        val multiOn: Boolean = ctx.settings.multiViewEnabled
+        nextY = VFDW.toggle(fb, L, c, nextY, w, "MULTI-VIEW (LANDSCAPE)", multiOn, name = "toggle:MULTI-VIEW",
+                            labelColor = if (multiOn) VFDInk.highlight else VFDInk.dim, action = {
+                                ctx.settings.multiViewEnabled = !ctx.settings.multiViewEnabled
+                                ctx.redraw()
+                            })
+        return VFDW.textBlock(fb, L, c, nextY, w, "SPLIT SCREEN IN LANDSCAPE ONLY ON WIDE / UNFOLDED DISPLAYS; PORTRAIT FOCUSES ON ONE SCREEN.",
+                              color = VFDInk.dim)
     }
 
     /** MAP: the heatmap of the capture map (DIAG → MAP), for both the dot-matrix plot and the

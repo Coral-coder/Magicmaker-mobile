@@ -1007,28 +1007,48 @@ struct SettingSlider: View {
 ///     SectionFilterMenu(visible: $visibleSections)
 struct SectionFilterMenu: View {
     @Binding var visible: Set<LivePacketSection>
+    @State private var open: Bool = false
 
     init(visible: Binding<Set<LivePacketSection>>) {
         self._visible = visible
     }
 
     var body: some View {
-        Menu {
-            ForEach(LivePacketSection.allCases) { section in
-                Button {
-                    toggle(section)
-                } label: {
-                    if visible.contains(section) {
-                        Label(section.title, systemImage: "checkmark")
-                    } else {
-                        Text(section.title)
-                    }
-                }
-            }
+        Button {
+            open.toggle()
         } label: {
             menuLabel
         }
-        .menuActionDismissBehavior(.disabled)
+        .buttonStyle(.plain)
+        .popover(isPresented: $open, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(LivePacketSection.allCases) { section in
+                    Button {
+                        toggle(section)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(section.title)
+                                .font(MMTheme.techLabel())
+                                .foregroundStyle(visible.contains(section) ? MMTheme.cyan : MMTheme.textDim)
+                            Spacer(minLength: 0)
+                            if visible.contains(section) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(MMTheme.cyan)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(6)
+            .frame(width: 190)
+            .background(MMTheme.panel)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     private var menuLabel: some View {
@@ -1339,6 +1359,109 @@ struct MMPanel<Content: View>: View {
     }
 }
 
+/// Option row for `MMAttachedDropdown`.
+struct MMAttachedDropdownOption: Identifiable {
+    let id: String
+    let title: String
+    let selected: Bool
+    let destructive: Bool
+    let action: () -> Void
+
+    init(
+        id: String,
+        title: String,
+        selected: Bool = false,
+        destructive: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.id = id
+        self.title = title
+        self.selected = selected
+        self.destructive = destructive
+        self.action = action
+    }
+}
+
+/// Dropdown selector whose menu attaches directly to its root selector button via a compact popover
+/// rather than floating as a detached system menu.
+struct MMAttachedDropdown<Label: View>: View {
+    let options: [MMAttachedDropdownOption]
+    let minWidth: CGFloat
+    let maxHeight: CGFloat
+    let label: Label
+
+    @State private var open: Bool = false
+
+    init(
+        options: [MMAttachedDropdownOption],
+        minWidth: CGFloat = 200,
+        maxHeight: CGFloat = 320,
+        @ViewBuilder label: () -> Label
+    ) {
+        self.options = options
+        self.minWidth = minWidth
+        self.maxHeight = maxHeight
+        self.label = label()
+    }
+
+    var body: some View {
+        Button {
+            open.toggle()
+        } label: {
+            label
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $open, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            dropdownList
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var dropdownList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(options) { opt in
+                    Button {
+                        open = false
+                        opt.action()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(opt.title.uppercased())
+                                .font(MMTheme.techLabel())
+                                .foregroundStyle(rowForeground(opt))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 6)
+                            if opt.selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(MMTheme.cyan)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(opt.selected ? MMTheme.cyan.opacity(0.14) : Color.clear)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(MMTheme.panelLine).frame(height: 0.5)
+                }
+            }
+        }
+        .frame(minWidth: minWidth, idealWidth: max(minWidth, 230), maxWidth: 300)
+        .frame(maxHeight: maxHeight)
+        .background(MMTheme.panel)
+        .preferredColorScheme(.dark)
+    }
+
+    private func rowForeground(_ opt: MMAttachedDropdownOption) -> Color {
+        if opt.destructive { return MMTheme.error }
+        if opt.selected { return MMTheme.cyan }
+        return MMTheme.textPrimary
+    }
+}
+
 // MARK: - Text helpers
 
 /// The short form of a source id for display: its last 8 characters, uppercased. Empty stays empty.
@@ -1365,4 +1488,27 @@ func agoText(_ ms: Int64) -> String {
     if hours < 24 { return "\(hours)h" }
     let days: Int64 = hours / 24
     return "\(days)d"
+}
+
+// MARK: - Full width on iPhone Duo
+
+/// iPhone Duo reserves a column beside the content for its status bar (84 pt on the cover display
+/// and on the inner display in landscape). It stays reserved with the status bar hidden, so
+/// the screens have to claim it themselves. Every other iPhone in portrait has no side insets,
+/// where both of these change nothing.
+extension View {
+    /// Lays the content out to both side edges of the display.
+    func mmFullWidth() -> some View {
+        ignoresSafeArea(.container, edges: .horizontal)
+    }
+
+    /// For the bar at the top of a full-width screen: keeps its text beside the camera, which sits
+    /// at the top of that column, and makes it tall enough that nothing below is under the camera.
+    func mmClearOfCamera(leading: CGFloat, trailing: CGFloat) -> some View {
+        let beside: Bool = max(leading, trailing) > 40
+        return padding(.leading, leading)
+            .padding(.trailing, trailing)
+            .frame(minHeight: beside ? 92 : nil, alignment: .top)
+            .background(MMTheme.navy)
+    }
 }

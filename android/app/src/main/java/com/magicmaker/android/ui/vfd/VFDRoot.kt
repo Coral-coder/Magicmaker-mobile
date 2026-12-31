@@ -163,11 +163,17 @@ internal class VFDConfirmRequest(
     val action: () -> Unit,
 )
 
+internal data class VFDAnchorRect(val c: Int, val r: Int, val w: Int, val h: Int)
+
 internal class VFDMenuRequest(
     val title: String,
     val items: List<VFDMenuItem>,
     /** The current item: drawn as the selected row and scrolled into view on open. */
     val selected: Int? = null,
+    /** Cell rectangle of the root selector that opened this menu (attached dropdown). */
+    val anchor: VFDAnchorRect? = null,
+    /** True for the bottom-left Windows-style START menu. */
+    val isStartMenu: Boolean = false,
 )
 
 internal class VFDSheetItem(val id: String, val content: @Composable (VFDSheetScope) -> Unit)
@@ -232,6 +238,7 @@ fun VFDRoot(
     recent: List<String>,
     onSelectTab: (String) -> Unit,
     host: VFDHost,
+    onCloseTab: ((String) -> Unit)? = null,
 ) {
     val activity: Context = LocalContext.current
     val density: Density = LocalDensity.current
@@ -255,6 +262,7 @@ fun VFDRoot(
                 recent = recent.map { VFDRenderer.tabKey(it) },
                 host = host,
                 onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
                 context = activity,
                 haptic = haptic,
                 density = density,
@@ -359,13 +367,13 @@ fun VFDRoot(
     val prompt: VFDPromptRequest? = renderer.promptRequest
     if (prompt != null) {
         key(prompt) {
-            VFDPromptDialog(renderer, prompt)
+            VFDPromptDialog(renderer, prompt, settings)
         }
     }
     val confirm: VFDConfirmRequest? = renderer.confirmRequest
     if (confirm != null) {
         key(confirm) {
-            VFDConfirmDialog(renderer, confirm)
+            VFDConfirmDialog(renderer, confirm, settings)
         }
     }
     val colour: VFDColorRequest? = renderer.colorRequest
@@ -382,7 +390,7 @@ fun VFDRoot(
     val sheet: VFDSheetItem? = renderer.sheetItem
     if (sheet != null) {
         key(sheet.id) {
-            VFDSheetDialog(sheet, VFDSheetScope(app, state, host) { renderer.dismissSheet() })
+            VFDSheetDialog(sheet, VFDSheetScope(app, state, host) { renderer.dismissSheet() }, settings)
         }
     }
 }
@@ -399,21 +407,28 @@ private fun findActivity(context: Context): Activity? {
 // MARK: - Dialogs
 
 @Composable
-private fun VFDPromptDialog(renderer: VFDRenderer, req: VFDPromptRequest) {
+private fun VFDPromptDialog(renderer: VFDRenderer, req: VFDPromptRequest, settings: VFDSettings) {
     val focus: FocusRequester = remember(req) { FocusRequester() }
+    val pal: List<VFDRGB> = settings.palette
+    val hi = Color(pal[VFDInk.highlight].argb)
+    val txt = Color(pal[VFDInk.text].argb)
+    val dim = Color(pal[VFDInk.dim].argb)
     AlertDialog(
         onDismissRequest = { renderer.cancelPrompt(req) },
-        title = { Text(req.title, style = techHeader()) },
+        containerColor = Color.Black,
+        titleContentColor = hi,
+        textContentColor = txt,
+        title = { Text(req.title, style = techHeader(), color = hi) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (req.message.isNotEmpty()) {
-                    Text(req.message, style = techLabel(), color = AppColors.TextDim)
+                    Text(req.message, style = techLabel(), color = dim)
                 }
                 OutlinedTextField(
                     value = renderer.promptText,
                     onValueChange = { renderer.promptText = it },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = txt),
                     visualTransformation = if (req.keyboard == VFDKeyboard.password) {
                         PasswordVisualTransformation()
                     } else {
@@ -432,11 +447,11 @@ private fun VFDPromptDialog(renderer: VFDRenderer, req: VFDPromptRequest) {
         },
         confirmButton = {
             TextButton(onClick = { renderer.finishPrompt(req) }) {
-                Text("OK", style = techLabel(), color = AppColors.Cyan)
+                Text("OK", style = techLabel(), color = hi)
             }
         },
         dismissButton = {
-            TextButton(onClick = { renderer.cancelPrompt(req) }) { Text("CANCEL", style = techLabel()) }
+            TextButton(onClick = { renderer.cancelPrompt(req) }) { Text("CANCEL", style = techLabel(), color = dim) }
         },
     )
     LaunchedEffect(req) {
@@ -446,42 +461,54 @@ private fun VFDPromptDialog(renderer: VFDRenderer, req: VFDPromptRequest) {
 }
 
 @Composable
-private fun VFDConfirmDialog(renderer: VFDRenderer, req: VFDConfirmRequest) {
+private fun VFDConfirmDialog(renderer: VFDRenderer, req: VFDConfirmRequest, settings: VFDSettings) {
     val message: String = req.message
+    val pal: List<VFDRGB> = settings.palette
+    val hi = Color(pal[VFDInk.highlight].argb)
+    val txt = Color(pal[VFDInk.text].argb)
+    val dim = Color(pal[VFDInk.dim].argb)
+    val alarm = Color(pal[VFDInk.alarm].argb)
     AlertDialog(
         onDismissRequest = { renderer.cancelConfirm(req) },
-        title = { Text(req.title, style = techHeader()) },
-        text = if (message.isEmpty()) null else ({ Text(message, style = techLabel()) }),
+        containerColor = Color.Black,
+        titleContentColor = hi,
+        textContentColor = txt,
+        title = { Text(req.title, style = techHeader(), color = hi) },
+        text = if (message.isEmpty()) null else ({ Text(message, style = techLabel(), color = txt) }),
         confirmButton = {
             TextButton(onClick = { renderer.finishConfirm(req) }) {
                 Text(
                     req.confirmLabel.uppercase(),
                     style = techLabel(),
-                    color = if (req.destructive) MaterialTheme.colorScheme.error else AppColors.Cyan,
+                    color = if (req.destructive) alarm else hi,
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = { renderer.cancelConfirm(req) }) { Text("CANCEL", style = techLabel()) }
+            TextButton(onClick = { renderer.cancelConfirm(req) }) { Text("CANCEL", style = techLabel(), color = dim) }
         },
     )
 }
 
-/** Standard Compose UI full screen over the VFD grid, with a DONE button. */
+/** Standard Compose UI full screen over the VFD grid, themed in VFD black + active base colour. */
 @Composable
-private fun VFDSheetDialog(item: VFDSheetItem, scope: VFDSheetScope) {
+private fun VFDSheetDialog(item: VFDSheetItem, scope: VFDSheetScope, settings: VFDSettings) {
+    val pal: List<VFDRGB> = settings.palette
+    val hi = Color(pal[VFDInk.highlight].argb)
+    val dim = Color(pal[VFDInk.dim].argb)
     Dialog(
         onDismissRequest = scope.dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(Modifier.fillMaxSize(), color = AppColors.Navy) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = scope.dismiss) {
-                        Text("DONE", style = techHeader(), color = AppColors.Cyan)
+                        Text("DONE", style = techHeader(), color = hi)
                     }
                 }
+                Box(Modifier.fillMaxWidth().size(height = 1.dp, width = 1.dp).background(dim.copy(alpha = 0.6f)))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     item.content(scope)
                 }
@@ -645,6 +672,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val recent: List<String> = emptyList(),
         val host: VFDHost,
         val onSelectTab: (String) -> Unit,
+        val onCloseTab: ((String) -> Unit)? = null,
         val context: Context,
         val haptic: HapticFeedback,
         val density: Density,
@@ -871,6 +899,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
 
     // menu
     private var menu: VFDMenuRequest? = null
+    private var lastTapAnchor: VFDAnchorRect? = null
     private var menuScroll: Int = 0
     private var menuMax: Int = 0
     /** Row to scroll into view when the open menu is first drawn. */
@@ -1090,10 +1119,18 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     }
 
     fun presentMenu(request: VFDMenuRequest) {
-        setMenu(request)
+        val anchor: VFDAnchorRect? = if (!request.isStartMenu && request.anchor == null) lastTapAnchor else request.anchor
+        val resolved = VFDMenuRequest(
+            title = request.title,
+            items = request.items,
+            selected = request.selected,
+            anchor = anchor,
+            isStartMenu = request.isStartMenu,
+        )
+        setMenu(resolved)
         menuScroll = 0
         menuMax = 0
-        menuReveal = request.selected
+        menuReveal = resolved.selected
         fling = null
         requestRedraw()
     }
@@ -1162,15 +1199,29 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         requestRedraw()
     }
 
-    /** The taskbar START button (and the current-window button) open this: the Start menu, a tab
-     *  switcher listing every tab as a "window". Reuses the standard popup; picking one selects it. */
+    /** Close an open window from the VFD taskbar's X button. */
+    fun closeTab(tab: String) {
+        val inp: Inputs = inputs ?: return
+        val key: String = tabKey(tab)
+        setMenu(null)
+        fling = null
+        inp.onCloseTab?.invoke(key)
+        requestRedraw()
+    }
+
+    /** The taskbar START button opens a Windows-style Start menu anchored directly above the
+     *  bottom-left START button. Tapping START while open toggles it closed. */
     fun presentStartMenu() {
+        if (menu?.isStartMenu == true) {
+            closeMenu()
+            return
+        }
         val keys: List<String> = tabKeys
         val items: List<VFDMenuItem> = keys.map { key ->
             VFDMenuItem(label = VFDW.upper(key), action = { selectTab(key) })
         }
         val sel: Int? = keys.indexOf(currentTab).takeIf { it >= 0 }
-        presentMenu(VFDMenuRequest(title = "GO TO", items = items, selected = sel))
+        presentMenu(VFDMenuRequest(title = "START", items = items, selected = sel, anchor = null, isStartMenu = true))
     }
 
     /** The shared tab changed (here or from loadInLab): close what belongs to the old one. */
@@ -1478,10 +1529,11 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
             ctx.use(b)
             screen.draw(ctx)
         }
+        val onCloseCb: ((String) -> Unit)? = inputs?.onCloseTab?.let { _ -> { key: String -> closeTab(key) } }
         VFDW.frame(fb, L, tab = chrome.tab, title = chrome.title, telemetry = if (ticker) "" else chrome.telemetry,
                    back = chrome.back != null, right = right?.text, rightColor = chrome.rightColor, scroll = scroll,
                    rightTap = null, recent = chrome.recent, tabs = tabList, onBack = chrome.back, onRight = right?.action,
-                   onTab = onTab, onStart = onStart, onWin = { key -> selectTab(key) })
+                   onTab = onTab, onStart = onStart, onWin = { key -> selectTab(key) }, onClose = onCloseCb)
         fb.popClip()
         fb.pushClip(0, win.top, fb.cols, win.bottom - win.top, dy = -scroll)
         val depth: Int = fb.clipDepth
@@ -1556,30 +1608,82 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
 
     // MARK: menu
 
-    /** The open menu over a blanked content region: a highlight panel with the title set into its
-     *  top border, one button row per item (a list that scrolls when it does not fit; colour rows
-     *  with their swatch, the current item as a solid block, scrolled into view on open), then
-     *  CANCEL. A full-screen hit under it closes it on a tap anywhere else. */
+    /** Attached dropdown menu (or bottom-left Windows Start menu): clears only its own bounds so
+     *  the root selector remains visible directly adjacent to the panel. Tapping outside closes it. */
     private fun drawMenu(m: VFDMenuRequest, fb: VFDFrameBuffer, L: VFDLayout) {
         while (fb.clipDepth > 0) {
             fb.popClip()
         }
-        fb.fill(0, L.contentTop, fb.cols, L.contentH, VFDInk.unlit)
         fb.tap(0, 0, fb.cols, fb.rows, name = "menu:outside", action = closeMenuAction)
-        val c: Int = L.left
-        val w: Int = L.width
         val hasTitle: Boolean = m.title.isNotEmpty()
         val rowH: Int = VFDW.ctrlH + VFDW.gap
         val head: Int = if (hasTitle) 10 else 4
         val foot: Int = rowH + 2
-        val room: Int = L.contentH - 4 - head - foot
-        val maxRows: Int = maxOf(1, room / rowH)
-        val shownRows: Int = minOf(maxOf(1, m.items.size), maxRows)
-        val listH: Int = shownRows * rowH
-        val panelH: Int = head + listH + foot
-        // Windows-style: the panel's bottom sits flush above the taskbar and it rises upward from
-        // the MENU button at the bottom-left, rather than floating centred in the content region.
-        val top: Int = maxOf(L.contentTop + 2, L.contentBottom - panelH)
+        var maxLabelCols: Int = if (hasTitle) VFDText.width(VFDW.upper(m.title)) + 8 else 0
+        for (item in m.items) {
+            val extra: Int = if (item.rgb != null) 12 else 0
+            val lw: Int = VFDText.width(VFDW.upper(item.label)) + extra
+            if (lw > maxLabelCols) maxLabelCols = lw
+        }
+
+        val c: Int
+        val w: Int
+        val top: Int
+        val shownRows: Int
+        val listH: Int
+        val panelH: Int
+        val anchor: VFDAnchorRect? = m.anchor
+
+        if (m.isStartMenu) {
+            // Windows-style Start menu: compact column anchored directly above the bottom-left START button.
+            w = minOf(L.width, maxOf(98, maxLabelCols + 20))
+            c = L.left
+            val room: Int = maxOf(rowH, L.contentH - 2 - head - foot)
+            val maxRows: Int = maxOf(1, room / rowH)
+            shownRows = minOf(maxOf(1, m.items.size), maxRows)
+            listH = shownRows * rowH
+            panelH = head + listH + foot
+            top = maxOf(L.contentTop + 1, L.contentBottom - panelH)
+        } else if (anchor != null) {
+            // Dropdown attached directly to its root selector (below if room, otherwise above).
+            w = minOf(L.width, maxOf(anchor.w, maxOf(84, maxLabelCols + 18)))
+            c = maxOf(L.left, minOf(L.right - w + 1, anchor.c))
+            val belowTop: Int = maxOf(L.contentTop + 1, anchor.r + anchor.h - 1)
+            val roomBelow: Int = maxOf(0, L.contentBottom - belowTop)
+            val roomAbove: Int = maxOf(0, (anchor.r + 1) - (L.contentTop + 1))
+            val fullH: Int = head + maxOf(1, m.items.size) * rowH + foot
+            val minComfortH: Int = head + minOf(maxOf(1, m.items.size), 3) * rowH + foot
+            if (roomBelow >= minOf(fullH, minComfortH) || roomBelow >= roomAbove) {
+                val availRows: Int = maxOf(1, (roomBelow - head - foot) / rowH)
+                shownRows = minOf(maxOf(1, m.items.size), availRows)
+                listH = shownRows * rowH
+                panelH = head + listH + foot
+                top = maxOf(L.contentTop + 1, minOf(belowTop, L.contentBottom - panelH))
+            } else {
+                val availRows: Int = maxOf(1, (roomAbove - head - foot) / rowH)
+                shownRows = minOf(maxOf(1, m.items.size), availRows)
+                listH = shownRows * rowH
+                panelH = head + listH + foot
+                top = maxOf(L.contentTop + 1, anchor.r + 1 - panelH)
+            }
+        } else {
+            w = L.width
+            c = L.left
+            val room: Int = maxOf(rowH, L.contentH - 4 - head - foot)
+            val maxRows: Int = maxOf(1, room / rowH)
+            shownRows = minOf(maxOf(1, m.items.size), maxRows)
+            listH = shownRows * rowH
+            panelH = head + listH + foot
+            top = maxOf(L.contentTop + 2, L.contentBottom - panelH)
+        }
+
+        // Clear only the dropdown panel area (with 1-cell border margin) so the root selector stays visible.
+        val clearX: Int = maxOf(0, c - 1)
+        val clearY: Int = maxOf(0, top - 1)
+        val clearW: Int = minOf(fb.cols - clearX, w + 2)
+        val clearH: Int = minOf(fb.rows - clearY, panelH + 2)
+        fb.fill(clearX, clearY, clearW, clearH, VFDInk.unlit)
+
         val inner: VFDPanelInner = VFDW.panelInner(c, top, w, title = hasTitle)
         val listTop: Int = inner.r
         val contentRows: Int = m.items.size * rowH
@@ -1679,8 +1783,10 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
     fun holdFired(serial: Int) {
         val t: VFDTouch = touch ?: return
         if (t.serial != serial || t.mode != VFDTouchMode.pending) return
-        val long: () -> Unit = t.hit?.long ?: return
+        val h: VFDHit = t.hit ?: return
+        val long: () -> Unit = h.long ?: return
         t.mode = VFDTouchMode.held
+        lastTapAnchor = VFDAnchorRect(h.c, h.r, h.w, h.h)
         inputs?.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
         runAction("hold") { long() }
         requestRedraw()
@@ -1798,6 +1904,7 @@ internal class VFDRenderer(val app: MagicMakerApp, val settings: VFDSettings) {
         val action: (() -> Unit)? = h.action
         val drag: ((Double, Boolean) -> Unit)? = h.drag
         if (action != null) {
+            lastTapAnchor = VFDAnchorRect(h.c, h.r, h.w, h.h)
             runAction("tap") { action() }
         } else if (drag != null) {
             // A tap on a slider bar sets the value there.

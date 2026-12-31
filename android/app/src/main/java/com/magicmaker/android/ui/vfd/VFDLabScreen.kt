@@ -1497,7 +1497,49 @@ object VFDLabScreen : VFDScreen {
             val color: Int = if (msg.startsWith("Saved")) VFDInk.highlight else VFDInk.dim
             y = linesBlock(fb, c, y, listOf(VFDText.fit(msg, w)), color) - VFDW.gap
         }
-        return VFDW.statusLine(fb, L, c, y, w, ctx.state.status) + VFDW.gap
+        y = VFDW.statusLine(fb, L, c, y, w, ctx.state.status) + VFDW.gap
+        return bandPaletteButtons(ctx, fb, L, m, c, y, w)
+    }
+
+    /** Separate paired-band buttons in Lab (PALETTE STUDIO + PLAY ON BAND); does not affect SEND/SAVE/TAG. */
+    internal fun bandPaletteButtons(
+        ctx: VFDContext,
+        fb: VFDFrameBuffer,
+        L: VFDLayout,
+        m: LabModel,
+        c: Int,
+        top: Int,
+        w: Int,
+    ): Int {
+        val st: com.magicmaker.android.ble.MagicBandDirectClient.State =
+            com.magicmaker.android.ble.MagicBandDirectClient.state.value
+        val halfW: Int = (w - 4) / 2
+        val hexSnapshot: String = m.state.preview
+        VFDW.button(fb, L, c, top, halfW, "PALETTE STUDIO", primary = false, name = "button:BAND PALETTE STUDIO", action = {
+            ctx.sheet("lab.bandPaletteStudio") { scope ->
+                com.magicmaker.android.ui.BandPaletteStudioContent(labHex = hexSnapshot, onDismiss = scope.dismiss)
+            }
+        })
+        VFDW.button(fb, L, c + halfW + 4, top, w - halfW - 4, "PLAY ON BAND", primary = false, name = "button:PLAY ON BAND", action = {
+            if (!st.isReady) {
+                ctx.toast("Pair a MagicBand+ in Settings first")
+            } else {
+                val frames = com.magicmaker.android.core.MagicBandDirectProtocol.framesFromLabHex(hexSnapshot)
+                if (frames == null || frames.isEmpty()) {
+                    ctx.toast("No E9 frames — open Palette Studio")
+                } else {
+                    com.magicmaker.android.ble.MagicBandDirectClient.previewSequence(frames, loopCount = 2, label = "Lab Effect")
+                }
+            }
+        })
+        var y: Int = top + VFDW.ctrlH + VFDW.gap
+        val bandLine: String = if (st.isReady) {
+            "BAND: " + VFDW.upper(st.connectedName.ifEmpty { "CONNECTED" })
+        } else {
+            "BAND: NOT PAIRED (SETUP -> MAGICBAND+)"
+        }
+        fb.textFit(c, y, bandLine, w, VFDSize.small, if (st.isReady) VFDInk.highlight else VFDInk.dim)
+        return y + VFDW.line + VFDW.gap
     }
 
     // MARK: - Extras group

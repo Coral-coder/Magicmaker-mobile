@@ -15,6 +15,52 @@ func expect(_ ok: Bool, _ what: @autoclosure () -> String) {
 let dump: Bool = CommandLine.arguments.contains("--dump")
 var dumped: [String] = []
 
+// 0. MagicBand+ direct link: the bytes the band's own handshake expects, one question at a time.
+do {
+    typealias P = MagicBandDirectProtocol
+    func hx(_ d: Data) -> String { d.map { String(format: "%02X", $0) }.joined() }
+    func packets(_ payload: Data, _ stream: UInt8, _ nibble: Int = 0) -> [String] {
+        P.frameAmaPacket(streamId: stream, payload: payload, txnId: nibble, maxWriteBytes: 185).map(hx)
+    }
+    expect(packets(P.buildGetDeviceInformationControl(), 0) == ["0000000002020814"], "device info packet")
+    expect(packets(P.buildGetDeviceFeaturesControl(), 0) == ["000000000202081C"], "device features packet")
+    expect(packets(P.buildGetFirmwareInformationControl(), 0) == ["000000000202085A"], "firmware info packet")
+    expect(hx(P.buildCentralInformationResponse(name: "AB", platform: 1)) == "08674A0A08006A060A0241421001", "phone info")
+
+    // Discover: header first at the top level, its five fields in order, then the token payload.
+    let discover: [UInt8] = [UInt8](P.buildDiscoverDirective())
+    let head: [UInt8] = [0x0A, 0x64, 0x0A, 0x0F] + Array("Alexa.Discovery".utf8) + [0x12, 0x08] + Array("Discover".utf8) + [0x1A, 0x20]
+    expect(Array(discover.prefix(head.count)) == head, "discover header: \(hx(Data(discover)))")
+    let after: Int = 2 + 0x64
+    expect(Array(discover[(after - 5)..<after]) == [0x2A, 0x03] + Array("3.0".utf8), "discover payload version")
+    expect(Array(discover[after..<(after + 8)]) == [0x1A, 0x26, 0x0A, 0x24, 0x0A, 0x22, 0x0A, 0x20], "discover bearer token")
+    expect(discover.count == after + 8 + 32, "discover length \(discover.count)")
+
+    // Custom directives: endpoint id in field 2, unquoted base64 lines in field 3.
+    expect(String(bytes: P.encodeJsonData(Data([1, 2, 3])), encoding: .utf8) == "{\"data\":AQID\n}", "json data")
+    expect(String(bytes: P.encodeJsonData(Data()), encoding: .utf8) == "{\"data\":}", "empty json data")
+    let long = Data((0..<200).map { UInt8($0) })
+    expect(P.decodeJsonData(P.encodeJsonData(long)) == long, "long json data round trip")
+    expect(P.decodeJsonData(Array("{\"data\":\"AQID\"}".utf8)) == Data([1, 2, 3]), "quoted json data")
+    let set = P.buildSetPersonalizedColorDirective(P.palettes[0], endpointId: "SER1")
+    expect(hx(set).contains("12060A0453455231" + "1A"), "endpoint id")
+    let evt = P.parseEnvelope(set)
+    expect(evt?.namespace == P.nsInPark && evt?.name == P.dirSetPersonalizedColor, "directive header")
+    expect(P.parsePersonalizedColorStatus(evt?.innerProtobuf ?? Data()) == [P.palettes[0].primary, P.palettes[0].secondary, P.palettes[0].accent], "colours survive")
+
+    expect(P.parseAppId(Data([0x08, 0x02])) == 2 && P.parseAppId(Data()) == 0, "app id")
+    expect(P.transactionNibble(appId: 2, transaction: 3) == 0x0B, "app id + transaction")
+    for mtu in [20, 64, 185] {
+        let r = P.AmaStreamReassembler()
+        var got: P.AmaFrame? = nil
+        for p in P.frameAmaPacket(streamId: 6, payload: set, txnId: 0x0B, maxWriteBytes: mtu) {
+            expect(p.count <= mtu, "packet over \(mtu)")
+            if let f = r.feed(p) { got = f }
+        }
+        expect(got?.payload == set && got?.txnId == 0x0B, "reassembly at \(mtu)")
+    }
+}
+
 // 1. Starting looks: played, lit, and the decoder covers the body exactly.
 for look in BandBlocks.looks {
     let c = BandCheck.check(look.hex)

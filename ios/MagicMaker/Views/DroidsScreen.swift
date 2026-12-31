@@ -124,11 +124,7 @@ struct DroidsScreen: View {
                 .foregroundStyle(MMTheme.cyan)
 
             HStack(spacing: 10) {
-                Menu {
-                    ForEach(0..<DroidController.groupCount, id: \.self) { g in
-                        Button("Group \(g)") { group = g }
-                    }
-                } label: {
+                MMAttachedDropdown(options: groupDropdownOptions, minWidth: 160) {
                     pickerLabel("GROUP", "\(group)")
                 }
                 stepper("TRACK", value: track, dec: { track = max(0, track - 1) }, inc: { track += 1 })
@@ -155,6 +151,39 @@ struct DroidsScreen: View {
         .background(MMTheme.cyan.opacity(0.10))
     }
 
+    private var groupDropdownOptions: [MMAttachedDropdownOption] {
+        (0..<DroidController.groupCount).map { (g: Int) in
+            MMAttachedDropdownOption(id: "g-\(g)", title: "Group \(g)", selected: group == g) {
+                group = g
+            }
+        }
+    }
+
+    private var locationDropdownOptions: [MMAttachedDropdownOption] {
+        DroidBeacons.locations.map { loc in
+            MMAttachedDropdownOption(id: "loc-\(loc.id)", title: loc.name, selected: locationId == loc.id) {
+                locationId = loc.id
+            }
+        }
+    }
+
+    private var personalityDropdownOptions: [MMAttachedDropdownOption] {
+        DroidBeacons.personalities.map { p in
+            MMAttachedDropdownOption(id: "chip-\(p.id)", title: p.name, selected: personalityId == p.id) {
+                personalityId = p.id
+                affiliationId = p.affiliation
+            }
+        }
+    }
+
+    private var affiliationDropdownOptions: [MMAttachedDropdownOption] {
+        DroidBeacons.affiliations.map { a in
+            MMAttachedDropdownOption(id: "side-\(a.id)", title: a.name, selected: affiliationId == a.id) {
+                affiliationId = a.id
+            }
+        }
+    }
+
     // MARK: - Beacon broadcaster
 
     private var broadcastSection: some View {
@@ -173,11 +202,7 @@ struct DroidsScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
             HStack(spacing: 10) {
-                Menu {
-                    ForEach(DroidBeacons.locations) { loc in
-                        Button(loc.name) { locationId = loc.id }
-                    }
-                } label: {
+                MMAttachedDropdown(options: locationDropdownOptions) {
                     pickerLabel("AREA", DroidBeacons.location(id: locationId)?.name ?? "—")
                 }
                 MMPrimaryButton(title: "BROADCAST") { startLocationBeacon() }
@@ -190,21 +215,10 @@ struct DroidsScreen: View {
                 .font(MMTheme.techLabel())
                 .foregroundStyle(MMTheme.textDim)
             HStack(spacing: 10) {
-                Menu {
-                    ForEach(DroidBeacons.personalities) { p in
-                        Button(p.name) {
-                            personalityId = p.id
-                            affiliationId = p.affiliation
-                        }
-                    }
-                } label: {
+                MMAttachedDropdown(options: personalityDropdownOptions) {
                     pickerLabel("CHIP", DroidBeacons.personality(id: personalityId)?.name ?? "—")
                 }
-                Menu {
-                    ForEach(DroidBeacons.affiliations) { a in
-                        Button(a.name) { affiliationId = a.id }
-                    }
-                } label: {
+                MMAttachedDropdown(options: affiliationDropdownOptions, minWidth: 160) {
                     pickerLabel("SIDE", DroidBeacons.affiliation(id: affiliationId)?.name ?? "—")
                 }
             }

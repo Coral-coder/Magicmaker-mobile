@@ -135,6 +135,7 @@ private struct ProgramStepEditorSheet: View {
                 }
                 editor
             }
+            .mmFullWidth()
             .navigationTitle("EDIT STEP")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

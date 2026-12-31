@@ -370,7 +370,7 @@ def tab_bar(fb, L, selected, recent=None):
     r = L.tab_rows[-1]
     h = L.tab_h
     fb.hline(L.left, r - 3, L.width, DIM)
-    start = "MENU"
+    start = "START"
     start_w = text_width(start) + 10
     fb.fill(L.left, r, start_w, h, HIGHLIGHT)
     fb.text(L.left + 5, r + CTRL_TEXT, start, "small", UNLIT)

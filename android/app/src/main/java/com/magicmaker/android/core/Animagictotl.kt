@@ -104,6 +104,36 @@ object Animagictotl {
         return frames
     }
 
+    /** Maximum payload size accepted by CustomizeAsset on MagicBand+ firmware (0x2EE = 750 bytes). */
+    const val MAX_CUSTOM_ASSET_BYTES: Int = 750
+
+    /** Maximum number of 23-byte `fram` chunks that fit inside [MAX_CUSTOM_ASSET_BYTES]: (750 - 16) / 23 = 31. */
+    const val MAX_CUSTOM_ASSET_FRAMES: Int = (MAX_CUSTOM_ASSET_BYTES - HEADER_SIZE) / FRAME_SIZE
+
+    /** Encode frames into the big-endian `animagictotl` container format (inverse of [decode]). */
+    fun encode(frames: List<AnimagictotlFrame>): ByteArray {
+        val count: Int = frames.size
+        val out = ByteArray(HEADER_SIZE + count * FRAME_SIZE)
+        System.arraycopy(headMagic, 0, out, 0, headMagic.size)
+        System.arraycopy(tailMagic, 0, out, 8, tailMagic.size)
+        putBeU32(out, 12, count)
+        var off: Int = HEADER_SIZE
+        for (frame in frames) {
+            System.arraycopy(framTag, 0, out, off, framTag.size)
+            putBeU32(out, off + 4, maxOf(1, frame.durationMs))
+            var p: Int = off + 8
+            for (led in 0 until 5) {
+                val c: RGB8 = frame.leds.getOrElse(led) { RGB8(0, 0, 0) }
+                out[p] = (c.r and 0xFF).toByte()
+                out[p + 1] = (c.g and 0xFF).toByte()
+                out[p + 2] = (c.b and 0xFF).toByte()
+                p += 3
+            }
+            off += FRAME_SIZE
+        }
+        return out
+    }
+
     /** Decode, returning null (never throwing) — the UI's safe path. */
     fun decodeOrNull(base64: String): List<AnimagictotlFrame>? = runCatching { decode(base64) }.getOrNull()
 
@@ -120,6 +150,13 @@ object Animagictotl {
             ((b[i + 1].toInt() and 0xFF) shl 16) or
             ((b[i + 2].toInt() and 0xFF) shl 8) or
             (b[i + 3].toInt() and 0xFF)
+    }
+
+    private fun putBeU32(b: ByteArray, i: Int, v: Int) {
+        b[i] = ((v ushr 24) and 0xFF).toByte()
+        b[i + 1] = ((v ushr 16) and 0xFF).toByte()
+        b[i + 2] = ((v ushr 8) and 0xFF).toByte()
+        b[i + 3] = (v and 0xFF).toByte()
     }
 
     private fun Char.isBase64Char(): Boolean =

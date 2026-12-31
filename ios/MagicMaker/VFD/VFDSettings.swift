@@ -29,6 +29,7 @@ final class VFDSettings: ObservableObject {
     static let themeKey: String = "MMUITheme"
     static let baseKey: String = "MMVFDBase"
     static let customKey: String = "MMVFDCustomBase"
+    static let multiViewKey: String = "MMMultiViewEnabled"
     /// CUSTOM before a colour was ever picked.
     static let defaultCustomRGB: VFDRGB = VFDRGB(r: 0xFF, g: 0x88, b: 0x00)
     static let customLabel: String = "CUSTOM"
@@ -41,6 +42,18 @@ final class VFDSettings: ObservableObject {
                     // Switching to VFD mid-run: a crash in the next few seconds also falls back.
                     VFDSettings.markLaunchPending()
                 }
+            }
+        }
+    }
+
+    /// Split-screen multi-view on unfolded Duo / wide landscape displays (default on; user can disable).
+    @Published var multiViewEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: VFDSettings.multiViewKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: VFDSettings.multiViewKey)
+    }() {
+        didSet {
+            if multiViewEnabled != oldValue {
+                UserDefaults.standard.set(multiViewEnabled, forKey: VFDSettings.multiViewKey)
             }
         }
     }
@@ -248,27 +261,42 @@ struct VFDCustomColorSheet: View {
 
     init() {}
 
+    private var hiColor: Color { VFDSettings.color(settings.palette[Int(VFDInk.highlight)]) }
+    private var textColor: Color { VFDSettings.color(settings.palette[Int(VFDInk.text)]) }
+    private var dimColor: Color { VFDSettings.color(settings.palette[Int(VFDInk.dim)]) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("BASE COLOUR · CUSTOM")
                 .font(MMTheme.techHeader())
-                .foregroundStyle(MMTheme.cyan)
+                .foregroundStyle(hiColor)
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 4)
+                Rectangle()
                     .fill(VFDSettings.color(settings.customRGB))
                     .frame(width: 44, height: 44)
+                    .overlay(Rectangle().stroke(hiColor, lineWidth: 1))
                 Text(settings.customRGB.hex)
                     .font(MMTheme.techHeader(14))
-                    .foregroundStyle(MMTheme.textPrimary)
+                    .foregroundStyle(textColor)
                 Spacer(minLength: 0)
             }
-            VFDBaseColorPicker(title: "PICK A COLOUR")
+            ColorPicker(selection: Binding(
+                get: { VFDSettings.color(settings.customRGB) },
+                set: { picked in settings.selectCustom(VFDSettings.rgb(picked)) }
+            ), supportsOpacity: false) {
+                Text("PICK A COLOUR")
+                    .font(MMTheme.techLabel())
+                    .foregroundStyle(textColor)
+            }
+            .tint(hiColor)
             Text("The VFD theme lights its text, borders and controls in shades of this colour.")
                 .font(MMTheme.techLabel())
-                .foregroundStyle(MMTheme.textDim)
+                .foregroundStyle(dimColor)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.black)
     }
 }
